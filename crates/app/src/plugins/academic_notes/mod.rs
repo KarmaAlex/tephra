@@ -249,10 +249,37 @@ fn push_parts(segs: &mut Vec<Seg>, buf: &mut String, parts: &[algorithm::Part], 
                 segs.push(Seg::El(smallcaps_element(name, em)));
             }
             algorithm::Part::Comment { children } => {
-                let cst = algorithm::Style { italic: true, comment: true, ..st.clone() };
-                buf.push_str("%% // ");
-                push_parts(segs, buf, children, &cst, em, md, window, cx);
-                buf.push_str("%%");
+                // `.an-algorithm-comment`: a muted italic ` // …` appended to the line
+                flush(segs, buf);
+                let muted = cx.theme().muted_foreground;
+                let mut plain = String::new();
+                let mut simple = true;
+                for c in children {
+                    match c {
+                        algorithm::Part::Space => plain.push(' '),
+                        algorithm::Part::Text { s, .. } => plain.push_str(&transform_text(s, st)),
+                        _ => {
+                            simple = false;
+                            break;
+                        }
+                    }
+                }
+                let el = if simple {
+                    div().flex_none().italic().text_color(muted).child(format!(" // {plain}")).into_any_element()
+                } else {
+                    let cst = algorithm::Style { italic: true, comment: true, ..st.clone() };
+                    let inner = algorithm_segments(children, &cst, em, md, window, cx);
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_baseline()
+                        .child(div().flex_none().italic().text_color(muted).child(" // "))
+                        .children(inner)
+                        .into_any_element()
+                };
+                segs.push(Seg::El(el));
             }
             algorithm::Part::Break => buf.push_str("  \n"), // a hard break inside the line
             algorithm::Part::Span { style, children, .. } => {
@@ -556,16 +583,19 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
                 })
                 .child(
                     div()
-                        .relative()
                         .flex_1()
                         .min_w_0()
                         .pl(px(em * 1.2 * l.depth as f32))
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .children(crate::script::probe(|| format!("alg-content-{i}"), cx))
-                        .items_baseline()
-                        .children(content),
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_baseline()
+                                .children(crate::script::probe(|| format!("alg-content-{i}"), cx))
+                                .children(content),
+                        ),
                 )
                 .into_any_element()
         })
