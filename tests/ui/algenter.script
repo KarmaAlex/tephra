@@ -1,0 +1,26 @@
+# Enter on an opening pseudocode line inside an [!algorithm] callout inserts the closing
+# statement on its own quoted line and leaves the caret on the blank quoted line between them;
+# in another callout Enter just continues the quote (see tests/ui/algenter.sh)
+wait 800
+key ctrl-end
+key up
+key end
+state
+key enter
+wait 200
+state
+key down
+state
+key up
+key up
+key up
+key up
+key up
+key end
+state
+key enter
+wait 200
+state
+key down
+state
+quit
