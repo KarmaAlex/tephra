@@ -511,11 +511,23 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
         }
     };
     let numbered = algorithm_numbered(meta, line_numbers, alg.line_numbers);
+    // The plugin's CSS gives the number cell `flex: 0 0 2ch` at .85em; measure ch in the note's
+    // font and widen the cell to fit the largest number, so "10"+ never wraps to a second line.
+    let num_size = em * 0.85;
+    let ch = {
+        let ts = window.text_style();
+        let font = ts.font().clone();
+        let text_system = window.text_system();
+        text_system.ch_width(text_system.resolve_font(&font), px(num_size)).map(f32::from).unwrap_or(num_size * 0.6)
+    };
+    let max_serial = alg.lines.iter().filter(|l| l.numbered).count().max(1);
+    let num_w = ch * (max_serial.to_string().len().max(2)) as f32 + em * 0.05;
     let mut serial = 0usize;
     let rows: Vec<AnyElement> = alg
         .lines
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(i, l)| {
             let num = if l.numbered {
                 serial += 1;
                 Some(serial)
@@ -531,22 +543,27 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
                 .when(numbered, |d| {
                     d.gap(px(em * 0.65)).child(
                         div()
+                            .relative()
                             .flex_none()
-                            .w(px(em * 0.95))
+                            .w(px(num_w))
+                            .whitespace_nowrap()
                             .text_right()
-                            .text_size(px(em * 0.85))
+                            .text_size(px(num_size))
                             .text_color(muted)
-                            .child(num.map(|n| n.to_string()).unwrap_or_default()),
+                            .child(num.map(|n| n.to_string()).unwrap_or_default())
+                            .children(crate::script::probe(|| format!("alg-num-{i}"), cx)),
                     )
                 })
                 .child(
                     div()
+                        .relative()
                         .flex_1()
                         .min_w_0()
                         .pl(px(em * 1.2 * l.depth as f32))
                         .flex()
                         .flex_row()
                         .flex_wrap()
+                        .children(crate::script::probe(|| format!("alg-content-{i}"), cx))
                         .items_baseline()
                         .children(content),
                 )
@@ -578,6 +595,11 @@ impl CalloutRenderer for Styles {
             }
         };
         let numbered = algorithm_numbered(meta, self.line_numbers, alg.line_numbers);
+        let max_serial = alg.lines.iter().filter(|l| l.numbered).count().max(1);
+        // as `render_algorithm` draws it: a column 2ch wide (widened past two digits so the
+        // largest number never wraps), .85em muted numbers, .65em from the line, which is
+        // indented 1.2em per level
+        let num_ch = max_serial.to_string().len().max(2);
         let mut serial = 0usize;
         let mut cells = Vec::new();
         for l in &alg.lines {
@@ -587,8 +609,6 @@ impl CalloutRenderer for Styles {
             } else {
                 None
             };
-            // as `render_algorithm` draws it: a 2ch column of .85em muted numbers, .65em from the
-            // line, which is indented 1.2em per level
             if numbered {
                 cells.push(match num {
                     Some(n) => format!("align(right, text(size: 0.85em, fill: c_.muted)[{n}])"),
@@ -597,7 +617,7 @@ impl CalloutRenderer for Styles {
             }
             cells.push(format!("pad(left: {:.2}em)[{}]", 1.2 * l.depth as f32, typst_parts(&l.parts, md, &algorithm::Style::default())));
         }
-        let cols = if numbered { "(2ch, 1fr)" } else { "(1fr,)" };
+        let cols = if numbered { format!("({num_ch}ch, 1fr)") } else { "(1fr,)".to_string() };
         Some(format!("#grid(columns: {cols}, column-gutter: 0.65em, row-gutter: 0.24em, {})", cells.join(", ")))
     }
 
