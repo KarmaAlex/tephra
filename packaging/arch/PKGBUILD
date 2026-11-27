@@ -6,7 +6,7 @@
 # fills in the checksums and runs makepkg there.
 # Output (the only file to install): dist/tephra-<pkgver>-<pkgrel>-x86_64.pkg.tar.zst
 pkgname=tephra
-pkgver=0.1.0
+pkgver=0.1.2
 pkgrel=3
 pkgdesc='Lightweight Obsidian-compatible notes app (GPUI)'
 arch=('x86_64')
