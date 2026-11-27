@@ -1,7 +1,11 @@
 //! Tephra: a lightweight, Obsidian-compatible notes app.
 //!
-//! Opens a vault (file tree + tabs), optionally with one note open:
-//!   tephra <vault-folder | path/to/note.md>
+//! Opens a vault (file tree + tabs):
+//!   tephra <vault-folder>
+//!   tephra <path/to/note.md>  — like Obsidian: the last vault opens (workspace restored) and
+//!                               the file opens on top of it, editable even when it lies
+//!                               outside the vault; with no vault remembered, the vault
+//!                               containing the file (its folder when it is in none) opens.
 //! Env: TEPHRA_BENCH=1 runs the typing benchmark, prints `REPORT {json}` and exits.
 //!      TEPHRA_SCRIPT=<file> replays scripted input (see script.rs).
 //! Without an argument (app menu, double-clicked .exe) the last opened vault opens again; when
@@ -54,7 +58,9 @@ fn main() {
         return;
     }
     if std::env::args_os().nth(1).is_some_and(|a| a == "--help" || a == "-h") {
-        println!("usage: tephra [vault-folder | note.md]\n(without an argument the last opened vault, else the welcome page)");
+        println!("usage: tephra [vault-folder | note.md]\n\
+                  a note opens on top of the last vault (outside it when it isn't inside), else the vault containing it\n\
+                  (without an argument the last opened vault, else the welcome page)");
         return;
     }
     logging::init();
@@ -66,21 +72,25 @@ fn main() {
         editor::bind_keys(cx);
         workspace::bind_keys(cx);
         match arg {
-            Some(arg) => open_vault(arg, t0, cx),
+            Some(arg) => {
+                let arg = std::fs::canonicalize(&arg).unwrap_or(arg);
+                // the benchmark always measures the vault the note belongs to, not the last one
+                let known = if std::env::var_os("TEPHRA_BENCH").is_some() { vaults::Known::default() } else { vaults::Known::load() };
+                let (root, note) = vaults::arg_target(&arg, &known);
+                open_vault(root, note, t0, cx);
+            }
             // started from the application menu / by double-clicking the .exe: the last vault
             None => match vaults::Known::load().startup_vault() {
-                Some(last) => open_vault(last, t0, cx),
+                Some(last) => open_vault(last, None, t0, cx),
                 None => welcome::open(cx),
             },
         }
     });
 }
 
-/// Opens the main window on a vault folder, or on the vault containing a note (which is opened).
-fn open_vault(arg: PathBuf, t0: Instant, cx: &mut App) {
-    let arg = std::fs::canonicalize(&arg).unwrap_or(arg);
-    let root = embeds::Vault::root_for(&arg);
-    let note = arg.is_file().then(|| arg.clone());
+/// Opens the main window on a vault folder; `note` (a file named on the command line) opens on
+/// top of the remembered tabs, editable even when it lies outside the vault.
+fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, cx: &mut App) {
     if root.is_dir() {
         vaults::record_opened(&root);
     }
@@ -106,7 +116,8 @@ fn open_vault(arg: PathBuf, t0: Instant, cx: &mut App) {
         theme::apply(Some(window), cx);
         let ws = cx.new(|cx| workspace::Workspace::new(root, window, cx));
         window.on_next_frame(move |_, _| println!("READY {:.1}", t0.elapsed().as_secs_f64() * 1000.0));
-        // a note named on the command line opens on top of the remembered tabs
+        // a file named on the command line opens on top of the remembered tabs (it may lie
+        // outside the vault; it is then edited like any note, but not indexed or saved there)
         let editor = note.map(|note| ws.update(cx, |ws, cx| ws.open_path(note, true, window, cx)));
         script::start(editor.clone(), Some(ws.downgrade()), window, cx);
         if let Some(editor) = editor.filter(|_| std::env::var_os("TEPHRA_BENCH").is_some()) {

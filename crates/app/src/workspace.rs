@@ -473,7 +473,10 @@ impl Workspace {
     /// Renders one plugin view, handing over a pending argument.
     fn render_view(&mut self, v: &crate::plugins::SidebarView, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let editor = self.active_editor();
-        let active_note = editor.as_ref().map(|e| self.rel(&e.read(cx).path));
+        let active_note = editor.as_ref().and_then(|e| {
+            let p = e.read(cx).path.clone();
+            self.inside_vault(&p).then(|| self.rel(&p))
+        });
         let ctx = ViewCtx { editor, workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note, arg: self.view_args.remove(&v.id) };
         (v.render)(&ctx, window, cx)
     }
@@ -585,7 +588,10 @@ impl Workspace {
     }
 
     fn active_rel(&self, cx: &App) -> Option<String> {
-        self.active_editor().map(|e| self.rel(&e.read(cx).path))
+        let e = self.active_editor()?;
+        let p = e.read(cx).path.clone();
+        // rename/delete/reveal are vault operations; a file outside the vault has no vault path
+        self.inside_vault(&p).then(|| self.rel(&p))
     }
 
     pub(crate) fn rename_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -602,6 +608,13 @@ impl Workspace {
 
     fn rel(&self, p: &Path) -> String {
         self.vault.borrow().relative(p)
+    }
+
+    /// True when `p` lies inside the open vault. A file opened from the command line can lie
+    /// outside it: it opens and saves like any note, but never enters the index, the file tree,
+    /// the recent list or the saved workspace (whose paths are all vault-relative).
+    fn inside_vault(&self, p: &Path) -> bool {
+        p.starts_with(&self.vault.borrow().root)
     }
 
     // ---- file tree ------------------------------------------------------------------
@@ -742,6 +755,8 @@ impl Workspace {
     // ---- tabs -----------------------------------------------------------------------
 
     /// Opens a note: focuses its tab if already open, else replaces the active tab (or adds one).
+    /// The path may lie outside the vault (a file named on the command line): it is edited and
+    /// saved like any note, but not indexed, not in the tree and not in the saved workspace.
     pub fn open_path(&mut self, path: PathBuf, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) -> Entity<Editor> {
         self.close_preview();
         if let Some(ix) = self.tabs.iter().position(|t| t.editor().is_some_and(|e| e.read(cx).path == path)) {
@@ -922,7 +937,11 @@ impl Workspace {
             return; // the reopened notes are the ones already at the top of the list
         }
         let Some(e) = self.active_editor() else { return };
-        let rel = self.rel(&e.read(cx).path);
+        let p = e.read(cx).path.clone();
+        if !self.inside_vault(&p) {
+            return; // files outside the vault are session-only, not in the recent list
+        }
+        let rel = self.rel(&p);
         self.recent.retain(|r| *r != rel);
         self.recent.insert(0, rel);
         self.recent.truncate(50);
@@ -1015,6 +1034,11 @@ impl Workspace {
         Some(match tab {
             Tab::Note(e) => {
                 let e = e.read(cx);
+                // a file outside the vault is not saved in the workspace: its paths are all
+                // vault-relative (`workspace_state::in_vault` refuses anything else on load)
+                if !self.inside_vault(&e.path) {
+                    return None;
+                }
                 Leaf::File { path: self.rel(&e.path), mode: e.mode }
             }
             Tab::View(v) => Leaf::View { view: v.kind.clone(), arg: v.arg.clone() },
@@ -1216,15 +1240,19 @@ impl Workspace {
     fn on_editor_event(&mut self, editor: &Entity<Editor>, ev: &EditorEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             EditorEvent::Saved(p) => {
-                let rel = self.rel(p);
-                let old = self.vault.borrow().index.text(&rel).map(String::from);
-                self.vault.borrow_mut().index.refresh(&rel);
-                if self.sort.uses_times() {
-                    self.rebuild_tree(cx); // the note's modified time moved it
-                }
-                let new = editor.read(cx).doc.text();
-                for l in Self::listeners(cx) {
-                    l.modified(&rel, old.as_deref(), &new, false, cx);
+                // a file outside the vault (opened from the command line) is written like any
+                // other, but stays out of the vault's index and the plugin listeners
+                if self.inside_vault(p) {
+                    let rel = self.rel(p);
+                    let old = self.vault.borrow().index.text(&rel).map(String::from);
+                    self.vault.borrow_mut().index.refresh(&rel);
+                    if self.sort.uses_times() {
+                        self.rebuild_tree(cx); // the note's modified time moved it
+                    }
+                    let new = editor.read(cx).doc.text();
+                    for l in Self::listeners(cx) {
+                        l.modified(&rel, old.as_deref(), &new, false, cx);
+                    }
                 }
                 // the same note open in another pane: show what was just saved
                 for other in self.all_editors() {

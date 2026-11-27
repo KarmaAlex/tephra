@@ -128,6 +128,20 @@ pub fn record_opened(root: &Path) {
     update(|k| k.opened(root));
 }
 
+/// Where a command-line argument opens: a folder as the vault containing it (itself when it is
+/// in none), with nothing on top of it. A file the way Obsidian opens one: on top of the last
+/// vault (whose workspace is restored), even when the file lies outside that vault; with no
+/// vault remembered, on top of the vault containing the file (its own folder when it is in
+/// none). Returns (vault root, note to open on top).
+pub fn arg_target(arg: &Path, known: &Known) -> (PathBuf, Option<PathBuf>) {
+    if arg.is_file() {
+        let root = known.startup_vault().unwrap_or_else(|| Vault::root_for(arg));
+        (root, Some(arg.to_path_buf()))
+    } else {
+        (Vault::root_for(arg), None)
+    }
+}
+
 pub fn forget(root: &Path) {
     update(|k| k.forget(root));
 }
@@ -245,7 +259,7 @@ pub fn open(path: PathBuf, how: OpenAs, window: &mut Window, cx: &mut App) {
             Err(e) => window.push_notification(format!("Could not open a new window: {e}"), cx),
         },
         None => {
-            crate::open_vault(root, Instant::now(), cx);
+            crate::open_vault(root, None, Instant::now(), cx);
             window.remove_window();
         }
     }
@@ -349,7 +363,7 @@ pub fn create_vault_dialog(window: &mut Window, cx: &mut App) {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{create_vault, expand_home, mark_as_vault, new_vault_path, Known, Vault, MAX_RECENT};
+    use super::{arg_target, create_vault, expand_home, mark_as_vault, new_vault_path, Known, Vault, MAX_RECENT};
 
     #[test]
     fn opened_moves_to_front_and_becomes_last() {
@@ -417,6 +431,34 @@ mod tests {
         mark_as_vault(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join(".obsidian/app.json")).unwrap(), "{}");
         std::fs::remove_dir_all(&loc).unwrap();
+    }
+
+    #[test]
+    fn a_file_argument_opens_on_top_of_the_last_vault() {
+        let tmp = std::env::temp_dir().join(format!("tephra-arg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let vault = tmp.join("vault");
+        let outside = tmp.join("elsewhere");
+        std::fs::create_dir_all(vault.join(".obsidian")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let note = outside.join("note.md");
+        let inside = vault.join("A.md");
+        std::fs::write(&note, "# hi").unwrap();
+        std::fs::write(&inside, "a").unwrap();
+        let mut k = Known::default();
+        k.opened(&vault);
+        // a file opens on top of the last vault, even outside it
+        assert_eq!(arg_target(&note, &k), (vault.clone(), Some(note.clone())));
+        // a file inside the last vault: same root, the note on top
+        assert_eq!(arg_target(&inside, &k), (vault.clone(), Some(inside.clone())));
+        // no vault remembered: the file's own vault — the one containing it, else its folder
+        let k = Known::default();
+        assert_eq!(arg_target(&note, &k), (outside.clone(), Some(note.clone())));
+        assert_eq!(arg_target(&inside, &k), (vault.clone(), Some(inside.clone())));
+        // a folder argument opens as itself, with nothing on top
+        assert_eq!(arg_target(&vault, &k), (vault.clone(), None));
+        assert_eq!(arg_target(&outside, &k), (outside.clone(), None));
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

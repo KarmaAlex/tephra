@@ -81,7 +81,8 @@ fn state(e: &Editor) -> String {
 /// A tab as UI tests print it: the note's vault path, or `view:<kind>`.
 fn tab_name(t: &crate::workspace::Tab, root: &std::path::Path, cx: &App) -> String {
     match t {
-        crate::workspace::Tab::Note(e) => e.read(cx).path.strip_prefix(root).map(|p| p.display().to_string()).unwrap_or_default(),
+        // a note outside the vault (opened from the command line) shows its full path
+        crate::workspace::Tab::Note(e) => e.read(cx).path.strip_prefix(root).map(|p| p.display().to_string()).unwrap_or_else(|_| e.read(cx).path.display().to_string()),
         crate::workspace::Tab::View(v) => format!("view:{}", v.kind),
     }
 }
