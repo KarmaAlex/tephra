@@ -1,7 +1,7 @@
 //! Themes and CSS snippets: GPUI has no
 //! CSS engine, so what applies is Obsidian's CSS *variables*:
 //! - declared in global rules (`:root`, `body`, `.theme-light`, `.theme-dark`) of the chosen
-//!   theme (the global `themes/<name>/theme.css`, see [`themes_dir`]) and of the enabled
+//!   theme (`themes/<name>/theme.css`, see [`themes_dir`] and [`installed_themes`]) and of the enabled
 //!   snippets;
 //! - declared in rules scoped by one class (`.Plain { … }`), from every snippet, for notes
 //!   whose `cssclasses` name it (note-specific snippets apply without being enabled);
@@ -14,10 +14,11 @@
 //! `.tephra/app.json` (`baseTheme`, `cssTheme`, `enabledCssSnippets`); the defaults come from
 //! `.obsidian/appearance.json` (read, never written).
 //!
-//! Themes are per user, not per vault: installed ones are read from `<config dir>/themes`
-//! (`~/.config/tephra/themes`, `%APPDATA%\tephra\themes`), next to the app's other global
-//! settings, so one folder serves every vault. A vault's `.obsidian/themes` is not read; only
-//! snippets (and Obsidian's appearance defaults) still come from the vault.
+//! Themes are installed per user: `<config dir>/themes` (`~/.config/tephra/themes`,
+//! `%APPDATA%\tephra\themes`), next to the app's other global settings, serves every vault.
+//! A vault's own `.obsidian/themes` is read too, so a vault whose `appearance.json` names a theme
+//! installed by Obsidian opens with it; a per-user theme of the same name wins. Snippets (and
+//! Obsidian's appearance defaults) come from the vault.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -246,10 +247,19 @@ pub struct ThemeCss {
 
 impl Global for ThemeCss {}
 
-/// Installed themes: `<config dir>/themes/<name>/theme.css` (and the older `<name>.css`).
-fn installed_themes(dir: Option<&Path>) -> BTreeMap<String, PathBuf> {
+/// Installed themes, `<name>/theme.css` (and the older `<name>.css`): from the vault's `.obsidian/themes` (where Obsidian installs them), then from the per-user
+/// `themes` folder, which wins for a name found in both.
+fn installed_themes(user: Option<&Path>, root: &Path) -> BTreeMap<String, PathBuf> {
     let mut out = BTreeMap::new();
-    let Some(dir) = dir else { return out };
+    let vault = (!root.as_os_str().is_empty()).then(|| root.join(".obsidian/themes"));
+    for dir in vault.as_deref().into_iter().chain(user) {
+        out.extend(themes_in(dir));
+    }
+    out
+}
+
+fn themes_in(dir: &Path) -> BTreeMap<String, PathBuf> {
+    let mut out = BTreeMap::new();
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
@@ -307,7 +317,7 @@ impl ThemeCss {
         let mut base = Layered::default();
         me.add_sheet(&parse_sheet(BASE), &mut base, &mut Report::default(), true);
         me.global.push(base);
-        let installed = installed_themes(themes);
+        let installed = installed_themes(themes, root);
         let mut names: Vec<String> = BUILTIN_THEMES.iter().map(|(n, _)| (*n).to_string()).collect();
         let extra: Vec<String> = installed.keys().filter(|n| !names.contains(n)).cloned().collect();
         names.extend(extra);
@@ -763,12 +773,17 @@ mod tests {
         let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 3);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"));
         assert_eq!(t.var("--color-base-00", false, &none).as_deref(), Some("#ffffff"), "light falls back to the base theme");
-        // themes are per user: a vault's `.obsidian/themes` is neither listed nor loaded
+        // a theme Obsidian installed in the vault is offered and applies (Obsidian compatibility)
         std::fs::create_dir_all(dir.join(".obsidian/themes/VaultOnly")).unwrap();
         std::fs::write(dir.join(".obsidian/themes/VaultOnly/theme.css"), ".theme-dark { --color-base-00: #000002; }").unwrap();
         let t = ThemeCss::load_from(Some(&themes), &dir, "VaultOnly", &[], 4);
-        assert!(!t.themes.iter().any(|n| n == "VaultOnly"));
-        assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#1e1e1e"), "a vault theme is ignored");
+        assert!(t.themes.iter().any(|n| n == "VaultOnly"));
+        assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000002"), "the vault's theme applies");
+        // …but a per-user theme of the same name wins over the vault's copy
+        std::fs::create_dir_all(dir.join(".obsidian/themes/Tephra")).unwrap();
+        std::fs::write(dir.join(".obsidian/themes/Tephra/theme.css"), ".theme-dark { --color-base-00: #000003; }").unwrap();
+        let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 5);
+        assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"), "the per-user theme wins");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

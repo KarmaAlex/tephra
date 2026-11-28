@@ -2,9 +2,9 @@
 # Themes and snippets: the base colour scheme from .tephra/app.json (light, then dark);
 # a theme's variables apply; a note-specific snippet (.Plain) applies to notes listing the
 # class in cssclasses even though the snippet is not enabled; rules that aren't variables are
-# counted as ignored. Themes are installed once for every vault: the app reads them from
-# `themes/` in its global config folder ($TEPHRA_CONFIG_DIR here), never from a vault's
-# `.obsidian/themes`, which this test also fills with a theme that must not show up.
+# counted as ignored. Themes are installed once for every vault in `themes/` of the global
+# config folder ($TEPHRA_CONFIG_DIR here); a vault's `.obsidian/themes` is read too, but a
+# per-user theme of the same name wins over the vault's copy.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 TMP=$(mktemp -d)
@@ -13,7 +13,7 @@ export TEPHRA_CONFIG_DIR="$TMP/cfg"
 mkdir -p "$TMP/.obsidian/snippets" "$TMP/.obsidian/themes/Hue" "$TMP/.tephra" "$TEPHRA_CONFIG_DIR/themes/Hue"
 printf '.Plain {\n--table-border-width: 0px;\n--table-white-space: normal;\n}\n' > "$TMP/.obsidian/snippets/plain.css"
 printf '.theme-dark { --accent-h: 120; }\n.markdown-preview-view h1 { text-transform: uppercase; }\n' > "$TEPHRA_CONFIG_DIR/themes/Hue/theme.css"
-# the vault's own copy (hue 200) must be ignored: installed themes are per user now
+# the vault's own copy (hue 200) loses to the per-user one
 printf '.theme-dark { --accent-h: 200; }\n' > "$TMP/.obsidian/themes/Hue/theme.css"
 echo '{"cssTheme": "Hue"}' > "$TMP/.obsidian/appearance.json"
 printf '| a | b |\n|---|---|\n| 1 | 2 |\n' > "$TMP/T.md"

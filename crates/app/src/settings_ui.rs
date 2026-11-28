@@ -173,7 +173,7 @@ fn appearance_page(cx: &App) -> SettingPage {
         })
         .unwrap_or_else(|| "the app's global settings folder, in themes/".to_string());
     let theme_desc = format!(
-        "Default (Obsidian's own), the built-in Tephra (its dark or light variant follows the base color scheme), or a theme installed in {installed_in} — one folder for every vault. Its CSS variables apply (colours, fonts, sizes); other rules can't."
+        "Default (Obsidian's own), the built-in Tephra (its dark or light variant follows the base color scheme), or a theme installed in {installed_in} — one folder for every vault — or one Obsidian installed in this vault's .obsidian/themes. Its CSS variables apply (colours, fonts, sizes); other rules can't."
     );
     let mut themes: Vec<(SharedString, SharedString)> = vec![("".into(), "Default".into())];
     themes.extend(t.themes.iter().map(|n| {

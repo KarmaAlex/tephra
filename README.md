@@ -73,9 +73,11 @@ the app as a secondary choice (Settings → Appearance): **Tephra**, a volcanic-
 one theme with two variants, dark and light, picked by the base color scheme setting
 (system/light/dark).
 
-Themes are per user, not per vault: any Obsidian theme installed in `<config dir>/themes/`
+Themes are installed per user: any Obsidian theme in `<config dir>/themes/`
 (`~/.config/tephra/themes`, `%APPDATA%\tephra\themes` on Windows) as `<name>/theme.css` (or
-`<name>.css`) is offered in Settings → Appearance and applies to every vault. Only a theme's
+`<name>.css`) is offered in Settings → Appearance for every vault. Themes Obsidian installed in a
+vault's `.obsidian/themes` are offered in that vault too, so a vault opens with the theme chosen
+in Obsidian; a per-user theme of the same name wins. Only a theme's
 CSS variables apply (colours, fonts, sizes); CSS snippets still come from the vault
 (`.obsidian/snippets`), and only their variables apply there too.
 
