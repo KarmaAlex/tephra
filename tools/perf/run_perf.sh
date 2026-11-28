@@ -11,8 +11,12 @@ RUNS="${RUNS:-3}"
 OUT="reports/perf-$(date +%Y%m%d-%H%M%S).jsonl"
 SCRATCH="${SCRATCH:-${TMPDIR:-/tmp}/tephra-perf}"
 mkdir -p reports "$SCRATCH"
-# scripted/benchmark runs must not replace the real last-opened vault (src/vaults.rs)
+# scripted/benchmark runs must not replace the real last-opened vault (src/vaults.rs); a fresh
+# config each time, so no vault remembered from an earlier run (another VAULT) can be opened
 export TEPHRA_CONFIG_DIR="$SCRATCH/config"
+rm -rf "$TEPHRA_CONFIG_DIR"
+# every run opens just the note: no restored tabs from earlier runs, no rewritten workspace.json
+export TEPHRA_NO_WORKSPACE=1
 
 if [[ -z "${VAULT:-}" ]]; then
   # synthetic benchmark vault: one math-heavy note (a few hundred formulas)

@@ -974,8 +974,8 @@ impl Workspace {
     }
 
     fn save_layout(&self, cx: &App) {
-        // benchmarks and UI tests run on throwaway copies, but never write while benchmarking
-        if std::env::var_os("TEPHRA_BENCH").is_some() || self.restoring {
+        // benchmarks and UI tests run on throwaway copies, but never write while measuring
+        if workspace_off() || self.restoring {
             return;
         }
         let mut v = serde_json::json!({
@@ -1075,8 +1075,8 @@ impl Workspace {
     /// away); the bench and the very first start (no file) open nothing.
     fn restore_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saved) = self.saved.take() else { return };
-        if std::env::var_os("TEPHRA_BENCH").is_some() {
-            return; // the benchmark always measures the same thing: one note, opened by its argument
+        if workspace_off() {
+            return; // measurements always see the same thing: one note, opened by its argument
         }
         let Some(mut main) = saved.main else { return };
         let root = self.vault.borrow().root.clone();
@@ -2353,4 +2353,11 @@ fn initial_sort_order(root: &Path, cx: &App) -> SortOrder {
         }
     }
     std::fs::read_to_string(root.join(".obsidian/workspace.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| find(&v)).unwrap_or_default()
+}
+
+/// `TEPHRA_BENCH=1` (the typing benchmark) and `TEPHRA_NO_WORKSPACE=1` (`make perf`'s idle and
+/// start-up runs) neither restore nor save `.tephra/workspace.json`: every run measures one note,
+/// as the Obsidian baseline does, and measuring never rewrites the vault's saved window.
+fn workspace_off() -> bool {
+    std::env::var_os("TEPHRA_BENCH").is_some() || std::env::var_os("TEPHRA_NO_WORKSPACE").is_some()
 }

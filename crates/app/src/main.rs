@@ -8,6 +8,7 @@
 //!                               vault remembered, in its own folder.
 //! Env: TEPHRA_BENCH=1 runs the typing benchmark, prints `REPORT {json}` and exits.
 //!      TEPHRA_SCRIPT=<file> replays scripted input (see script.rs).
+//!      TEPHRA_NO_WORKSPACE=1 neither restores nor saves .tephra/workspace.json (make perf).
 //! Without an argument (app menu, double-clicked .exe) the last opened vault opens again; when
 //! there is none (first start, or it was deleted), the welcome page (see welcome.rs).
 

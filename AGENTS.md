@@ -120,7 +120,9 @@ Reference hardware: **Ryzen 7 7735HS + RTX 4050 Laptop GPU (6 GB), 16 GB RAM, Ar
 KDE Wayland**. Baseline: **Obsidian 1.15.1 (Electron 43)** on the same machine, isolated
 profile, vault open with the heaviest math note displayed. Memory is summed over the whole
 process tree (RSS double-counts shared libraries; PSS splits them; USS is private only).
-Cold start is exec → note visible and interactive, warm page cache.
+Cold start is exec → note visible and interactive, warm page cache, with only that note open
+(`make perf` sets `TEPHRA_NO_WORKSPACE=1`, so no saved tabs are restored — as in the Obsidian
+baseline run).
 
 Targets (measured with `make perf`):
 
