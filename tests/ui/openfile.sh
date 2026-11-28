@@ -2,8 +2,8 @@
 # Opening a single file (`tephra <note.md>`), the way Obsidian does: a note inside a vault opens
 # that vault, even when another one was opened last; a file in no vault opens on top of the last
 # vault with its saved workspace, editable outside it (and never entering the vault's index or
-# workspace.json); with no vault remembered, the folder holding the file opens instead. Needs a
-# display.
+# workspace.json, but reloading when another program changes it); with no vault remembered, the
+# folder holding the file opens instead. Needs a display.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(mktemp -d)
@@ -52,6 +52,15 @@ RUN3=$(TEPHRA_SCRIPT="$ROOT/s3.script" timeout 40 target/release/tephra "$W/Sub/
 echo "$RUN3"
 grep -qxF "ROOT $W" <<<"$RUN3" || fail "a note in another vault did not open its vault: $RUN3"
 grep -qF '"Sub/B.md"' <<<"$RUN3" || fail "the note did not open as a vault note: $RUN3"
+
+# 4. another program changes the outside file while its tab is open: the tab reloads it
+printf '# Before\n' > "$OUT/E.md"
+printf 'wait 2500\nstate\nquit\n' > "$ROOT/s4.script"
+( sleep 1.2; printf '# Changed elsewhere\n' > "$OUT/E.md.tmp"; mv "$OUT/E.md.tmp" "$OUT/E.md" ) &
+RUN4=$(TEPHRA_SCRIPT="$ROOT/s4.script" timeout 40 target/release/tephra "$OUT/E.md" | grep -E "^STATE")
+wait
+echo "$RUN4"
+grep -qF 'Changed elsewhere' <<<"$RUN4" || fail "the outside file's tab did not pick up the external change: $RUN4"
 
 # 2. no vault remembered: the folder holding the file opens, the file editable in it
 printf '# Solo\n' > "$OUT/S.md"

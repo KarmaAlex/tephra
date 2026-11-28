@@ -71,6 +71,67 @@ impl VaultWatcher {
     }
 }
 
+/// Watches single files that lie outside the vault (notes opened from the command line), so
+/// changes other apps make to them reach their tabs as vault notes' changes do. Each file's
+/// folder is watched non-recursively (an atomic save by another editor replaces the file, which a
+/// watch on the file itself would lose); events for anything but the files themselves are dropped.
+pub struct FileWatcher {
+    rx: mpsc::Receiver<PathBuf>,
+    watcher: std::cell::RefCell<notify::RecommendedWatcher>,
+    files: std::cell::RefCell<Vec<PathBuf>>,
+    dirs: std::cell::RefCell<Vec<PathBuf>>,
+}
+
+impl FileWatcher {
+    pub fn new() -> notify::Result<Self> {
+        let (tx, rx) = mpsc::channel::<PathBuf>();
+        let w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            let Ok(ev) = res else { return };
+            if is_relevant(&ev.kind) {
+                for p in ev.paths {
+                    let _ = tx.send(p);
+                }
+            }
+        })?;
+        Ok(Self { rx, watcher: std::cell::RefCell::new(w), files: Default::default(), dirs: Default::default() })
+    }
+
+    /// Watches exactly these files from now on (folders no longer needed are let go).
+    pub fn set_files(&self, files: &[PathBuf]) {
+        if *self.files.borrow() == files {
+            return;
+        }
+        let mut dirs: Vec<PathBuf> = files.iter().filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
+        dirs.sort();
+        dirs.dedup();
+        let mut w = self.watcher.borrow_mut();
+        let mut watched = self.dirs.borrow_mut();
+        for d in watched.iter().filter(|d| !dirs.contains(d)) {
+            let _ = w.unwatch(d);
+        }
+        // a folder that can't be watched just means no live reload for that file
+        watched.retain(|d| dirs.contains(d));
+        for d in dirs {
+            if !watched.contains(&d) && w.watch(&d, notify::RecursiveMode::NonRecursive).is_ok() {
+                watched.push(d);
+            }
+        }
+        *self.files.borrow_mut() = files.to_vec();
+    }
+
+    /// The watched files changed since the last call, each once.
+    pub fn drain(&self) -> Vec<PathBuf> {
+        let files = self.files.borrow();
+        let mut changed: Vec<PathBuf> = Vec::new();
+        while let Ok(p) = self.rx.try_recv() {
+            if files.contains(&p) && !changed.contains(&p) {
+                changed.push(p);
+            }
+        }
+        changed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +275,32 @@ mod tests {
         assert!(idx.tags().iter().any(|(t, _)| t == "new"));
         assert!(!idx.contains("Courses/Theory/Graphs.md"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn file_watcher_reports_only_its_files() {
+        let dir = vault("outside-file");
+        let (a, b) = (dir.join("a.md"), dir.join("b.md"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        let w = FileWatcher::new().unwrap();
+        w.set_files(&[a.clone()]);
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(&b, "b2").unwrap();
+        // another editor's atomic save: a temp file renamed over the watched one
+        std::fs::write(dir.join("a.md.tmp"), "a2").unwrap();
+        std::fs::rename(dir.join("a.md.tmp"), &a).unwrap();
+        let t = Instant::now();
+        let mut got = Vec::new();
+        while got.is_empty() && t.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(50));
+            got = w.drain();
+        }
+        assert_eq!(got, vec![a.clone()], "only the watched file, once");
+        w.set_files(&[]);
+        std::fs::write(&a, "a3").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(w.drain().is_empty(), "no longer watched");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

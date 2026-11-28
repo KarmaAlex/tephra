@@ -1741,18 +1741,45 @@ impl Workspace {
     fn watch(&self, root: &Path, cx: &mut Context<Self>) -> Option<Rc<crate::watcher::VaultWatcher>> {
         let w = Rc::new(crate::watcher::VaultWatcher::new(root).ok()?);
         let queue = w.clone();
+        // files opened from outside the vault: their folders, watched while their tabs are open
+        let outside = crate::watcher::FileWatcher::new().ok();
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let changed = queue.drain();
-            if changed.is_empty() {
-                continue;
-            }
-            if this.update(cx, |ws, cx| ws.on_files_changed(&changed, cx)).is_err() {
+            let alive = this.update(cx, |ws, cx| {
+                if !changed.is_empty() {
+                    ws.on_files_changed(&changed, cx);
+                }
+                if let Some(o) = &outside {
+                    ws.on_outside_files_changed(o, cx);
+                }
+            });
+            if alive.is_err() {
                 break;
             }
         })
         .detach();
         Some(w)
+    }
+
+    /// Keeps `watcher` on the open files that lie outside the vault and hands their changes to
+    /// their tabs, as `on_files_changed` does for vault notes (reload, or keep unsaved edits and
+    /// report the conflict).
+    fn on_outside_files_changed(&mut self, watcher: &crate::watcher::FileWatcher, cx: &mut Context<Self>) {
+        let editors = self.all_editors();
+        let mut files: Vec<PathBuf> = editors.iter().map(|e| e.read(cx).path.clone()).filter(|p| !self.inside_vault(p)).collect();
+        files.sort();
+        files.dedup();
+        watcher.set_files(&files);
+        let changed = watcher.drain();
+        if changed.is_empty() {
+            return;
+        }
+        for e in &editors {
+            if changed.contains(&e.read(cx).path) {
+                e.update(cx, |e, cx| e.on_disk_changed(cx));
+            }
+        }
     }
 
     fn on_files_changed(&mut self, rels: &[String], cx: &mut Context<Self>) {
