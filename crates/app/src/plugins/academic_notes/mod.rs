@@ -471,6 +471,39 @@ fn in_algorithm_callout(text: &str, line: usize) -> bool {
     false
 }
 
+/// Whether the opener on `line` already has its closing statement further down its callout:
+/// scanning the following lines at the same quote depth, openers of the same kind nest and the
+/// first unmatched closer belongs to this opener. Going back to an existing `\IF{…}` to add a
+/// statement then inserts no second `\ENDIF`.
+fn already_closed(text: &str, line: usize, closer: &str) -> bool {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let Some(cur) = lines.get(line) else { return false };
+    let depth = quote_prefix(cur.trim_end_matches('\r')).0.matches('>').count();
+    let name = |s: &str| s.strip_prefix('\\').map(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase());
+    let closer_name = name(closer);
+    let mut open = 0usize;
+    for l in &lines[line + 1..] {
+        let (p, body) = quote_prefix(l.trim_end_matches('\r'));
+        let d = p.matches('>').count();
+        if d < depth {
+            break; // the callout ended
+        }
+        if d > depth {
+            continue; // a nested quote has its own statements
+        }
+        let body = body.trim_start();
+        if opener_closer(body) == Some(closer) {
+            open += 1;
+        } else if name(body).is_some() && name(body) == closer_name {
+            if open == 0 {
+                return true;
+            }
+            open -= 1;
+        }
+    }
+    false
+}
+
 /// Enter at the end of an opening `\IF`/`\FOR`/`\WHILE`/`\REPEAT`/`\UPON`/`\PROCEDURE`/`\FUNCTION`
 /// line inside an `[!algorithm]` callout: the closing statement is put on its own quoted line
 /// below, and the caret moves to the blank quoted line between them, so other statements can be
@@ -503,8 +536,8 @@ impl EditorHook for AlgorithmEnter {
             return false; // the opener's arguments are not complete yet
         }
         let text = e.text();
-        if !in_algorithm_callout(&text, line) {
-            return false;
+        if !in_algorithm_callout(&text, line) || already_closed(&text, line, closer) {
+            return false; // an opener that has its closer below just gets a new line, like any other
         }
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let mut p = prefix.to_string();
@@ -925,7 +958,7 @@ mod tests {
 
     #[test]
     fn algorithm_enter_helpers() {
-        use super::{balanced_braces, in_algorithm_callout, opener_closer, quote_prefix};
+        use super::{already_closed, balanced_braces, in_algorithm_callout, opener_closer, quote_prefix};
         assert_eq!(quote_prefix("> \\IF{x}"), ("> ", "\\IF{x}"));
         assert_eq!(quote_prefix("  > > \\STATE y"), ("  > > ", "\\STATE y"));
         assert_eq!(quote_prefix("plain"), ("", "plain"));
@@ -942,6 +975,15 @@ mod tests {
         assert!(in_algorithm_callout(note, 2));
         assert!(!in_algorithm_callout(note, 4), "a different callout");
         assert!(!in_algorithm_callout("no quotes\n\\IF{x}", 1));
+        let alg = "> [!algorithm] A\n> \\IF{a}\n> \\STATE x\n> \\ENDIF\n";
+        assert!(already_closed(alg, 1, "\\ENDIF"), "an existing if keeps its single end if");
+        assert!(!already_closed("> [!algorithm] A\n> \\IF{a}\n> \\STATE x\n", 1, "\\ENDIF"));
+        // a nested if of the same kind takes the first end if; the outer one is still open
+        assert!(!already_closed("> [!algorithm] A\n> \\IF{a}\n> \\IF{b}\n> \\ENDIF\n", 1, "\\ENDIF"));
+        assert!(already_closed("> [!algorithm] A\n> \\FOR{i}\n> \\FORALL{j}\n> \\ENDFOR\n> \\ENDFOR", 1, "\\ENDFOR"));
+        assert!(already_closed("> [!algorithm] A\n> \\REPEAT\n> \\STATE x\n> \\UNTIL{done}", 1, "\\UNTIL{}"));
+        // a closer after the callout ends belongs to something else
+        assert!(!already_closed("> [!algorithm] A\n> \\IF{a}\n\n> \\ENDIF", 1, "\\ENDIF"));
         let alg_meta = super::algorithm_numbered("lines=false", true, None);
         assert!(!alg_meta);
         assert!(super::algorithm_numbered("", true, Some(true)));
