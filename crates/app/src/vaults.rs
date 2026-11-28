@@ -129,17 +129,28 @@ pub fn record_opened(root: &Path) {
 }
 
 /// Where a command-line argument opens: a folder as the vault containing it (itself when it is
-/// in none), with nothing on top of it. A file the way Obsidian opens one: on top of the last
-/// vault (whose workspace is restored), even when the file lies outside that vault; with no
-/// vault remembered, on top of the vault containing the file (its own folder when it is in
-/// none). Returns (vault root, note to open on top).
+/// in none), with nothing on top of it. A file the way Obsidian opens one: in the vault that
+/// contains it (a folder with `.obsidian/` above it, or a remembered vault), so its links,
+/// embeds and backlinks work; a file in no vault opens on top of the last vault (whose
+/// workspace is restored), outside it, or with no vault remembered in its own folder.
+/// Returns (vault root, note to open on top).
 pub fn arg_target(arg: &Path, known: &Known) -> (PathBuf, Option<PathBuf>) {
     if arg.is_file() {
-        let root = known.startup_vault().unwrap_or_else(|| Vault::root_for(arg));
+        let root = containing_vault(arg, known).or_else(|| known.startup_vault()).unwrap_or_else(|| Vault::root_for(arg));
         (root, Some(arg.to_path_buf()))
     } else {
         (Vault::root_for(arg), None)
     }
+}
+
+/// The vault a file lies in: the nearest folder above it with `.obsidian/`, else the innermost
+/// remembered vault that holds it (a folder opened without being marked as a vault).
+fn containing_vault(file: &Path, known: &Known) -> Option<PathBuf> {
+    let dir = file.parent()?;
+    if let Some(v) = dir.ancestors().find(|a| a.join(".obsidian").is_dir()) {
+        return Some(v.to_path_buf());
+    }
+    known.last.iter().chain(&known.recent).filter(|v| v.is_dir() && file.starts_with(v)).max_by_key(|v| v.components().count()).cloned()
 }
 
 pub fn forget(root: &Path) {
@@ -434,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_argument_opens_on_top_of_the_last_vault() {
+    fn a_file_argument_opens_its_vault_else_on_top_of_the_last() {
         let tmp = std::env::temp_dir().join(format!("tephra-arg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let vault = tmp.join("vault");
@@ -451,6 +462,22 @@ mod tests {
         assert_eq!(arg_target(&note, &k), (vault.clone(), Some(note.clone())));
         // a file inside the last vault: same root, the note on top
         assert_eq!(arg_target(&inside, &k), (vault.clone(), Some(inside.clone())));
+        // a file inside another vault opens that vault, not the last one
+        let other = tmp.join("other");
+        std::fs::create_dir_all(other.join(".obsidian/plugins")).unwrap();
+        std::fs::create_dir_all(other.join("Sub")).unwrap();
+        let in_other = other.join("Sub/B.md");
+        std::fs::write(&in_other, "b").unwrap();
+        assert_eq!(arg_target(&in_other, &k), (other.clone(), Some(in_other.clone())));
+        // a remembered folder without `.obsidian/` still counts as the file's vault
+        let plain = tmp.join("plain");
+        std::fs::create_dir_all(plain.join("deep")).unwrap();
+        let in_plain = plain.join("deep/C.md");
+        std::fs::write(&in_plain, "c").unwrap();
+        let mut k2 = k.clone();
+        k2.opened(&plain);
+        k2.opened(&vault);
+        assert_eq!(arg_target(&in_plain, &k2), (plain.clone(), Some(in_plain.clone())));
         // no vault remembered: the file's own vault — the one containing it, else its folder
         let k = Known::default();
         assert_eq!(arg_target(&note, &k), (outside.clone(), Some(note.clone())));

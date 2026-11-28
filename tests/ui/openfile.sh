@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Opening a single file (`tephra <note.md>`), the way Obsidian does: the last vault opens with
-# its saved workspace and the file opens on top of it, editable even when it lies outside the
-# vault (and never enters the vault's index or workspace.json); with no vault remembered, the
-# folder holding the file opens instead. Needs a display.
+# Opening a single file (`tephra <note.md>`), the way Obsidian does: a note inside a vault opens
+# that vault, even when another one was opened last; a file in no vault opens on top of the last
+# vault with its saved workspace, editable outside it (and never entering the vault's index or
+# workspace.json); with no vault remembered, the folder holding the file opens instead. Needs a
+# display.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(mktemp -d)
@@ -36,6 +37,21 @@ grep -qF 'dirty=false' <<<"$RUN" || fail "the outside file was not autosaved: $R
 grep -qF 'hello' "$OUT/O.md" || fail "the edit did not reach the file on disk"
 grep -qF '"file": "A.md"' "$V/.tephra/workspace.json" || fail "the saved workspace lost A.md"
 ! grep -qF 'O.md' "$V/.tephra/workspace.json" || fail "the outside file leaked into the vault's workspace.json"
+
+# 3. a note inside another vault opens that vault, not the last one
+W="$ROOT/other"
+mkdir -p "$W/.obsidian" "$W/Sub"
+printf '# B\n' > "$W/Sub/B.md"
+cat > "$ROOT/s3.script" <<SCRIPT
+wait 800
+ws-root
+ws-tabs
+quit
+SCRIPT
+RUN3=$(TEPHRA_SCRIPT="$ROOT/s3.script" timeout 40 target/release/tephra "$W/Sub/B.md" | grep -E "^(ROOT|TABS)")
+echo "$RUN3"
+grep -qxF "ROOT $W" <<<"$RUN3" || fail "a note in another vault did not open its vault: $RUN3"
+grep -qF '"Sub/B.md"' <<<"$RUN3" || fail "the note did not open as a vault note: $RUN3"
 
 # 2. no vault remembered: the folder holding the file opens, the file editable in it
 printf '# Solo\n' > "$OUT/S.md"

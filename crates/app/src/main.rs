@@ -2,10 +2,10 @@
 //!
 //! Opens a vault (file tree + tabs):
 //!   tephra <vault-folder>
-//!   tephra <path/to/note.md>  — like Obsidian: the last vault opens (workspace restored) and
-//!                               the file opens on top of it, editable even when it lies
-//!                               outside the vault; with no vault remembered, the vault
-//!                               containing the file (its folder when it is in none) opens.
+//!   tephra <path/to/note.md>  — like Obsidian: the vault containing the note opens with the
+//!                               note on top; a file in no vault opens on top of the last
+//!                               vault (workspace restored), editable outside it, or with no
+//!                               vault remembered, in its own folder.
 //! Env: TEPHRA_BENCH=1 runs the typing benchmark, prints `REPORT {json}` and exits.
 //!      TEPHRA_SCRIPT=<file> replays scripted input (see script.rs).
 //! Without an argument (app menu, double-clicked .exe) the last opened vault opens again; when
@@ -59,7 +59,7 @@ fn main() {
     }
     if std::env::args_os().nth(1).is_some_and(|a| a == "--help" || a == "-h") {
         println!("usage: tephra [vault-folder | note.md]\n\
-                  a note opens on top of the last vault (outside it when it isn't inside), else the vault containing it\n\
+                  a note opens in the vault containing it; a file in no vault on top of the last vault, else in its folder\n\
                   (without an argument the last opened vault, else the welcome page)");
         return;
     }

@@ -25,9 +25,10 @@ make build          # release build of `tephra` (+ winshot, the UI tests' screen
 target/release/tephra <vault-folder | note.md>
 ```
 
-Opening a single file works like in Obsidian: `tephra path/to/note.md` opens the last vault
-with its saved workspace and the file on top of it, editable even when it lies outside the
-vault (when no vault was opened before, the folder containing the file opens instead).
+Opening a single file works like in Obsidian: `tephra path/to/note.md` opens the vault that
+contains the note, with the note on top of its saved workspace. A file that is in no vault opens
+on top of the last vault, editable even though it lies outside it (when no vault was opened
+before, the folder containing the file opens instead).
 
 `make build` builds the JS bundles first if they are missing (they are gitignored). Plain
 `cargo build --release -p tephra` works too once the bundles exist. `make help` lists all
