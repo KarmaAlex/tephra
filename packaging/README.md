@@ -64,14 +64,12 @@ A portable zip: `tephra.exe` (GUI subsystem, icon embedded, static runtime, impo
 Windows system DLLs) + licenses + `README.txt`. Requires Windows 10 1903+ and a DirectX 11 GPU.
 
 **Cross-compiling from Linux (`make windows`).** Target `x86_64-pc-windows-gnu`, linked with
-mingw-w64, in an Arch-based container. The hard part is GPUI's DirectX shaders. Upstream's
-build script precompiles them with the Windows SDK's `fxc.exe`, but only when the build *host*
-is Windows. A cross build skips that step and then fails on the missing `shaders_bytes.rs`.
-`build.sh` therefore patches in a copy of `gpui-pre-windows` whose build script
-(`gpui-windows-build.rs`) compiles the same shaders (same entry points, `vs_4_1`/`ps_4_1`) with
-**vkd3d-compiler**, an open-source HLSL → DXBC compiler. The patch is applied with
-`cargo --config patch.crates-io...` only for this build, and the committed `Cargo.lock` is
-restored afterwards. It follows whatever gpui-pre-windows version the lockfile pins.
+mingw-w64, in an Arch-based container. The hard part is GPUI's Direct3D shaders: the
+`gpui-pre-d3d11` build script compiles them with the Windows SDK's `fxc.exe` on a Windows host
+only, and otherwise reads compiled objects from `GPUI_SHADERS_DIR`. `build.sh` compiles them with
+**vkd3d-compiler**, an open-source HLSL → DXBC compiler, using fxc's entry points and profiles
+(`vs_4_1`/`ps_4_1`), and points `GPUI_SHADERS_DIR` at the result. It follows whatever
+gpui-pre-d3d11 version the lockfile pins.
 
 **Native build on Windows (`packaging\windows\build.ps1`).** This is the normal MSVC
 toolchain, and upstream's build script uses the real `fxc.exe`. On a fresh clone:
