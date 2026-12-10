@@ -664,11 +664,9 @@ impl CalloutRenderer for Styles {
             }
         };
         let numbered = algorithm_numbered(meta, self.line_numbers, alg.line_numbers);
-        let max_serial = alg.lines.iter().filter(|l| l.numbered).count().max(1);
-        // as `render_algorithm` draws it: a column 2ch wide (widened past two digits so the
-        // largest number never wraps), .85em muted numbers, .65em from the line, which is
-        // indented 1.2em per level
-        let num_ch = max_serial.to_string().len().max(2);
+        // as `render_algorithm` draws it: a number column as wide as its widest number (Typst
+        // has no `ch` unit; the minimum is two digits' worth at .85em), .85em muted numbers,
+        // .65em from the line, which is indented 1.2em per level
         let mut serial = 0usize;
         let mut cells = Vec::new();
         for l in &alg.lines {
@@ -680,13 +678,13 @@ impl CalloutRenderer for Styles {
             };
             if numbered {
                 cells.push(match num {
-                    Some(n) => format!("align(right, text(size: 0.85em, fill: c_.muted)[{n}])"),
+                    Some(n) => format!("box(width: 1.1em, align(right, text(size: 0.85em, fill: c_.muted)[{n}]))"),
                     None => String::new(),
                 });
             }
             cells.push(format!("pad(left: {:.2}em)[{}]", 1.2 * l.depth as f32, typst_parts(&l.parts, md, &algorithm::Style::default())));
         }
-        let cols = if numbered { format!("({num_ch}ch, 1fr)") } else { "(1fr,)".to_string() };
+        let cols = if numbered { "(auto, 1fr)" } else { "(1fr,)" };
         Some(format!("#grid(columns: {cols}, column-gutter: 0.65em, row-gutter: 0.24em, {})", cells.join(", ")))
     }
 
@@ -999,6 +997,17 @@ mod tests {
         assert!(super::algorithm_numbered("", true, Some(true)));
         assert!(!super::algorithm_numbered("", true, Some(false)), "begin-algorithmic-zero");
         assert!(!super::algorithm_numbered("lines=true", false, None), "the setting wins over the meta");
+    }
+
+    #[test]
+    fn algorithm_export_compiles() {
+        let s = Styles { light: palette("forest"), dark: palette("forest"), numbers: Default::default(), line_numbers: true };
+        let body: Vec<String> = ["\\STATE first $x$", "\\FOR{$i \\gets 1$ to $n$}", "\\STATE inner", "\\ENDFOR"].iter().map(|l| l.to_string()).chain((0..10).map(|i| format!("\\STATE line {i}"))).collect();
+        let typ = s.export_body("algorithm", "", &body, &|m: &str| crate::export::typst::lit(m)).unwrap();
+        let source = format!("{}\n{typ}\n", crate::plugins::pdf_export::prelude("n.md", &crate::plugins::pdf_export::Page::simple(10.0), &Default::default()));
+        let out = crate::export::compile::run(crate::export::compile::Job { source, math: Vec::new(), files: Vec::new(), sans: vec!["DejaVu Sans".into()], mono: vec!["DejaVu Sans Mono".into()] });
+        let out = out.unwrap_or_else(|e| panic!("{e}\n{typ}"));
+        assert!(!out.pages.is_empty());
     }
 
     #[test]
