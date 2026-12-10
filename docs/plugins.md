@@ -172,7 +172,11 @@ in an entity created on first use. The performance targets in [AGENTS.md](../AGE
   so `ctx.workspace` is only for click handlers.
 - **Editor hooks** get an `EditorApi`. It reads the document (`text`, `slice`, `selection`,
   `path`), edits it (`replace`, `set_caret`, `set_selection`), inserts snippets with tabstops,
-  and asks about the context at a position (`math_at`, `code_block_at`).
+  and asks about the context at a position (`math_at`, `code_block_at`). `insert_snippet`
+  edits only the part of the range that changes, so text the replacement keeps (a character a
+  regex trigger matched before the snippet) leaves surrounding tabstops alone. A snippet
+  inserted inside another one nests: its tabstops come first, and if it has a single tabstop,
+  it gets an extra stop at its end so Tab leaves it before moving on to the outer snippet.
 - **The vault index** (`tephra_core::index::VaultIndex`: links, headings, tags, block ids,
   backlinks) is read-only. Borrow it briefly, and never across a call back into the workspace.
 

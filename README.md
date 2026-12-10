@@ -100,7 +100,8 @@ tests/ui/                  — scripted UI tests
 
 ## Configuration
 
-Per vault: `<vault>/.tephra/` (`app.json` app settings, `plugins.json` + `plugins/<id>.json`
+Per vault: `<vault>/.tephra/` (`app.json` app settings, e.g. where pasted images go —
+`attachmentFolderPath` in Obsidian's syntax, which falls back to `.obsidian/app.json`; `plugins.json` + `plugins/<id>.json`
 plugin state, `hotkeys.json`, `workspace.json` layout). Per user:
 `~/.config/tephra/` (`%APPDATA%\tephra` on Windows): the vault list (`vaults.json`) and
 `themes/`. Environment: `TEPHRA_CONFIG_DIR`, `TEPHRA_DATA_DIR`, `TEPHRA_LOG`,

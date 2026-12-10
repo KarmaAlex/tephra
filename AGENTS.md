@@ -48,7 +48,7 @@ crates/app     tephra — the GPUI app
                             maps document+selection to a BlockNode tree whose text leaves
                             hold Text / Hidden / Atom segments; constructs intersecting the
                             caret reveal their source; blocks are cached by (text, reveal),
-                            so a keystroke rebuilds one block
+                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar
                math.rs      RaTeX (native KaTeX port) rasterised at device scale, cached
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
