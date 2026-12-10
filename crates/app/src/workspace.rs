@@ -1317,23 +1317,63 @@ impl Workspace {
         Ok(path)
     }
 
-    /// New empty note "Untitled.md" ("Untitled 1.md"…) in `folder` (vault-relative), opened in a new tab.
+    /// Asks for a name, then creates that empty note in `folder` (vault-relative) and opens it
+    /// in a new tab. The name starts as a free "Untitled" ("Untitled 1"…), selected.
     pub(crate) fn new_note_in(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let root = self.vault.borrow().root.clone();
-        let dir = root.join(folder);
-        let mut name = "Untitled.md".to_string();
+        let dir = self.vault.borrow().root.join(folder);
+        let mut name = "Untitled".to_string();
         let mut n = 1;
-        while dir.join(&name).exists() {
-            name = format!("Untitled {n}.md");
+        while dir.join(format!("{name}.md")).exists() {
+            name = format!("Untitled {n}");
             n += 1;
         }
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        input.update(cx, |s, cx| s.select_all(window, cx));
+        let weak = cx.entity().downgrade();
+        let focus = input.read(cx).focus_handle(cx);
+        let folder = folder.to_string();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let input = input.clone();
+            let weak = weak.clone();
+            let folder = folder.clone();
+            dialog
+                .title("New note")
+                .child(Input::new(&input))
+                .footer(
+                    DialogFooter::new()
+                        .child(DialogClose::new().child(Button::new("cancel").label("Cancel").outline()))
+                        .child(DialogAction::new().child(Button::new("ok").label("Create").primary())),
+                )
+                .on_ok(move |_, window, cx| {
+                    let name = input.read(cx).value().to_string();
+                    let res = weak.update(cx, |ws, cx| ws.create_note(&folder, &name, window, cx));
+                    match res {
+                        Ok(Err(e)) => {
+                            window.push_notification(e, cx);
+                            false
+                        }
+                        _ => true,
+                    }
+                })
+        });
+        window.focus(&focus, cx);
+    }
+
+    /// Creates the empty note `name` (".md" added when missing) in `folder` and opens it.
+    pub(crate) fn create_note(&mut self, folder: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let name = file_name_input(name)?;
+        let name = if name.to_lowercase().ends_with(".md") { name } else { format!("{name}.md") };
+        let dir = self.vault.borrow().root.join(folder);
         let path = dir.join(&name);
-        if std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().write(true).create_new(true).open(&path)).is_ok() {
-            let rel = self.rel(&path);
-            self.vault.borrow_mut().index.refresh(&rel);
-            self.rebuild_tree(cx);
-            self.open_path(path, true, window, cx);
+        if path.exists() {
+            return Err(format!("\"{name}\" already exists."));
         }
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().write(true).create_new(true).open(&path)).map_err(|e| format!("Could not create \"{name}\": {e}"))?;
+        let rel = self.rel(&path);
+        self.vault.borrow_mut().index.refresh(&rel);
+        self.rebuild_tree(cx);
+        self.open_path(path, true, window, cx);
+        Ok(())
     }
 
     // ---- file operations --------------------------------------------------------------
@@ -1643,27 +1683,44 @@ impl Workspace {
         Ok(())
     }
 
+    /// Renames a note or folder in place: only its name is edited (moving is drag and drop).
     fn rename_dialog(&mut self, rel: String, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = if !folder && is_note(&rel) { rel[..rel.len() - 3].to_string() } else { rel.clone() };
+        let (parent, file) = match rel.rsplit_once('/') {
+            Some((p, f)) => (p.to_string(), f.to_string()),
+            None => (String::new(), rel.clone()),
+        };
+        let note = !folder && is_note(&rel);
+        let shown = if note { file[..file.len() - 3].to_string() } else { file };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(shown));
+        input.update(cx, |s, cx| s.select_all(window, cx));
         let weak = cx.entity().downgrade();
         let focus = input.read(cx).focus_handle(cx);
         window.open_dialog(cx, move |dialog, _, _| {
             let input = input.clone();
             let weak = weak.clone();
-            let rel = rel.clone();
+            let (rel, parent) = (rel.clone(), parent.clone());
             dialog
-                .title(if folder { "Rename or move folder" } else { "Rename or move note" })
-                .child(v_flex().gap_2().child(Input::new(&input)).child(div().text_xs().child("Edit the path to move it to another folder. Links to it are updated.")))
+                .title(if folder { "Rename folder" } else { "Rename note" })
+                .child(v_flex().gap_2().child(Input::new(&input)).child(div().text_xs().child("Links to it are updated.")))
                 .footer(
                     DialogFooter::new()
                         .child(DialogClose::new().child(Button::new("cancel").label("Cancel").outline()))
                         .child(DialogAction::new().child(Button::new("ok").label("Rename").primary())),
                 )
                 .on_ok(move |_, window, cx| {
-                    let mut new = input.read(cx).value().to_string();
-                    if !folder && is_note(&rel) && !new.to_lowercase().ends_with(".md") {
-                        new.push_str(".md");
+                    let mut name = match file_name_input(&input.read(cx).value()) {
+                        Ok(n) => n,
+                        Err(e) => {
+                            window.push_notification(e, cx);
+                            return false;
+                        }
+                    };
+                    if note && !name.to_lowercase().ends_with(".md") {
+                        name.push_str(".md");
+                    }
+                    let new = if parent.is_empty() { name } else { format!("{parent}/{name}") };
+                    if new == rel {
+                        return true;
                     }
                     let res = weak.update(cx, |ws, cx| ws.rename_path(&rel, &new, cx));
                     match res {
@@ -2360,4 +2417,30 @@ fn initial_sort_order(root: &Path, cx: &App) -> SortOrder {
 /// as the Obsidian baseline does, and measuring never rewrites the vault's saved window.
 fn workspace_off() -> bool {
     std::env::var_os("TEPHRA_BENCH").is_some() || std::env::var_os("TEPHRA_NO_WORKSPACE").is_some()
+}
+
+/// A file or folder name typed by the user: trimmed, non-empty, no path separators.
+fn file_name_input(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return Err("Enter a name.".into());
+    }
+    if name.contains(['/', '\\']) {
+        return Err("A name can't contain / or \\. Drag a file onto a folder to move it.".into());
+    }
+    Ok(name.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_name_input;
+
+    #[test]
+    fn typed_names_stay_names() {
+        assert_eq!(file_name_input("  Plan  ").as_deref(), Ok("Plan"));
+        assert!(file_name_input("").is_err());
+        assert!(file_name_input("..").is_err());
+        assert!(file_name_input("Sub/Plan").is_err(), "moving is not renaming");
+        assert!(file_name_input("a\\b").is_err());
+    }
 }

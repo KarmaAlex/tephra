@@ -17,10 +17,14 @@ ws-tabs
 clickk tree:dir:Empty
 wait 400
 ws-tabs
-# the context menu's first entry, "New note here", creates the note inside the folder
+# the context menu's first entry, "New note here", asks for a name and creates the note
+# inside the folder (Enter keeps the proposed "Untitled")
 rclickk tree:dir:Empty
 wait 400
 key down
+key enter
+wait 400
+type Plan
 key enter
 wait 500
 ws-tabs
@@ -31,6 +35,8 @@ wait 300
 rclickk tree:dir:Nested/Inner
 wait 400
 key down
+key enter
+wait 400
 key enter
 wait 500
 ws-tabs
@@ -47,14 +53,14 @@ fail() { echo "ui-emptyfolder: $1"; exit 1; }
 grep -qE 'RCLICKK|CLICKK|DRAGK' <<<"$OUT" && fail "an element wasn't on screen"
 WANT='TABS active=0 ["A.md"]
 TABS active=0 ["A.md"]
-TABS active=1 ["A.md", "Empty/Untitled.md"]
-TREE ["A.md", "Empty/Untitled.md"]
-TABS active=2 ["A.md", "Empty/Untitled.md", "Nested/Inner/Untitled.md"]
+TABS active=1 ["A.md", "Empty/Plan.md"]
+TREE ["A.md", "Empty/Plan.md"]
+TABS active=2 ["A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
 STATUS Moved "A.md" to "Empty". Updated 0 link(s) in 0 note(s).
-TABS active=2 ["Empty/A.md", "Empty/Untitled.md", "Nested/Inner/Untitled.md"]
-TREE ["Empty/A.md", "Empty/Untitled.md", "Nested/Inner/Untitled.md"]'
+TABS active=2 ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
+TREE ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]'
 [ "$OUT" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "output"; }
-[ -f "$TMP/Empty/Untitled.md" ] && [ -f "$TMP/Nested/Inner/Untitled.md" ] || fail "notes not created inside the empty folders"
+[ -f "$TMP/Empty/Plan.md" ] && [ -f "$TMP/Nested/Inner/Untitled.md" ] || fail "notes not created inside the empty folders"
 [ ! -e "$TMP/dir:Empty" ] || fail "a file named dir:Empty was created"
 [ -f "$TMP/Empty/A.md" ] || fail "the drag did not move A.md into Empty"
 echo "ui-emptyfolder: OK"
