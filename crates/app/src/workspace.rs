@@ -29,13 +29,16 @@ use crate::plugins::api::{OpenAt, Side, ViewCtx, WorkspaceHandle};
 use crate::plugins::{run_action, MenuTarget, PluginHost};
 use crate::workspace_state::{Direction, Leaf, Node, Saved};
 
-actions!(workspace, [CloseTab, NextTab, PrevTab, NewNote, NewFolder, OpenInNewTab, RenameItem, DeleteItem, ToggleSidebar, ToggleRightSidebar, OpenSettings]);
+actions!(workspace, [CloseTab, NextTab, PrevTab, NewNote, NewFolder, OpenInNewTab, RenameItem, DeleteItem, DeleteActive, ToggleSidebar, ToggleRightSidebar, OpenSettings]);
 
 pub const CONTEXT: &str = "Workspace";
 
-/// The workspace's keys are its commands' hotkeys (`commands.rs`, run by `hotkeys.rs`), so
-/// you can change them; nothing is bound here.
-pub fn bind_keys(_cx: &mut App) {}
+/// The workspace's keys are mostly its commands' hotkeys (`commands.rs`, run by `hotkeys.rs`),
+/// so you can change them. Delete is bound here instead: as a hotkey it would win over the
+/// editor's own Delete, while this binding only applies when no editor or text field has focus.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("delete", DeleteActive, Some(CONTEXT))]);
+}
 
 /// The arrangement of panes: a pane, or a row (`Horizontal`) / column (`Vertical`) of them.
 #[derive(Clone, Debug, PartialEq)]
@@ -2126,6 +2129,10 @@ impl Workspace {
                                     let p = path.clone();
                                     let _ = weak.update(cx, |ws, cx| {
                                         ws.open_file(p, new_tab, window, cx);
+                                        // keys stay with the file list (Delete deletes the note);
+                                        // a click in the note gives the editor the keyboard
+                                        let f = ws.focus.clone();
+                                        window.focus(&f, cx);
                                     });
                                 })
                             })
@@ -2147,7 +2154,7 @@ impl Workspace {
                             .menu("New note here", Box::new(NewNote))
                             .menu("New folder here", Box::new(NewFolder))
                             .separator()
-                            .menu("Rename or move…", Box::new(RenameItem))
+                            .menu("Rename…", Box::new(RenameItem))
                             .menu("Delete", Box::new(DeleteItem));
                         let items: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.menu_items.iter().filter(|(_, m)| m.target == MenuTarget::File).map(|(_, m)| m.clone()).collect()).unwrap_or_default();
                         if !items.is_empty() {
@@ -2348,6 +2355,7 @@ impl Render for Workspace {
                     ws.rename_dialog(p, folder, w, cx)
                 }
             }))
+            .on_action(cx.listener(|ws, _: &DeleteActive, w, cx| ws.delete_active(w, cx)))
             .on_action(cx.listener(|ws, _: &DeleteItem, w, cx| {
                 let target = ws.menu_target.borrow_mut().take();
                 if let Some((p, folder)) = target {

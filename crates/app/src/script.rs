@@ -17,6 +17,7 @@
 //!   ws-panes                   the files open in each pane (`ws-panes`)
 //!   ws-modes                   each pane's active tab and its view mode
 //!   fonts                      theme font families + embedded-family resolution
+//!   dialog                     whether a dialog is open
 //!   dragk <from-key> <to-key> [dy] [ms] [shot.png]   drag from one probed element's centre to
 //!                             another's (dy: offset from the target's centre); then hold the
 //!                             button `ms` before releasing, and/or take a screenshot
@@ -534,6 +535,11 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                         }
                         println!("TEXTS {}", out.join(" | "));
                     });
+                }
+                "dialog" => {
+                    // dialog: whether a dialog is open in the window
+                    let open = handle.update(cx, |_, w, cx| { use gpui_kit::component::WindowExt as _; w.has_active_dialog(cx) }).unwrap_or(false);
+                    println!("DIALOG {open}");
                 }
                 "ws-root" => {
                     // ws-root: the open vault's folder (none: the welcome page)
