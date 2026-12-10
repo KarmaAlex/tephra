@@ -192,7 +192,12 @@ impl<'a> EditorApi<'a> {
     /// selection goes to the first group, or after the text when there are none.
     pub fn insert_snippet(&mut self, r: Range<usize>, text: &str, tabstops: &[(usize, Range<usize>)], kind: EditKind) {
         let start = self.b.doc().clamp(r.start);
-        self.b.edit(start..r.end, text, kind);
+        // only the part that changes is replaced: a regex trigger that matched the character
+        // before it (`([^\\])pi` on `(pi`) must not delete and retype that character, which would
+        // drop a tabstop of an outer snippet starting right after it
+        let old = self.b.doc().slice(start..r.end.max(start));
+        let same = old.char_indices().zip(text.chars()).take_while(|((_, a), b)| a == b).last().map_or(0, |((i, a), _)| i + a.len_utf8());
+        self.b.edit(start + same..r.end.max(start), &text[same..], kind);
         if tabstops.is_empty() {
             self.b.select(Selection::caret(start + text.len()));
             return;
@@ -210,6 +215,13 @@ impl<'a> EditorApi<'a> {
             // nested expansion: the group it happened in is embedded (skipped from now on) and the
             // new groups go before it
             Some(s) => {
+                let mut groups = groups;
+                // a snippet with one tabstop and no exit (`\mathcal{$0}`) gets a stop at its end, so
+                // Tab leaves it as it would at the top level instead of skipping past the outer snippet
+                let end = start + text.len();
+                if groups.len() == 1 && groups[0].ranges.iter().all(|r| r.end < end) {
+                    groups.push(TabstopGroup { ranges: vec![end..end], embed: false });
+                }
                 let at = s.index.min(s.groups.len());
                 if let Some(g) = s.groups.get_mut(at) {
                     g.embed = true;

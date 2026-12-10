@@ -265,3 +265,24 @@ fn math_preview_setting_registers_and_unregisters_the_popup() {
         assert_eq!(reg.count("latex-suite"), 0);
     }
 }
+
+#[test]
+fn nested_snippets_keep_their_tabstops() {
+    let e = engine_with(
+        r#"export default [
+        {trigger: "set", replacement: "\\{ $0 \\}$1", options: "wmA"},
+        {trigger: "(", replacement: "($0)$1", options: "mA"},
+        {trigger: "([^\\\\])(pi)", replacement: "[[0]]\\[[1]]", options: "rmA"},
+        {trigger: "_", replacement: "_{$0}$1", options: "mA"},
+        {trigger: "cal", replacement: "\\mathcal{$0}", options: "mA"},
+    ]"#,
+    );
+    assert!(e.errors.is_empty(), "{:?}", e.errors);
+    let m = |s: &str| format!("$$\n{s}\n$$");
+    // a regex snippet that also matched the `(` before it leaves the bracket snippet's tabstops alone
+    assert_eq!(run(&e, &m("|"), "set f(pi'<Tab>"), m("\\{  f(\\pi')| \\}"));
+    assert_eq!(run(&e, &m("|"), "set f(pi'<Tab><Tab>"), m("\\{  f(\\pi') \\}|"));
+    // a nested snippet with a single tabstop: Tab leaves it, then the outer snippet
+    assert_eq!(run(&e, &m("|"), "x_calT<Tab>"), m("x_{\\mathcal{T}|}"));
+    assert_eq!(run(&e, &m("|"), "x_calT<Tab><Tab>"), m("x_{\\mathcal{T}}|"));
+}
