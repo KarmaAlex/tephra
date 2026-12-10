@@ -164,6 +164,8 @@ pub struct Editor {
     /// The caret popup was drawn in the last frame (UI tests).
     caret_popup_drawn: bool,
     find: Option<find::FindBar>,
+    /// The scroll area's width the last render laid images out for.
+    pub(crate) laid_out_width: f32,
     /// Link suggestions after `[[` (see `assist`).
     pub(crate) suggest: Option<SuggestState>,
     /// `[[` position whose suggestions were dismissed with Escape.
@@ -232,6 +234,7 @@ impl Editor {
             caret_popup: ((u64::MAX, 0, 0), None),
             caret_popup_drawn: false,
             find: None,
+            laid_out_width: 0.0,
             suggest: None,
             suggest_dismissed: None,
             suggest_key: (u64::MAX, 0),
@@ -1282,7 +1285,8 @@ impl Render for Editor {
         };
         let host = render::Host { editor: Some(cx.entity().downgrade()), folds: &self.folds, md: &md, numbers: Some(&numbers), classes: &classes };
         // this pane's text width (last frame): images wider than it shrink to fit
-        let width = f32::from(self.scroll.bounds().size.width) - 64.0 * scale;
+        self.laid_out_width = f32::from(self.scroll.bounds().size.width);
+        let width = self.laid_out_width - 64.0 * scale;
         if width > 0.0 {
             crate::atoms::CONTENT_WIDTH.with(|c| c.set(width));
         }

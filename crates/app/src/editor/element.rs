@@ -66,7 +66,8 @@ impl Element for EditorElement {
         // the editor's own, so hit-testing and caret placement never land on nested text
         geometry.retain(|k, _| *k < super::projection::NESTED_KEY_BASE);
         let scroll = self.scroll.clone();
-        self.editor.update(cx, |e, _| {
+        let mut resized = false;
+        let caret = self.editor.update(cx, |e, _| {
             e.perf.prepaint_start = Some(prepaint_start);
             e.geometry = geometry;
             let caret = e.caret_bounds(e.doc.selection().head);
@@ -88,8 +89,20 @@ impl Element for EditorElement {
                     }
                 }
             }
+            // the pane was resized (a sidebar opened or closed): images and other width-bound
+            // content were sized for the old width, so render again for the new one
+            let width = f32::from(scroll.bounds().size.width);
+            if width > 0.0 && (width - e.laid_out_width).abs() > 0.5 {
+                e.laid_out_width = width;
+                resized = true;
+            }
             caret
-        })
+        });
+        if resized {
+            let editor = self.editor.clone();
+            window.defer(cx, move |_, cx| editor.update(cx, |_, cx| cx.notify()));
+        }
+        caret
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, child: &mut AnyElement, caret: &mut Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) {
