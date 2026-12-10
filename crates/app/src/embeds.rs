@@ -13,8 +13,8 @@ pub type SharedVault = Rc<RefCell<Vault>>;
 pub struct Vault {
     pub root: PathBuf,
     pub index: VaultIndex,
-    /// From `.obsidian/app.json` `attachmentFolderPath` (vault-relative, "" = root).
-    attachment_dir: String,
+    /// `.obsidian/app.json` `attachmentFolderPath`, as Obsidian writes it.
+    obsidian_attachments: Option<String>,
 }
 
 impl Vault {
@@ -25,14 +25,15 @@ impl Vault {
         dir.ancestors().find(|a| a.join(".obsidian").is_dir()).map(Path::to_path_buf).unwrap_or(dir)
     }
 
+    /// `attachmentFolderPath` from the vault's `.obsidian/app.json`.
+    pub fn obsidian_attachment_setting(root: &Path) -> Option<String> {
+        std::fs::read_to_string(root.join(".obsidian/app.json")).ok().and_then(|s| json_string_field(&s, "attachmentFolderPath"))
+    }
+
     pub fn open(root: PathBuf) -> Self {
-        let attachment_dir = std::fs::read_to_string(root.join(".obsidian/app.json"))
-            .ok()
-            .and_then(|s| json_string_field(&s, "attachmentFolderPath"))
-            .map(|s| s.trim_start_matches("./").trim_end_matches('/').to_string())
-            .unwrap_or_default();
+        let obsidian_attachments = Self::obsidian_attachment_setting(&root);
         let index = VaultIndex::build(&root);
-        Self { root, index, attachment_dir }
+        Self { root, index, obsidian_attachments }
     }
 
     pub fn relative(&self, p: &Path) -> String {
@@ -44,8 +45,30 @@ impl Vault {
         self.index.resolve(target, &self.relative(from)).map(|r| self.root.join(r))
     }
 
-    fn attachments(&self) -> io::Result<PathBuf> {
-        let dir = self.root.join(&self.attachment_dir);
+    /// The attachment setting in effect: the app's own (`setting`), else Obsidian's.
+    pub fn attachment_setting(&self, setting: Option<&str>) -> String {
+        setting.map(str::to_string).or_else(|| self.obsidian_attachments.clone()).unwrap_or_else(|| "/".into())
+    }
+
+    /// Where new attachments of the note at `note` go, for an `attachmentFolderPath` value in
+    /// Obsidian's syntax: `/` the vault folder, `./` the note's folder, `./sub` a subfolder of
+    /// the note's folder, anything else a folder of the vault. Never outside the vault.
+    pub fn attachment_dir(&self, setting: &str, note: &Path) -> PathBuf {
+        let s = setting.trim();
+        let note_dir = note.parent().filter(|d| d.starts_with(&self.root)).unwrap_or(&self.root);
+        let (base, rel) = match s.strip_prefix("./").or_else(|| (s == ".").then_some("")) {
+            Some(rest) => (note_dir, rest),
+            None => (self.root.as_path(), s),
+        };
+        let rel = rel.trim_matches(['/', '\\']);
+        if rel.split(['/', '\\']).any(|c| c == "..") {
+            return self.root.clone();
+        }
+        if rel.is_empty() { base.to_path_buf() } else { base.join(rel) }
+    }
+
+    fn attachments(&self, setting: Option<&str>, note: &Path) -> io::Result<PathBuf> {
+        let dir = self.attachment_dir(&self.attachment_setting(setting), note);
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
     }
@@ -63,7 +86,7 @@ impl Vault {
 
     /// Saves pasted image bytes as `<attachments>/Pasted image YYYYMMDDHHmmss.png`
     /// (Obsidian's naming) and returns the file name to embed.
-    pub fn save_pasted_image(&mut self, bytes: &[u8], is_png: bool) -> io::Result<String> {
+    pub fn save_pasted_image(&mut self, bytes: &[u8], is_png: bool, note: &Path, setting: Option<&str>) -> io::Result<String> {
         let png = if is_png {
             bytes.to_vec()
         } else {
@@ -72,7 +95,7 @@ impl Vault {
             img.write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(io::Error::other)?;
             out
         };
-        let dir = self.attachments()?;
+        let dir = self.attachments(setting, note)?;
         let stamp = chrono::Local::now().format("%Y%m%d%H%M%S");
         let mut name = format!("Pasted image {stamp}.png");
         let mut n = 1;
@@ -86,8 +109,8 @@ impl Vault {
 
     /// Copies a dropped file into the attachment folder (keeping its name; ` 1`, ` 2`…
     /// appended if taken) and returns the name to embed. Never overwrites.
-    pub fn import_file(&mut self, src: &Path) -> io::Result<String> {
-        let dir = self.attachments()?;
+    pub fn import_file(&mut self, src: &Path, note: &Path, setting: Option<&str>) -> io::Result<String> {
+        let dir = self.attachments(setting, note)?;
         let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
         let ext = src.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let mut name = src.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
@@ -153,12 +176,29 @@ mod tests {
             image::DynamicImage::ImageRgba8(img).write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
             out
         };
-        let a = v.save_pasted_image(&png, true).unwrap();
-        let b = v.save_pasted_image(&png, true).unwrap();
+        let note = root.join("note.md");
+        let a = v.save_pasted_image(&png, true, &note, None).unwrap();
+        let b = v.save_pasted_image(&png, true, &note, None).unwrap();
         assert!(a.starts_with("Pasted image ") && a.ends_with(".png"));
         assert_ne!(a, b);
         assert_eq!(image_size(&root.join("Images").join(&a)), Some((2, 3)));
         assert!(v.resolve(&a, &root.join("note.md")).is_some());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn attachment_folder_follows_obsidian_syntax() {
+        let root = PathBuf::from("/v");
+        let v = Vault { root: root.clone(), index: VaultIndex::default(), obsidian_attachments: Some("Images".into()) };
+        let note = root.join("A/B/n.md");
+        assert_eq!(v.attachment_setting(None), "Images", "Obsidian's setting when the app has none");
+        assert_eq!(v.attachment_setting(Some("./")), "./");
+        assert_eq!(v.attachment_dir("/", &note), root);
+        assert_eq!(v.attachment_dir("", &note), root);
+        assert_eq!(v.attachment_dir("./", &note), root.join("A/B"));
+        assert_eq!(v.attachment_dir("./assets", &note), root.join("A/B/assets"));
+        assert_eq!(v.attachment_dir("Images/Pasted/", &note), root.join("Images/Pasted"));
+        assert_eq!(v.attachment_dir("../out", &note), root, "never outside the vault");
+        assert_eq!(v.attachment_dir("./", Path::new("/elsewhere/n.md")), root, "a note outside the vault");
     }
 }

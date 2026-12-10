@@ -82,6 +82,8 @@ fn pages(cx: &App) -> Vec<(String, SettingPage)> {
             )
         })
         .collect();
+    let mut editor = editor;
+    editor.extend(attachment_items());
     let mut pages = vec![
         ("Editor".to_string(), SettingPage::new("Editor").group(SettingGroup::new().items(editor))),
         ("Appearance".to_string(), appearance_page(cx)),
@@ -272,4 +274,48 @@ fn appearance_page(cx: &App) -> SettingPage {
             .into_any_element()
     }));
     SettingPage::new("Appearance").description("Light and dark colours, Obsidian themes and CSS snippets.").group(SettingGroup::new().items(items))
+}
+
+/// "Files and links": where pasted and dropped images are saved.
+fn attachment_items() -> Vec<SettingItem> {
+    use crate::app_settings::{attachment_folder, AppSettings, AttachmentMode, ATTACHMENT_FOLDER};
+    // the vault's own setting applies until one is chosen here
+    let current = |cx: &App| -> String {
+        let vault = cx.try_global::<crate::embeds::VaultRoot>().map(|r| crate::embeds::Vault::obsidian_attachment_setting(&r.0));
+        attachment_folder(cx).or(vault.flatten()).unwrap_or_else(|| "/".into())
+    };
+    vec![
+        settings_row::item(
+            "Default location for new attachments",
+            "Where pasted and dropped images are saved.",
+            vec!["attachment".into(), "image".into(), "paste".into()],
+            settings_row::dropdown(
+                AttachmentMode::ALL.iter().map(|(_, id, label)| (SharedString::from(*id), SharedString::from(*label))).collect(),
+                move |cx: &App| {
+                    let (m, _) = AttachmentMode::parse(&current(cx));
+                    SharedString::from(AttachmentMode::ALL.iter().find(|a| a.0 == m).map_or("vault", |a| a.1))
+                },
+                move |id: SharedString, cx: &mut App| {
+                    let Some((m, _, _)) = AttachmentMode::ALL.iter().find(|a| a.1 == id.as_ref()) else { return };
+                    let (_, folder) = AttachmentMode::parse(&current(cx));
+                    AppSettings::set(cx, ATTACHMENT_FOLDER, Value::from(m.value(&folder)));
+                },
+            ),
+        ),
+        settings_row::item(
+            "Attachment folder path",
+            "The folder for the last two choices above: a folder of the vault, or a subfolder of the note's folder.",
+            vec!["attachment".into(), "folder".into()],
+            settings_row::input(
+                move |cx: &App| SharedString::from(AttachmentMode::parse(&current(cx)).1),
+                move |v: SharedString, cx: &mut App| {
+                    let (m, folder) = AttachmentMode::parse(&current(cx));
+                    if folder == v.as_ref() || matches!(m, AttachmentMode::VaultFolder | AttachmentMode::NoteFolder) {
+                        return;
+                    }
+                    AppSettings::set(cx, ATTACHMENT_FOLDER, Value::from(m.value(&v)));
+                },
+            ),
+        ),
+    ]
 }

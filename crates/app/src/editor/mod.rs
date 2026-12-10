@@ -525,7 +525,8 @@ impl Editor {
     pub fn paste_item(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
         for entry in item.entries() {
             if let ClipboardEntry::Image(img) = entry {
-                let saved = self.vault.borrow_mut().save_pasted_image(&img.bytes, img.format == ImageFormat::Png);
+                let setting = crate::app_settings::attachment_folder(cx);
+                let saved = self.vault.borrow_mut().save_pasted_image(&img.bytes, img.format == ImageFormat::Png, &self.path, setting.as_deref());
                 match saved {
                     Ok(name) => {
                         let r = self.doc.selection().range();
@@ -628,7 +629,8 @@ impl Editor {
         let mut embeds = Vec::new();
         for p in paths.paths() {
             if crate::embeds::is_image(p) {
-                let imported = self.vault.borrow_mut().import_file(p);
+                let setting = crate::app_settings::attachment_folder(cx);
+                let imported = self.vault.borrow_mut().import_file(p, &self.path, setting.as_deref());
                 match imported {
                     Ok(name) => embeds.push(format!("![[{name}]]")),
                     Err(e) => self.status = Some(format!("Could not import {}: {e}", p.display()).into()),

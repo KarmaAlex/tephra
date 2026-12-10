@@ -460,7 +460,8 @@ fn run_op(op: &Op, a: &mut ActionCtx) {
                     let _ = ed.update(cx, |e, cx| {
                         let mut embeds = Vec::new();
                         for p in &paths {
-                            let imported = e.vault.borrow_mut().import_file(p);
+                            let setting = crate::app_settings::attachment_folder(cx);
+                            let imported = e.vault.borrow_mut().import_file(p, &e.path, setting.as_deref());
                             if let Ok(name) = imported {
                                 embeds.push(format!("![[{name}]]"));
                             }
