@@ -1,4 +1,4 @@
-Tephra 0.1.3 — Arch Linux (x86_64) runtime requirements
+Tephra 0.2.0 — Arch Linux (x86_64) runtime requirements
 =============================================================
 
 The package tephra-<version>-<pkgrel>-x86_64.pkg.tar.zst (from dist/) declares these as
