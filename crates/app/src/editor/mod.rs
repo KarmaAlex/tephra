@@ -3,6 +3,7 @@
 pub mod api;
 pub mod assist;
 pub mod element;
+pub mod find;
 pub mod input;
 pub mod measured;
 pub mod preview;
@@ -37,11 +38,12 @@ actions!(
         MoveLeft, MoveRight, MoveUp, MoveDown, MoveWordLeft, MoveWordRight, MoveLineStart, MoveLineEnd, MoveDocStart, MoveDocEnd,
         SelectLeft, SelectRight, SelectUp, SelectDown, SelectWordLeft, SelectWordRight, SelectLineStart, SelectLineEnd,
         SelectDocStart, SelectDocEnd, SelectAll, PageUp, PageDown, Backspace, Delete, DeleteWordLeft, DeleteWordRight,
-        Newline, ShiftNewline, Tab, ShiftTab, Undo, Redo, Copy, Cut, Paste, Save, ToggleReading, ToggleSource, Cancel
+        Newline, ShiftNewline, Tab, ShiftTab, Undo, Redo, Copy, Cut, Paste, Save, ToggleReading, ToggleSource, Cancel, Find
     ]
 );
 
 pub const CONTEXT: &str = "Editor";
+const FIND_CONTEXT: &str = "EditorFind";
 
 pub fn bind_keys(cx: &mut App) {
     let c = Some(CONTEXT);
@@ -85,6 +87,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-x", Cut, c),
         KeyBinding::new("ctrl-v", Paste, c),
         KeyBinding::new("escape", Cancel, c),
+        KeyBinding::new("ctrl-f", Find, Some(FIND_CONTEXT)),
         // Ctrl+S, Ctrl+E, Ctrl+Shift+E are the app commands' hotkeys (editable; see hotkeys.rs)
     ]);
 }
@@ -160,6 +163,7 @@ pub struct Editor {
     caret_popup: ((u64, usize, u64), Option<crate::plugins::CaretPopup>),
     /// The caret popup was drawn in the last frame (UI tests).
     caret_popup_drawn: bool,
+    find: Option<find::FindBar>,
     /// Link suggestions after `[[` (see `assist`).
     pub(crate) suggest: Option<SuggestState>,
     /// `[[` position whose suggestions were dismissed with Escape.
@@ -227,6 +231,7 @@ impl Editor {
             hover_pending: None,
             caret_popup: ((u64::MAX, 0, 0), None),
             caret_popup_drawn: false,
+            find: None,
             suggest: None,
             suggest_dismissed: None,
             suggest_key: (u64::MAX, 0),
@@ -652,7 +657,11 @@ impl Editor {
                     e.vertical(1, false, false, cx)
                 }
             }))
-            .on_action(cx.listener(|e, _: &Cancel, _, cx| {
+            .on_action(cx.listener(|e, _: &Find, window, cx| e.open_find(window, cx)))
+            .on_action(cx.listener(|e, _: &Cancel, window, cx| {
+                if e.suggest.is_none() && e.find.is_some() {
+                    return e.close_find(window, cx);
+                }
                 if let Some(s) = e.suggest.take() {
                     e.suggest_dismissed = Some(s.start);
                     cx.notify();
@@ -1178,6 +1187,8 @@ impl Render for Editor {
         let sel_range = self.doc.selection().range();
         let extensions = self.extensions.clone();
         self.projection(cx);
+        self.find_matches(cx);
+        let find_bar = self.render_find_bar(cx);
         let classes = self.css_classes();
         let numbers = self.callout_numbers(cx);
         let proj = &self.proj;
@@ -1212,8 +1223,18 @@ impl Render for Editor {
         for (k, ranges) in fg {
             rcx = rcx.with_foreground_ranges(k, ranges);
         }
-        let decorations: HashMap<u64, Vec<(Range<usize>, Hsla)>> =
-            proj.selection_ranges(&sel_range).into_iter().map(|(k, v)| (k, v.into_iter().map(|r| (r, sel_color)).collect())).collect();
+        let mut decorations: HashMap<u64, Vec<(Range<usize>, Hsla)>> = HashMap::new();
+        if let Some(bar) = &self.find {
+            let hl = theme.warning.opacity(0.35);
+            for m in &bar.matches {
+                for (k, rs) in proj.selection_ranges(m) {
+                    decorations.entry(k).or_default().extend(rs.into_iter().map(|r| (r, hl)));
+                }
+            }
+        }
+        for (k, rs) in proj.selection_ranges(&sel_range) {
+            decorations.entry(k).or_default().extend(rs.into_iter().map(|r| (r, sel_color)));
+        }
         let n = proj.blocks.len();
         // ---- virtualization: render the blocks within a screen of the viewport (plus the caret's)
         let caret_key = proj.locate(self.doc.selection().head).map(|(k, _)| k);
@@ -1297,7 +1318,7 @@ impl Render for Editor {
         let status = self.status.clone();
         let root = div().id("editor").key_context(CONTEXT).track_focus(&self.focus).size_full().flex().flex_col().bg(theme.background).text_color(theme.foreground);
         self.perf.render_end = Some(Instant::now());
-        Self::register_actions(root, cx)
+        let editor_view = Self::register_actions(root, cx)
             .on_mouse_down(MouseButton::Left, cx.listener(input::on_mouse_down))
             .on_mouse_move(cx.listener(input::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(input::on_mouse_up))
@@ -1374,6 +1395,7 @@ impl Render for Editor {
                     }));
                 }
                 menu
-            })
+            });
+        div().size_full().flex().flex_col().children(find_bar).child(div().flex_1().min_h_0().child(editor_view))
     }
 }
