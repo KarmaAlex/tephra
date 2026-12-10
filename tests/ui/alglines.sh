@@ -42,6 +42,7 @@ cat > "$TMP/n.md" <<'NOTE'
 > \STATE \textbf{bold} \texttt{mono} \textsc{sc} \large{big} \textit{it} \\ next line
 > \RETURN \CALL{QuickSort}{$L$} + [p] + \CALL{QuickSort}{$R$}
 > \ENDPROCEDURE
+> \STATE a statement much longer than the column is wide, which has to wrap onto further lines inside its row rather than run past the right edge of the note, with $x_i$ math and a \CALL{Helper}{$x$} call in the middle of it and more words after that call too
 NOTE
 ROWS=$(( $(wc -l < "$TMP/n.md") - 2 ))
 {
@@ -82,6 +83,11 @@ assert all(x > num_x for x in cxs), "content left of the number column"
 assert len(cxs) >= 2, f"no per-depth indentation: {cxs}"
 ys = [v[1] for k, v in sorted(nums.items())]
 assert all(b > a for a, b in zip(ys, ys[1:])), "rows not in order"
+rights = [v[0] + v[2] for v in contents.values()]
+assert max(rights) <= 1100, f"a line runs past the window: {max(rights)}"
+long_row = contents[max(contents)]
+assert long_row[3] > 2 * min(chs), f"the long statement did not wrap: height {long_row[3]}"
+assert nums[max(nums)][1] <= long_row[1] + 2, "the number of a wrapped line is not on its first line"
 assert expected >= 20, "test note should have 20+ lines to exercise two-digit numbers"
 print(f"ui-alglines: OK ({expected} rows, number cell {next(iter(ws))}x{next(iter(hs))}, {len(cxs)} indent levels)")
 PY

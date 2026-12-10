@@ -321,7 +321,9 @@ fn algorithm_segments(parts: &[algorithm::Part], st: &algorithm::Style, em: f32,
     }
     segs.into_iter()
         .map(|s| match s {
-            Seg::Md(m) => md.render(&m, window, cx),
+            // text may shrink below its one-line width, so a long statement wraps inside the
+            // row instead of running past the column
+            Seg::Md(m) => div().min_w_0().child(md.render(&m, window, cx)).into_any_element(),
             Seg::El(e) => e,
         })
         .collect()
@@ -598,9 +600,11 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
             };
             let content = algorithm_segments(&l.parts, &algorithm::Style::default(), em, md, window, cx);
             // .an-algorithm-line: number cell (2ch, .85em, muted, right) + content indented 1.2em/level
+            // aligned to the first line: a long statement wraps below it
+            let line_h = window.line_height();
             div()
                 .flex()
-                .items_baseline()
+                .items_start()
                 .my(px(em * 0.12))
                 .when(numbered, |d| {
                     d.gap(px(em * 0.65)).child(
@@ -611,6 +615,7 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
                             .whitespace_nowrap()
                             .text_right()
                             .text_size(px(num_size))
+                            .line_height(line_h)
                             .text_color(muted)
                             .child(num.map(|n| n.to_string()).unwrap_or_default())
                             .children(crate::script::probe(|| format!("alg-num-{i}"), cx)),
@@ -626,8 +631,7 @@ fn render_algorithm(meta: &str, body: &[String], line_numbers: bool, md: &Markdo
                                 .relative()
                                 .flex()
                                 .flex_row()
-                                .flex_wrap()
-                                .items_baseline()
+                                .items_start()
                                 .children(crate::script::probe(|| format!("alg-content-{i}"), cx))
                                 .children(content),
                         ),
