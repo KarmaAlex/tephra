@@ -138,12 +138,12 @@ Current numbers (latest `make perf` run on the reference machine, math-heavy not
 
 | Metric | Obsidian baseline | Tephra | Target |
 |---|---:|---:|---:|
-| Idle RSS / PSS | 938–979 / 590–631 MiB | **282 / 248 MiB** (~30% / ~42% of Obsidian RSS/PSS) | ≤ ~475 / ~300 MiB ✓ |
-| Cold start | ~2–4 s | **0.43 s** | < 1.5 s ✓ |
-| Typing, plain text p50 / p95 / max | — | **7.1 / 7.7 / 8.1 ms** | < 16 ms ✓ |
-| Typing inside a formula p50 / max | — | **10.2 / 13.8 ms** | < 16 ms ✓ |
-| Search p50 / max | — | **0.3 / 8.1 ms** | < 100 ms ✓ |
-| Full index | — | **42 ms** | < 2 s ✓ |
+| Idle RSS / PSS | 938–979 / 590–631 MiB | **242 / 227 MiB** (~25% / ~37% of Obsidian RSS/PSS) | ≤ ~475 / ~300 MiB ✓ |
+| Cold start | ~2–4 s | **0.49 s** | < 1.5 s ✓ |
+| Typing, plain text p50 / p95 / max | — | **7.2 / 9.3 / 10.0 ms** | < 16 ms ✓ |
+| Typing inside a formula p50 / max | — | **6.6 / 8.4 ms** | < 16 ms ✓ |
+| Search p50 / max | — | **0.25 / 6.2 ms** | < 100 ms ✓ |
+| Full index | — | **32 ms** | < 2 s ✓ |
 
 Related measurements on the same machine: graph view with attachments (1,630 nodes /
 1,285 edges) builds in 1.3 ms and settles in ~2.5 s (Barnes–Hut, 2–3 ticks per frame only
