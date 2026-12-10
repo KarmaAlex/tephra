@@ -166,6 +166,8 @@ pub struct Editor {
     find: Option<find::FindBar>,
     /// The scroll area's width the last render laid images out for.
     pub(crate) laid_out_width: f32,
+    /// The pointer is at the right edge: the scrollbar is drawn wide.
+    scrollbar_wide: bool,
     /// Link suggestions after `[[` (see `assist`).
     pub(crate) suggest: Option<SuggestState>,
     /// `[[` position whose suggestions were dismissed with Escape.
@@ -235,6 +237,7 @@ impl Editor {
             caret_popup_drawn: false,
             find: None,
             laid_out_width: 0.0,
+            scrollbar_wide: false,
             suggest: None,
             suggest_dismissed: None,
             suggest_key: (u64::MAX, 0),
@@ -1326,6 +1329,20 @@ impl Render for Editor {
         self.perf.render_end = Some(Instant::now());
         let editor_view = Self::register_actions(root, cx)
             .on_mouse_down(MouseButton::Left, cx.listener(input::on_mouse_down))
+            .on_mouse_move(cx.listener(|e, ev: &MouseMoveEvent, _, cx| {
+                let b = e.scroll.bounds();
+                let wide = ev.position.x >= b.right() - px(24.) && ev.position.x <= b.right() && ev.position.y >= b.top() && ev.position.y <= b.bottom();
+                if wide != e.scrollbar_wide {
+                    e.scrollbar_wide = wide;
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(|e, hovered: &bool, _, cx| {
+                if !*hovered && e.scrollbar_wide {
+                    e.scrollbar_wide = false;
+                    cx.notify();
+                }
+            }))
             .on_mouse_move(cx.listener(input::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(input::on_mouse_up))
             .on_drop(cx.listener(|e, paths: &ExternalPaths, window, cx| e.drop_files(paths, window, cx)))
@@ -1342,11 +1359,18 @@ impl Render for Editor {
             })
             .child(
                 div()
-                    .id("editor-scroll")
+                    .relative()
                     .flex_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(EditorElement::new(editor, content.into_any_element(), decorations, squiggles, self.scroll.clone())),
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("editor-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(EditorElement::new(editor, content.into_any_element(), decorations, squiggles, self.scroll.clone())),
+                    )
+                    .child(div().absolute().inset_0().child(scrollbar(&self.scroll, self.scrollbar_wide, cx))),
             )
             .children(suggest_popup)
             .children(hover_popup)
@@ -1404,4 +1428,18 @@ impl Render for Editor {
             });
         div().size_full().flex().flex_col().children(find_bar).child(div().flex_1().min_h_0().child(editor_view))
     }
+}
+
+/// The note's scrollbar: a thin thumb, wide while the pointer is near the right edge.
+fn scrollbar(scroll: &ScrollHandle, wide: bool, cx: &App) -> gpui_kit::component::scroll::Scrollbar {
+    use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+    let theme = cx.theme();
+    let (thin, hover) = (theme.scrollbar_thumb.opacity(0.6), theme.scrollbar_thumb_hover);
+    let (bg, w) = if wide { (theme.scrollbar_thumb, 10.) } else { (thin, 3.) };
+    Scrollbar::vertical(scroll).id("editor-scrollbar").mode(ScrollbarMode::Always).viewport_from_layout().styles(|s| {
+        s.track(|t| t.bg(gpui_kit::transparent_black()))
+            .thumb(|t| t.bg(bg).width(px(w)).inset(px(2.)).radius(px(w / 2.)))
+            .thumb_hover(|t| t.bg(hover).width(px(10.)).inset(px(2.)).radius(px(5.)))
+            .thumb_active(|t| t.bg(hover).width(px(10.)).inset(px(2.)).radius(px(5.)))
+    })
 }
