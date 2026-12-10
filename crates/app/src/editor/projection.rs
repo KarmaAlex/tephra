@@ -730,6 +730,27 @@ fn quote_prefixes(text: &str, r: &Range<usize>, sel: &Range<usize>) -> Vec<(Rang
     out
 }
 
+/// The TeX of a `$$…$$` formula written inside a quote: delimiters and each line's quote
+/// markers removed.
+fn quoted_tex(src: &str) -> String {
+    let inner = src.strip_prefix("$$").unwrap_or(src);
+    let inner = inner.strip_suffix("$$").unwrap_or(inner);
+    inner
+        .split('\n')
+        .map(|l| {
+            let t = l.trim_start_matches([' ', '\t']);
+            if t.starts_with('>') {
+                t.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t')
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 /// Builds rendered callouts (caret outside the quote block).
 struct QuoteCtx<'a> {
     text: &'a str,
@@ -1135,13 +1156,42 @@ pub fn project(inp: &ProjectionInput) -> Projection {
                 let has_callout = items.iter().any(|i| matches!(i, QuoteItem::Callout(_)));
                 if rev || !has_callout {
                     // caret inside (or a plain quote): the source lines, `>` hidden except on the caret's line
-                    let k = kb + key(bi, 0);
-                    let mut lb = new_leaf(b.range.clone());
-                    lb.prefixes = quote_prefixes(text, &b.range, &sel);
-                    let inl = parse_inline(text, b.range.clone());
-                    lb.inlines(&inl, b.range.clone(), &TextMark::default());
-                    let para = lb.finish(k, &mut proj);
-                    nodes.push((ProjNode::Block(BlockNode::Blockquote { children: vec![BlockNode::Paragraph(para)], span: None }), vec![k]));
+                    // a display formula being edited gets its rendered preview under its source,
+                    // as at the top level: the quote is split after the formula's last line
+                    let edited = tephra_core::markdown::find_math(&text[b.range.clone()])
+                        .into_iter()
+                        .filter(|m| m.display)
+                        .map(|m| b.range.start + m.range.start..b.range.start + m.range.end)
+                        .find(|m| sel.start <= m.end && sel.end >= m.start);
+                    let parts: Vec<Range<usize>> = match &edited {
+                        Some(m) => {
+                            let le = text[m.end..b.range.end].find('\n').map_or(b.range.end, |i| m.end + i);
+                            let mut v = vec![b.range.start..le];
+                            if le + 1 < b.range.end {
+                                v.push(le + 1..b.range.end);
+                            }
+                            v
+                        }
+                        None => vec![b.range.clone()],
+                    };
+                    let mut children = Vec::new();
+                    let mut keys = Vec::new();
+                    for (i, r) in parts.iter().enumerate() {
+                        let k = kb + key(bi, i);
+                        let mut lb = new_leaf(r.clone());
+                        lb.prefixes = quote_prefixes(text, r, &sel);
+                        let inl = parse_inline(text, r.clone());
+                        lb.inlines(&inl, r.clone(), &TextMark::default());
+                        children.push(BlockNode::Paragraph(lb.finish(k, &mut proj)));
+                        keys.push(k);
+                        if let (0, Some(m)) = (i, &edited) {
+                            let mut preview = Paragraph::default();
+                            let tex = quoted_tex(&text[m.clone()]);
+                            preview.push(InlineNode::custom(MarkdownNode::new(MATH_NODE, MathAtom { tex, display: true }).text(ATOM)));
+                            children.push(BlockNode::Paragraph(preview));
+                        }
+                    }
+                    nodes.push((ProjNode::Block(BlockNode::Blockquote { children, span: None }), keys));
                 } else {
                     let mut ctx = QuoteCtx { text, sel: sel.clone(), palette: inp.palette, resolve: inp.resolve, link_label: inp.link_label, bi, sub: 0, key_base: kb, keys: Vec::new(), occurrences: HashMap::new(), newlines: &newlines };
                     for item in &items {
@@ -1650,5 +1700,20 @@ mod tests {
                 assert!(p.locate(off).is_some(), "{off}");
             }
         }
+    }
+
+    #[test]
+    fn formula_edited_in_a_quote_has_a_preview_under_its_source() {
+        // source before and with the formula, the preview, then the rest of the quote
+        for (t, parts) in [("> q\n> $$\n> x^2\n> $$\n> after\n", 3), ("> [!note] T\n> $$\n> x^2\n> $$\n", 2)] {
+            let p = proj(t, t.find("x^2").unwrap());
+            let ProjNode::Block(BlockNode::Blockquote { children, .. }) = &p.blocks[0].node else { panic!("{t:?}: not a quote") };
+            assert_eq!(children.len(), parts, "{t:?}");
+            assert_eq!(p.blocks[0].keys.len(), parts - 1, "the preview is not editable: {t:?}");
+            let p = proj(t, 1);
+            let ProjNode::Block(BlockNode::Blockquote { children, .. }) = &p.blocks[0].node else { panic!() };
+            assert_eq!(children.len(), 1, "caret outside the formula: {t:?}");
+        }
+        assert_eq!(quoted_tex("$$\n> x^2\n>  + y\n> $$"), "x^2\n+ y");
     }
 }
