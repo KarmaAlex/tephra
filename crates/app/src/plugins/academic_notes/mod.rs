@@ -471,37 +471,39 @@ fn in_algorithm_callout(text: &str, line: usize) -> bool {
     false
 }
 
-/// Whether the opener on `line` already has its closing statement further down its callout:
-/// scanning the following lines at the same quote depth, openers of the same kind nest and the
-/// first unmatched closer belongs to this opener. Going back to an existing `\IF{…}` to add a
-/// statement then inserts no second `\ENDIF`.
+/// Whether the opener on `line` already has its closing statement: across its callout (the
+/// quoted lines around it at the same depth), openers and closers of its kind balance. Going
+/// back to an existing `\IF{…}` to add a statement then inserts no second `\ENDIF`, while a new
+/// loop nested in another of the same kind still gets its own closer.
 fn already_closed(text: &str, line: usize, closer: &str) -> bool {
     let lines: Vec<&str> = text.split('\n').collect();
     let Some(cur) = lines.get(line) else { return false };
-    let depth = quote_prefix(cur.trim_end_matches('\r')).0.matches('>').count();
+    let depth_of = |l: &str| quote_prefix(l.trim_end_matches('\r')).0.matches('>').count();
+    let depth = depth_of(cur);
+    let mut first = line;
+    while first > 0 && depth_of(lines[first - 1]) >= depth {
+        first -= 1;
+    }
+    let mut last = line;
+    while last + 1 < lines.len() && depth_of(lines[last + 1]) >= depth {
+        last += 1;
+    }
     let name = |s: &str| s.strip_prefix('\\').map(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase());
     let closer_name = name(closer);
-    let mut open = 0usize;
-    for l in &lines[line + 1..] {
+    let mut balance = 0isize;
+    for l in &lines[first..=last] {
         let (p, body) = quote_prefix(l.trim_end_matches('\r'));
-        let d = p.matches('>').count();
-        if d < depth {
-            break; // the callout ended
-        }
-        if d > depth {
+        if p.matches('>').count() != depth {
             continue; // a nested quote has its own statements
         }
         let body = body.trim_start();
         if opener_closer(body) == Some(closer) {
-            open += 1;
+            balance += 1;
         } else if name(body).is_some() && name(body) == closer_name {
-            if open == 0 {
-                return true;
-            }
-            open -= 1;
+            balance -= 1;
         }
     }
-    false
+    balance <= 0
 }
 
 /// Enter at the end of an opening `\IF`/`\FOR`/`\WHILE`/`\REPEAT`/`\UPON`/`\PROCEDURE`/`\FUNCTION`
@@ -978,8 +980,12 @@ mod tests {
         let alg = "> [!algorithm] A\n> \\IF{a}\n> \\STATE x\n> \\ENDIF\n";
         assert!(already_closed(alg, 1, "\\ENDIF"), "an existing if keeps its single end if");
         assert!(!already_closed("> [!algorithm] A\n> \\IF{a}\n> \\STATE x\n", 1, "\\ENDIF"));
-        // a nested if of the same kind takes the first end if; the outer one is still open
+        // one end if for two ifs: one of them is still open
         assert!(!already_closed("> [!algorithm] A\n> \\IF{a}\n> \\IF{b}\n> \\ENDIF\n", 1, "\\ENDIF"));
+        // a new loop typed inside a closed loop of the same kind needs its own closer
+        assert!(!already_closed("> [!algorithm] A\n> \\FOR{i}\n> \\FOR{j}\n> \\ENDFOR\n", 2, "\\ENDFOR"));
+        assert!(!already_closed("> [!algorithm] A\n> \\WHILE{a}\n> \\WHILE{b}\n> \\ENDWHILE", 2, "\\ENDWHILE"));
+        assert!(already_closed("> [!algorithm] A\n> \\WHILE{a}\n> \\WHILE{b}\n> \\ENDWHILE\n> \\ENDWHILE", 2, "\\ENDWHILE"));
         assert!(already_closed("> [!algorithm] A\n> \\FOR{i}\n> \\FORALL{j}\n> \\ENDFOR\n> \\ENDFOR", 1, "\\ENDFOR"));
         assert!(already_closed("> [!algorithm] A\n> \\REPEAT\n> \\STATE x\n> \\UNTIL{done}", 1, "\\UNTIL{}"));
         // a closer after the callout ends belongs to something else
