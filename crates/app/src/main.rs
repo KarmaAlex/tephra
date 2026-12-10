@@ -78,11 +78,11 @@ fn main() {
                 // the benchmark always measures the vault the note belongs to, not the last one
                 let known = if std::env::var_os("TEPHRA_BENCH").is_some() { vaults::Known::default() } else { vaults::Known::load() };
                 let (root, note) = vaults::arg_target(&arg, &known);
-                open_vault(root, note, t0, cx);
+                open_vault(root, note, t0, None, cx);
             }
             // started from the application menu / by double-clicking the .exe: the last vault
             None => match vaults::Known::load().startup_vault() {
-                Some(last) => open_vault(last, None, t0, cx),
+                Some(last) => open_vault(last, None, t0, None, cx),
                 None => welcome::open(cx),
             },
         }
@@ -91,7 +91,8 @@ fn main() {
 
 /// Opens the main window on a vault folder; `note` (a file named on the command line) opens on
 /// top of the remembered tabs, editable even when it lies outside the vault.
-fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, cx: &mut App) {
+/// Opens `root` in a new window; `replaces` (the welcome window) closes once it is up.
+pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: Option<AnyWindowHandle>, cx: &mut App) {
     if root.is_dir() {
         vaults::record_opened(&root);
     }
@@ -126,8 +127,14 @@ fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, cx: &mut App) {
         }
         ws
     });
-    if let Err(e) = result {
-        eprintln!("could not open window: {e}");
-        std::process::exit(1);
-    }
+    cx.spawn(async move |cx| {
+        if let Err(e) = result.await {
+            eprintln!("could not open window: {e}");
+            std::process::exit(1);
+        }
+        if let Some(old) = replaces {
+            let _ = old.update(cx, |_, window, _| window.remove_window());
+        }
+    })
+    .detach();
 }

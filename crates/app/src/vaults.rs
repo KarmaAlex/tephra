@@ -270,8 +270,7 @@ pub fn open(path: PathBuf, how: OpenAs, window: &mut Window, cx: &mut App) {
             Err(e) => window.push_notification(format!("Could not open a new window: {e}"), cx),
         },
         None => {
-            crate::open_vault(root, None, Instant::now(), cx);
-            window.remove_window();
+            crate::open_vault(root, None, Instant::now(), Some(window.window_handle()), cx);
         }
     }
 }

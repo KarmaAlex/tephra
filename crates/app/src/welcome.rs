@@ -49,10 +49,13 @@ pub fn open(cx: &mut App) {
         crate::script::start(None, None, window, cx);
         view
     });
-    if let Err(e) = result {
-        eprintln!("could not open window: {e}");
-        std::process::exit(1);
-    }
+    cx.spawn(async move |_| {
+        if let Err(e) = result.await {
+            eprintln!("could not open window: {e}");
+            std::process::exit(1);
+        }
+    })
+    .detach();
 }
 
 impl Focusable for Welcome {

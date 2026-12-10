@@ -426,13 +426,6 @@ impl ContentWidth {
     }
 }
 
-impl IntoElement for ContentWidth {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for ContentWidth {
     type RequestLayoutState = AnyElement;
     type PrepaintState = ();

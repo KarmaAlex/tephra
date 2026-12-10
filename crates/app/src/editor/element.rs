@@ -42,13 +42,6 @@ fn paint_squiggle(window: &mut Window, x0: Pixels, x1: Pixels, y: Pixels, color:
     }
 }
 
-impl IntoElement for EditorElement {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for EditorElement {
     type RequestLayoutState = AnyElement;
     type PrepaintState = Option<Bounds<Pixels>>;
