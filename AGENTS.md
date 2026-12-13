@@ -54,6 +54,9 @@ crates/app     tephra — the GPUI app
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
                plugins/     the plugin system + all bundled features (see below)
+               plugins/plots/  `desmos-graph` blocks without Desmos: LaTeX expression parser and
+                            evaluator, adaptive sampling and marching squares to vector
+                            primitives (plugins/draw.rs, shared with charts) for canvas and Typst
                export/      PDF export: note → Typst markup → PDF in a separate worker
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG

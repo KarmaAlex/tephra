@@ -11,7 +11,8 @@ pub mod charts;
 pub mod command_palette;
 pub mod copy_block_link;
 pub mod daily_notes;
-pub mod desmos;
+pub mod draw;
+pub mod plots;
 pub mod editing_toolbar;
 pub mod file_recovery;
 pub mod graph;
@@ -86,7 +87,7 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(charts::Charts::new()),
         Box::new(pdf_export::PdfExport::new(vault_root)),
         Box::new(word_count::WordCount::new()),
-        Box::new(desmos::Desmos::new()),
+        Box::new(plots::Plots::new()),
         Box::new(horizontal_blocks::HorizontalBlocks::new(vault_root)),
     ]
 }
