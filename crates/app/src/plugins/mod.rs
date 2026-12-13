@@ -87,7 +87,7 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(charts::Charts::new()),
         Box::new(pdf_export::PdfExport::new(vault_root)),
         Box::new(word_count::WordCount::new()),
-        Box::new(plots::Plots::new()),
+        Box::new(plots::Plots::new(vault_root)),
         Box::new(horizontal_blocks::HorizontalBlocks::new(vault_root)),
     ]
 }

@@ -52,23 +52,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            width: 600.0,
-            height: 400.0,
-            left: -10.0,
-            right: 10.0,
-            bottom: -7.0,
-            top: 7.0,
-            grid: true,
-            degrees: false,
-            hide_axis_numbers: false,
-            x_label: None,
-            y_label: None,
-            x_log: false,
-            y_log: false,
-            default_color: None,
-            raw: Vec::new(),
-        }
+        DEFAULT
     }
 }
 
@@ -94,8 +78,19 @@ pub struct GraphSpec {
 
 const MAX_SIZE: f64 = 99999.0;
 
-/// Desmos's named colours, as the API spells them.
-pub const COLORS: &[(&str, &str)] = &[("RED", "#c74440"), ("BLUE", "#2d70b3"), ("GREEN", "#388c46"), ("PURPLE", "#6042a6"), ("ORANGE", "#fa7e19"), ("BLACK", "#000000")];
+/// The colour names the block syntax accepts, with the values obsidian-desmos gives them.
+pub const COLORS: &[(&str, &str)] = &[
+    ("RED", "#ff0000"),
+    ("GREEN", "#00ff00"),
+    ("BLUE", "#0000ff"),
+    ("YELLOW", "#ffff00"),
+    ("MAGENTA", "#ff00ff"),
+    ("CYAN", "#00ffff"),
+    ("PURPLE", "#6042a6"),
+    ("ORANGE", "#ffa500"),
+    ("BLACK", "#000000"),
+    ("WHITE", "#ffffff"),
+];
 
 pub fn parse_color(s: &str) -> Option<String> {
     if let Some(hex) = s.strip_prefix('#') {
@@ -159,26 +154,78 @@ pub fn parse_equation(line: &str) -> Result<Equation, String> {
     Ok(eq)
 }
 
+/// A bound or size: a number or a simple expression (`pi/2`, `-2*3`).
 fn number(v: &str) -> Option<f64> {
-    v.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+    if let Ok(n) = v.parse::<f64>() {
+        return Some(n).filter(|n| n.is_finite());
+    }
+    let src = v.replace("pi", "\\pi ");
+    let r = super::expr::parse_relation(&src).ok()?;
+    let [t] = r.terms.as_slice() else { return None };
+    if !r.rels.is_empty() || t.uses_x() || t.uses_y() {
+        return None;
+    }
+    Some(t.eval(0.0, 0.0, false)).filter(|n| n.is_finite())
 }
+
+const DEFAULT: Settings = Settings {
+    width: 600.0,
+    height: 400.0,
+    left: -10.0,
+    right: 10.0,
+    bottom: -7.0,
+    top: 7.0,
+    grid: true,
+    degrees: false,
+    hide_axis_numbers: false,
+    x_label: None,
+    y_label: None,
+    x_log: false,
+    y_log: false,
+    default_color: None,
+    raw: Vec::new(),
+};
 
 fn parse_settings(src: &str) -> Result<Settings, String> {
     let mut s = Settings::default();
     for item in src.split(['\n', ';']).map(str::trim).filter(|l| !l.is_empty()) {
-        let (key, value) = match item.split_once('=') {
-            Some((k, v)) => (k.trim(), Some(v.trim())),
-            None => (item, None),
-        };
-        let num = |name: &str| value.and_then(number).ok_or_else(|| format!("Field '{name}' must have a numeric value"));
-        let flag = || match value.map(str::to_ascii_lowercase).as_deref() {
-            None | Some("true") => Ok(true),
-            Some("false") => Ok(false),
-            _ => Err(format!("Field '{key}' must have a boolean value")),
-        };
+        let parts: Vec<&str> = item.split('=').collect();
+        if parts.len() > 2 {
+            return Err("Too many segments, eaching setting must only contain a maximum of one '=' sign".into());
+        }
+        let key = parts[0].trim();
+        let value = parts.get(1).map(|v| v.trim());
+        if s.raw.iter().any(|(k, _)| k == key) {
+            return Err(format!("Duplicate key '{key}' not allowed"));
+        }
+        let required = || value.ok_or_else(|| format!("Field '{key}' must have a value"));
         let raw = match key {
-            "width" | "height" | "left" | "right" | "top" | "bottom" => {
-                let n = num(key)?;
+            "hideAxisNumbers" | "xAxisLogarithmic" | "yAxisLogarithmic" | "grid" => {
+                let b = match value.filter(|v| !v.is_empty()) {
+                    None => true,
+                    Some(v) if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") => v == "true",
+                    Some(_) => return Err(format!("Field '{key}' requres a boolean value 'true'/'false' (omit a value to default to 'true')")),
+                };
+                match key {
+                    "grid" => s.grid = b,
+                    "hideAxisNumbers" => s.hide_axis_numbers = b,
+                    "xAxisLogarithmic" => s.x_log = b,
+                    _ => s.y_log = b,
+                }
+                SettingValue::Bool(b)
+            }
+            "xAxisLabel" | "yAxisLabel" => {
+                let v = required()?.to_string();
+                if key == "xAxisLabel" {
+                    s.x_label = Some(v.clone());
+                } else {
+                    s.y_label = Some(v.clone());
+                }
+                SettingValue::Text(v)
+            }
+            "top" | "bottom" | "left" | "right" | "width" | "height" => {
+                let v = required()?;
+                let n = number(v).ok_or_else(|| format!("Field '{key}' must be a number or a simple expression, got '{v}'"))?;
                 match key {
                     "width" => s.width = n,
                     "height" => s.height = n,
@@ -189,37 +236,18 @@ fn parse_settings(src: &str) -> Result<Settings, String> {
                 }
                 SettingValue::Number(n)
             }
-            "grid" | "hideAxisNumbers" | "xAxisLogarithmic" | "yAxisLogarithmic" => {
-                let b = flag()?;
-                match key {
-                    "grid" => s.grid = b,
-                    "hideAxisNumbers" => s.hide_axis_numbers = b,
-                    "xAxisLogarithmic" => s.x_log = b,
-                    _ => s.y_log = b,
-                }
-                SettingValue::Bool(b)
-            }
             "degreeMode" => {
-                let v = value.unwrap_or_default();
+                let v = required()?;
                 s.degrees = match v.to_ascii_uppercase().as_str() {
                     "DEGREES" => true,
                     "RADIANS" => false,
-                    _ => return Err(format!("Field 'degreeMode' must be either 'radians' or 'degrees', got '{v}'")),
+                    _ => return Err("Field 'degreeMode' must be either 'radians' or 'degrees'".into()),
                 };
                 SettingValue::Text(if s.degrees { "DEGREES" } else { "RADIANS" }.into())
             }
-            "xAxisLabel" | "yAxisLabel" => {
-                let v = value.unwrap_or_default().to_string();
-                if key == "xAxisLabel" {
-                    s.x_label = Some(v.clone());
-                } else {
-                    s.y_label = Some(v.clone());
-                }
-                SettingValue::Text(v)
-            }
             "defaultColor" => {
-                let v = value.unwrap_or_default();
-                let c = parse_color(v).ok_or_else(|| format!("Unrecognised color '{v}'"))?;
+                let v = required()?;
+                let c = parse_color(v).ok_or_else(|| format!("Field 'defaultColor' must be either a valid hex code or one of: {}", COLORS.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", ")))?;
                 s.default_color = Some(c.clone());
                 SettingValue::Text(c)
             }
@@ -227,14 +255,25 @@ fn parse_settings(src: &str) -> Result<Settings, String> {
         };
         s.raw.push((key.to_string(), raw));
     }
-    // a viewport given on one axis only keeps the default aspect ratio around its centre
-    let has = |k: &str| s.raw.iter().any(|(n, _)| n == k);
-    if has("left") && has("right") && !has("top") && !has("bottom") {
-        let half = (s.right - s.left) * 7.0 / 20.0;
-        (s.bottom, s.top) = (-half, half);
-    } else if has("top") && has("bottom") && !has("left") && !has("right") {
-        let half = (s.top - s.bottom) * 10.0 / 14.0;
-        (s.left, s.right) = (-half, half);
+    // a bound given on one side only, beyond the default other side, shifts that side by the
+    // default span (and is recorded, as upstream hashes it)
+    let has = |s: &Settings, k: &str| s.raw.iter().any(|(n, _)| n == k);
+    let (dw, dh) = (DEFAULT.right - DEFAULT.left, DEFAULT.top - DEFAULT.bottom);
+    if has(&s, "left") && !has(&s, "right") && s.left >= DEFAULT.right {
+        s.right = s.left + dw;
+        s.raw.push(("right".into(), SettingValue::Number(s.right)));
+    }
+    if !has(&s, "left") && has(&s, "right") && s.right <= DEFAULT.left {
+        s.left = s.right - dw;
+        s.raw.push(("left".into(), SettingValue::Number(s.left)));
+    }
+    if has(&s, "bottom") && !has(&s, "top") && s.bottom >= DEFAULT.top {
+        s.top = s.bottom + dh;
+        s.raw.push(("top".into(), SettingValue::Number(s.top)));
+    }
+    if !has(&s, "bottom") && has(&s, "top") && s.top <= DEFAULT.bottom {
+        s.bottom = s.top - dh;
+        s.raw.push(("bottom".into(), SettingValue::Number(s.bottom)));
     }
     if s.width > MAX_SIZE || s.height > MAX_SIZE || s.width <= 0.0 || s.height <= 0.0 {
         return Err(format!("Graph size outside of accepted bounds (must be <{MAX_SIZE}x{MAX_SIZE})"));
@@ -267,7 +306,7 @@ mod tests {
         let g = parse("left=-2; right=2;\ntop=2; bottom=-2;\n---\ny=0|x<0|red\ny=2x|x\\geq 0|dashed|label:f\n(1,2)|label|open|hidden\n").unwrap();
         assert_eq!((g.settings.left, g.settings.right, g.settings.top, g.settings.bottom), (-2.0, 2.0, 2.0, -2.0));
         assert_eq!(g.equations.len(), 3);
-        assert_eq!(g.equations[0].color.as_deref(), Some("#c74440"));
+        assert_eq!(g.equations[0].color.as_deref(), Some("#ff0000"));
         assert_eq!(g.equations[0].restrictions, vec!["x<0"]);
         assert_eq!(g.equations[1].style, Some(Style::Line(LineStyle::Dashed)));
         assert_eq!(g.equations[1].label.as_deref(), Some("f"));

@@ -1,8 +1,10 @@
 //! Plots: draws ```` ```desmos-graph ```` blocks (the syntax of the obsidian-desmos community
 //! plugin) natively. Expressions are parsed and sampled in Rust and drawn as vectors, both on
-//! the editor's canvas and in PDF export; nothing is written to the vault.
+//! the editor's canvas and in PDF export. Optionally, saved graphs are also written to
+//! obsidian-desmos's SVG cache so Obsidian shows them without Desmos (see `obsidian.rs`).
 
 mod expr;
+mod obsidian;
 mod sample;
 mod syntax;
 
@@ -11,7 +13,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::*;
 use serde_json::{Map, Value};
 
@@ -432,21 +434,55 @@ impl CodeBlockRenderer for PlotBlock {
 
 pub struct Plots {
     manifest: PluginManifest,
+    vault: std::path::PathBuf,
 }
 
 impl Plots {
-    pub fn new() -> Self {
+    pub fn new(vault: &std::path::Path) -> Self {
         Self {
             manifest: PluginManifest {
                 id: "plots",
                 name: "Plots",
                 version: "0.1.0",
-                description: "Draws ```desmos-graph blocks (the Desmos plugin's syntax): functions, implicit curves, shaded inequalities and points, also in PDF export. Nothing is saved to the vault.",
+                description: "Draws ```desmos-graph blocks (the Desmos plugin's syntax): functions, implicit curves, shaded inequalities and points, also in PDF export.",
                 enabled_by_default: true,
-                settings: vec![],
+                settings: vec![
+                    SettingSpec {
+                        key: "obsidianCache",
+                        label: "Keep Obsidian's graph cache",
+                        description: "Save each graph as the SVG the Desmos plugin for Obsidian looks for, so Obsidian shows it instantly and offline. The file of a graph you edit or delete is moved to the trash. Automatic: on when the Desmos plugin is set to cache graphs in the filesystem.",
+                        kind: SettingKind::Choice(vec![("auto", "Automatic"), ("on", "On"), ("off", "Off")]),
+                        default: Value::from("auto"),
+                    },
+                    SettingSpec {
+                        key: "cacheFolder",
+                        label: "Graph cache folder",
+                        description: "Folder for the cached graphs, relative to the vault. Empty: the folder the Desmos plugin uses (desmos-graphs if it has none).",
+                        kind: SettingKind::Text,
+                        default: Value::from(""),
+                    },
+                ],
                 code_languages: &["desmos-graph"],
             },
+            vault: vault.to_path_buf(),
         }
+    }
+}
+
+struct CacheKeeper(obsidian::Config);
+
+impl VaultListener for CacheKeeper {
+    fn modified(&self, path: &str, old: Option<&str>, new: &str, external: bool, _cx: &mut App) {
+        // Obsidian keeps its own cache when it is the one editing
+        if external || !path.ends_with(".md") || !(new.contains("desmos-graph") || old.is_some_and(|o| o.contains("desmos-graph"))) {
+            return;
+        }
+        let (cfg, old, new) = (self.0.clone(), old.map(String::from), new.to_string());
+        std::thread::spawn(move || {
+            if let Err(e) = obsidian::on_saved(&cfg, old.as_deref(), &new) {
+                log::warn!("graph cache: {e}");
+            }
+        });
     }
 }
 
@@ -454,8 +490,26 @@ impl Plugin for Plots {
     fn manifest(&self) -> &PluginManifest {
         &self.manifest
     }
-    fn on_load(&mut self, _: &Map<String, Value>, reg: &mut Registrar) {
+    fn on_load(&mut self, settings: &Map<String, Value>, reg: &mut Registrar) {
         reg.code_block_renderer("desmos-graph", PlotBlock { cache: Cache::default() });
+        let text = |k: &str| settings.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let Some(cfg) = obsidian::Config::resolve(&self.vault, &text("obsidianCache"), &text("cacheFolder")) else { return };
+        reg.vault_listener(Rc::new(CacheKeeper(cfg.clone())));
+        reg.command(Command {
+            id: "clean-graph-cache".into(),
+            name: "Plots: Remove unused graphs from the Obsidian cache folder".into(),
+            hotkey: None,
+            run: Rc::new(move |a: &mut ActionCtx| {
+                let orphans = cfg.orphans();
+                let n = cfg.remove(&orphans);
+                let msg = match (orphans.len(), n) {
+                    (0, _) => format!("No unused graphs in {}.", cfg.folder),
+                    (o, n) if n == o => format!("Moved {n} unused graph(s) from {} to the trash.", cfg.folder),
+                    (o, n) => format!("Moved {n} of {o} unused graph(s) from {} to the trash; the rest could not be removed.", cfg.folder),
+                };
+                a.window.push_notification(msg, a.cx);
+            }),
+        });
     }
 }
 
@@ -496,7 +550,7 @@ mod tests {
         let (p, errs) = layout(&spec, 600.0, 400.0, PAL);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(p.iter().any(|x| matches!(x, Prim::Text { text, .. } if text == "(2, 1)")));
-        assert!(p.iter().any(|x| matches!(x, Prim::Path { color, .. } if *color == Rgba(0xc7, 0x44, 0x40, 1.0))));
+        assert!(p.iter().any(|x| matches!(x, Prim::Path { color, .. } if *color == Rgba(0xff, 0, 0, 1.0))));
     }
 
     #[test]

@@ -57,6 +57,7 @@ crates/app     tephra — the GPUI app
                plugins/plots/  `desmos-graph` blocks without Desmos: LaTeX expression parser and
                             evaluator, adaptive sampling and marching squares to vector
                             primitives (plugins/draw.rs, shared with charts) for canvas and Typst
+                            (+ optional obsidian-desmos SVG cache, same file names, kept tidy)
                export/      PDF export: note → Typst markup → PDF in a separate worker
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
