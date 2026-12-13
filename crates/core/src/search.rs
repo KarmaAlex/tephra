@@ -1,6 +1,7 @@
 //! Full-text search over the vault, with a subset of Obsidian's query syntax:
 //! words (all must match), `"phrases"`, `-negation`, `OR`, `( groups )`, and the operators
-//! `path:`, `file:`, `tag:` and `content:`. Matching ignores case.
+//! `path:`, `file:`, `tag:` and `content:`. Matching ignores case unless [`SearchOptions`]
+//! asks for exact case, whole words or a regular expression.
 //!
 //! Texts are folded once (when indexed) with [`fold`], which keeps byte offsets, so a match in
 //! the folded text is also the range to highlight in the original.
@@ -19,6 +20,25 @@ pub fn fold(s: &str) -> String {
         }
     }
     out
+}
+
+/// How terms match, as toggled next to a search box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SearchOptions {
+    pub match_case: bool,
+    pub whole_word: bool,
+    /// The whole query is one regular expression (no query syntax).
+    pub regex: bool,
+}
+
+/// The regex for `pattern` under `o` (`pattern` is literal text unless `o.regex`).
+pub fn build_regex(pattern: &str, o: &SearchOptions) -> Result<regex::Regex, String> {
+    let pat = if o.regex { pattern.to_string() } else { regex::escape(pattern) };
+    let pat = if o.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
+    regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).build().map_err(|e| match e {
+        regex::Error::Syntax(s) => s.lines().last().unwrap_or("invalid pattern").trim_start_matches("error: ").to_string(),
+        e => e.to_string(),
+    })
 }
 
 /// One searchable note.
@@ -43,9 +63,13 @@ impl SearchDoc {
     fn file_name_folded(&self) -> &str {
         self.path_folded.rsplit('/').next().unwrap_or(&self.path_folded)
     }
+
+    fn file_name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
 }
 
-/// A search term (values are folded).
+/// A search term (values are folded unless parsed with `match_case`; tags always are).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Term {
     /// Matches the content or the path.
@@ -60,6 +84,8 @@ pub enum Term {
     Tag(String),
     /// `content:` — the content only.
     Content(String),
+    /// A regular expression over the content or the path.
+    Regex(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,9 +101,13 @@ pub enum Expr {
 struct Parser<'a> {
     s: &'a str,
     pos: usize,
+    fold: bool,
 }
 
 impl<'a> Parser<'a> {
+    fn value(&self, v: &str) -> String {
+        if self.fold { fold(v) } else { v.to_string() }
+    }
     fn rest(&self) -> &'a str {
         &self.s[self.pos..]
     }
@@ -162,7 +192,7 @@ impl<'a> Parser<'a> {
             '"' => {
                 self.pos += 1;
                 let p = self.quoted();
-                (!p.is_empty()).then(|| Expr::Term(Term::Phrase(fold(p))))
+                (!p.is_empty()).then(|| Expr::Term(Term::Phrase(self.value(p))))
             }
             _ => {
                 let start = self.pos;
@@ -182,11 +212,11 @@ impl<'a> Parser<'a> {
                         } else {
                             after
                         };
-                        let value = if op.eq_ignore_ascii_case("tag") { value.trim_start_matches('#') } else { value };
-                        return (!value.is_empty()).then(|| Expr::Term(make(fold(value))));
+                        let value = if op.eq_ignore_ascii_case("tag") { fold(value.trim_start_matches('#')) } else { self.value(value) };
+                        return (!value.is_empty()).then(|| Expr::Term(make(value)));
                     }
                 }
-                (!word.is_empty()).then(|| Expr::Term(Term::Word(fold(word))))
+                (!word.is_empty()).then(|| Expr::Term(Term::Word(self.value(word))))
             }
         }
     }
@@ -202,32 +232,130 @@ fn simplify(e: Expr) -> Option<Expr> {
 
 /// Parses a query; None when it is blank or everything in it is ignored.
 pub fn parse_query(q: &str) -> Option<Expr> {
-    Parser { s: q, pos: 0 }.or(false)
+    parse_query_with(q, &SearchOptions::default())
+}
+
+/// Parses a query for these options: with `regex` the whole (trimmed) query is one pattern,
+/// with `match_case` values keep their case.
+pub fn parse_query_with(q: &str, o: &SearchOptions) -> Option<Expr> {
+    if o.regex {
+        let p = q.trim();
+        return (!p.is_empty()).then(|| Expr::Term(Term::Regex(p.to_string())));
+    }
+    Parser { s: q, pos: 0, fold: !o.match_case }.or(false)
 }
 
 // ---- matching ----------------------------------------------------------------------------------
 
-fn matches(e: &Expr, d: &SearchDoc) -> bool {
-    match e {
-        Expr::Term(t) => match t {
-            Term::Word(w) | Term::Phrase(w) => d.folded.contains(w.as_str()) || d.path_folded.contains(w.as_str()),
-            Term::Content(c) => d.folded.contains(c.as_str()),
-            Term::Path(p) => d.path_folded.contains(p.as_str()),
-            Term::File(f) => d.file_name_folded().contains(f.as_str()),
-            Term::Tag(t) => d.tags.iter().any(|x| x == t || (x.starts_with(t.as_str()) && x.as_bytes().get(t.len()) == Some(&b'/'))),
-        },
-        Expr::Not(e) => !matches(e, d),
-        Expr::And(v) => v.iter().all(|e| matches(e, d)),
-        Expr::Or(v) => v.iter().any(|e| matches(e, d)),
+/// How one text term is tested. The default options keep to substring search in the folded
+/// text, which is far cheaper than a regex.
+enum Matcher {
+    Folded(String),
+    Exact(String),
+    Re(regex::Regex),
+}
+
+impl Matcher {
+    fn new(t: &str, regex: bool, o: &SearchOptions) -> Result<Self, String> {
+        Ok(if regex || o.whole_word {
+            Matcher::Re(build_regex(t, &SearchOptions { regex, ..*o })?)
+        } else if o.match_case {
+            Matcher::Exact(t.to_string())
+        } else {
+            Matcher::Folded(t.to_string())
+        })
+    }
+
+    fn is_match(&self, raw: &str, folded: &str) -> bool {
+        match self {
+            Matcher::Folded(t) => folded.contains(t.as_str()),
+            Matcher::Exact(t) => raw.contains(t.as_str()),
+            Matcher::Re(r) => r.is_match(raw),
+        }
+    }
+
+    fn ranges(&self, raw: &str, folded: &str, out: &mut Vec<Range<usize>>) {
+        match self {
+            Matcher::Folded(t) if !t.is_empty() => out.extend(folded.match_indices(t.as_str()).map(|(i, m)| i..i + m.len())),
+            Matcher::Exact(t) if !t.is_empty() => out.extend(raw.match_indices(t.as_str()).map(|(i, m)| i..i + m.len())),
+            Matcher::Re(r) => out.extend(r.find_iter(raw).map(|m| m.range()).filter(|r| !r.is_empty())),
+            _ => {}
+        }
     }
 }
 
-/// Content terms outside any negation (what gets highlighted).
-fn positive_terms<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
-    match e {
-        Expr::Term(Term::Word(w) | Term::Phrase(w) | Term::Content(w)) => out.push(w),
-        Expr::Term(_) | Expr::Not(_) => {}
-        Expr::And(v) | Expr::Or(v) => v.iter().for_each(|e| positive_terms(e, out)),
+#[derive(Clone, Copy)]
+enum Field {
+    ContentOrPath,
+    Content,
+    Path,
+    File,
+}
+
+/// An [`Expr`] with its terms compiled; text terms index into `Compiled::matchers`.
+enum CExpr {
+    Text(usize, Field),
+    Tag(String),
+    Not(Box<CExpr>),
+    And(Vec<CExpr>),
+    Or(Vec<CExpr>),
+}
+
+struct Compiled {
+    root: CExpr,
+    matchers: Vec<Matcher>,
+    /// Content terms outside any negation (what gets highlighted).
+    positive: Vec<usize>,
+}
+
+impl Compiled {
+    fn new(e: &Expr, o: &SearchOptions) -> Result<Self, String> {
+        let mut c = Compiled { root: CExpr::And(Vec::new()), matchers: Vec::new(), positive: Vec::new() };
+        c.root = c.compile(e, o, true)?;
+        Ok(c)
+    }
+
+    fn compile(&mut self, e: &Expr, o: &SearchOptions, positive: bool) -> Result<CExpr, String> {
+        Ok(match e {
+            Expr::Term(Term::Tag(t)) => CExpr::Tag(t.clone()),
+            Expr::Term(t) => {
+                let (v, field, regex) = match t {
+                    Term::Word(v) | Term::Phrase(v) => (v, Field::ContentOrPath, false),
+                    Term::Regex(v) => (v, Field::ContentOrPath, true),
+                    Term::Content(v) => (v, Field::Content, false),
+                    Term::Path(v) => (v, Field::Path, false),
+                    Term::File(v) => (v, Field::File, false),
+                    Term::Tag(_) => unreachable!(),
+                };
+                let ix = self.matchers.len();
+                self.matchers.push(Matcher::new(v, regex, o)?);
+                if positive && matches!(field, Field::ContentOrPath | Field::Content) {
+                    self.positive.push(ix);
+                }
+                CExpr::Text(ix, field)
+            }
+            Expr::Not(e) => CExpr::Not(Box::new(self.compile(e, o, false)?)),
+            Expr::And(v) => CExpr::And(v.iter().map(|e| self.compile(e, o, positive)).collect::<Result<_, _>>()?),
+            Expr::Or(v) => CExpr::Or(v.iter().map(|e| self.compile(e, o, positive)).collect::<Result<_, _>>()?),
+        })
+    }
+
+    fn matches(&self, e: &CExpr, d: &SearchDoc) -> bool {
+        match e {
+            CExpr::Text(ix, field) => {
+                let m = &self.matchers[*ix];
+                match field {
+                    Field::ContentOrPath => m.is_match(&d.text, &d.folded) || m.is_match(&d.path, &d.path_folded),
+                    Field::Content => m.is_match(&d.text, &d.folded),
+                    Field::Path => m.is_match(&d.path, &d.path_folded),
+                    Field::File => m.is_match(d.file_name(), d.file_name_folded()),
+                }
+            }
+            CExpr::Tag(t) => d.tags.iter().any(|x| x == t || (x.starts_with(t.as_str()) && x.as_bytes().get(t.len()) == Some(&b'/'))),
+            CExpr::Not(e) => !self.matches(e, d),
+            CExpr::And(v) => v.iter().all(|e| self.matches(e, d)),
+            CExpr::Or(v) => v.iter().any(|e| self.matches(e, d)),
+        }
     }
 }
 
@@ -247,10 +375,10 @@ pub struct FileHit {
     pub lines: Vec<LineHit>,
 }
 
-fn line_hits(d: &SearchDoc, terms: &[&str]) -> Vec<LineHit> {
+fn line_hits(d: &SearchDoc, c: &Compiled) -> Vec<LineHit> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
-    for t in terms.iter().filter(|t| !t.is_empty()) {
-        ranges.extend(d.folded.match_indices(t).map(|(i, m)| i..i + m.len()));
+    for &ix in &c.positive {
+        c.matchers[ix].ranges(&d.text, &d.folded, &mut ranges);
     }
     if ranges.is_empty() {
         return Vec::new();
@@ -285,9 +413,14 @@ fn line_hits(d: &SearchDoc, terms: &[&str]) -> Vec<LineHit> {
 
 /// Every note matching `q`, sorted by file name then path, with the lines to show.
 pub fn search(q: &Expr, docs: &[&SearchDoc]) -> Vec<FileHit> {
-    let mut terms = Vec::new();
-    positive_terms(q, &mut terms);
-    let mut hits: Vec<(&SearchDoc, FileHit)> = docs.iter().filter(|d| matches(q, d)).map(|d| (*d, FileHit { path: d.path.clone(), lines: line_hits(d, &terms) })).collect();
+    search_with(q, docs, &SearchOptions::default()).unwrap_or_default()
+}
+
+/// [`search`] with options; `q` should come from [`parse_query_with`] with the same ones.
+/// Fails only on an invalid regular expression.
+pub fn search_with(q: &Expr, docs: &[&SearchDoc], o: &SearchOptions) -> Result<Vec<FileHit>, String> {
+    let c = Compiled::new(q, o)?;
+    let mut hits: Vec<(&SearchDoc, FileHit)> = docs.iter().filter(|d| c.matches(&c.root, d)).map(|d| (*d, FileHit { path: d.path.clone(), lines: line_hits(d, &c) })).collect();
     hits.sort_by(|(a, _), (b, _)| a.file_name_folded().cmp(b.file_name_folded()).then_with(|| a.path_folded.cmp(&b.path_folded)).then_with(|| a.path.cmp(&b.path)));
-    hits.into_iter().map(|(_, h)| h).collect()
+    Ok(hits.into_iter().map(|(_, h)| h).collect())
 }

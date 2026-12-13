@@ -41,7 +41,8 @@ crates/core    tephra-core — platform-agnostic core
                             ^block-id, %%…%%); every node carries its source byte range
                index.rs     vault index: links, headings, tags, block ids, callouts,
                             backlinks, rename/merge plans; unique generation counter
-               search.rs    full-text search, subset of Obsidian's query syntax
+               search.rs    full-text search, subset of Obsidian's query syntax; match-case,
+                            whole-word and regex options (also used by find in note)
                sort.rs      file-list sort orders (alphanumeric, case/accent-insensitive)
 crates/app     tephra — the GPUI app
                editor/      live-preview editor on gpui-kit's editor-host API: a projection

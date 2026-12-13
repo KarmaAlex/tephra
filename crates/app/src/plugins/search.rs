@@ -1,6 +1,6 @@
 //! Search (Obsidian core plugin): full-text search over the vault in the left sidebar, with
 //! `"phrases"`, `-exclusion`, `OR`, `( )`, `path:`, `file:`, `tag:` and `content:`
-//! (`tephra_core::search`). Results list each note with its matching lines; clicking one
+//! (`tephra_core::search`), with match-case, whole-word and regex toggles. Results list each note with its matching lines; clicking one
 //! opens the note there (Ctrl+click: new tab). Ctrl+Shift+F focuses it, with the selection
 //! as the query.
 
@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tephra_core::search::{parse_query, FileHit};
+use tephra_core::search::{parse_query_with, FileHit, SearchOptions};
 use serde_json::{Map, Value};
 
 use super::api::*;
@@ -68,6 +68,9 @@ pub struct SearchView {
     vault: SharedVault,
     ws: WorkspaceHandle,
     query: String,
+    options: SearchOptions,
+    /// An invalid regular expression.
+    error: Option<String>,
     hits: Vec<FileHit>,
     rows: Rc<Vec<Row>>,
     index_gen: u64,
@@ -86,7 +89,7 @@ impl SearchView {
                 this.run(q, cx);
             }
         });
-        Self { input, vault, ws, query: String::new(), hits: Vec::new(), rows: Rc::default(), index_gen: u64::MAX, collapsed: HashSet::new(), ms: 0.0, scroll: UniformListScrollHandle::new(), _sub: sub }
+        Self { input, vault, ws, query: String::new(), options: SearchOptions::default(), error: None, hits: Vec::new(), rows: Rc::default(), index_gen: u64::MAX, collapsed: HashSet::new(), ms: 0.0, scroll: UniformListScrollHandle::new(), _sub: sub }
     }
 
     fn set_query(&mut self, q: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -97,7 +100,9 @@ impl SearchView {
     fn run(&mut self, q: String, cx: &mut Context<Self>) {
         let t = std::time::Instant::now();
         let v = self.vault.borrow();
-        self.hits = parse_query(&q).map(|e| v.index.search(&e)).unwrap_or_default();
+        let found = parse_query_with(&q, &self.options).map(|e| v.index.search_with(&e, &self.options)).unwrap_or(Ok(Vec::new()));
+        self.error = found.as_ref().err().cloned();
+        self.hits = found.unwrap_or_default();
         self.index_gen = v.index.generation();
         drop(v);
         self.ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -107,6 +112,12 @@ impl SearchView {
         self.query = q;
         self.rebuild_rows();
         cx.notify();
+    }
+
+    fn set_options(&mut self, o: SearchOptions, cx: &mut Context<Self>) {
+        self.options = o;
+        let q = self.query.clone();
+        self.run(q, cx);
     }
 
     fn rebuild_rows(&mut self) {
@@ -142,7 +153,9 @@ impl Render for SearchView {
         let theme = cx.theme().clone();
         let rows = self.rows.clone();
         let lines: usize = self.hits.iter().map(|h| h.lines.len()).sum();
-        let summary = if self.query.trim().is_empty() {
+        let summary = if let Some(e) = &self.error {
+            e.clone()
+        } else if self.query.trim().is_empty() {
             String::new()
         } else if self.hits.is_empty() {
             "No matches".into()
@@ -156,8 +169,19 @@ impl Render for SearchView {
         v_flex()
             .size_full()
             .gap_2()
-            .child(Input::new(&self.input).small().cleanable(true))
-            .when(!summary.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(summary)))
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                if let Some(o) = crate::ui::toggle_for_key(this.options, &ev.keystroke) {
+                    cx.stop_propagation();
+                    this.set_options(o, cx);
+                }
+            }))
+            .child(h_flex().gap_1().child(div().flex_1().min_w_0().child(Input::new(&self.input).small().cleanable(true))).child(crate::ui::search_toggles("search-opt", self.options, {
+                let weak = cx.entity().downgrade();
+                move |o, _, cx| {
+                    let _ = weak.update(cx, |v, cx| v.set_options(o, cx));
+                }
+            })))
+            .when(!summary.is_empty(), |d| d.child(div().text_xs().text_color(if self.error.is_some() { theme.danger } else { muted }).child(summary)))
             .child(
                 uniform_list("search-results", rows.len(), move |range, _, _| {
                     range
@@ -232,7 +256,7 @@ impl Search {
                 id: "search",
                 name: "Search",
                 version: "0.1.0",
-                description: "Search all notes (Ctrl+Shift+F): words, \"phrases\", -exclusions, OR, and path:, file:, tag:, content: filters.",
+                description: "Search all notes (Ctrl+Shift+F): words, \"phrases\", -exclusions, OR, and path:, file:, tag:, content: filters; match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R).",
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],

@@ -20,7 +20,7 @@ Settings → Plugins; unless noted, it is on by default.
 |---|---|---|
 | `latex-suite` | LaTeX snippets | Snippets, tabstops, tabout, auto-fraction, matrix shortcuts, auto-enlarged brackets and the inline math preview, compatible with Latex Suite. |
 | `spellcheck` | Spell check | Underlines misspelled words using Hunspell dictionaries. Right-click for suggestions or to add a word. |
-| `search` | Search | Searches all notes (Ctrl+Shift+F): words, "phrases", exclusions, OR, and the `path:`, `file:`, `tag:` and `content:` filters. |
+| `search` | Search | Searches all notes (Ctrl+Shift+F): words, "phrases", exclusions, OR, and the `path:`, `file:`, `tag:` and `content:` filters, with match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R). |
 | `switcher` | Quick switcher | Opens a note by name (Ctrl+O), or creates it. |
 | `command-palette` | Command palette | Runs any command by name (Ctrl+P). |
 | `daily-notes` | Daily notes | Opens today's note, created from a template the first time, and steps to the previous or next one. |

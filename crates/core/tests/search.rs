@@ -1,6 +1,6 @@
 //! Full-text search: query syntax and matching.
 
-use tephra_core::search::{fold, parse_query, search, Expr, FileHit, SearchDoc, Term};
+use tephra_core::search::{fold, parse_query, parse_query_with, search, search_with, Expr, FileHit, SearchDoc, SearchOptions, Term};
 
 fn doc(path: &str, text: &str, tags: &[&str]) -> SearchDoc {
     SearchDoc::new(path, text, tags.iter().map(|t| t.to_string()).collect())
@@ -177,4 +177,169 @@ fn large_vault_is_fast() {
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(hits.len(), 240);
     assert!(ms < if cfg!(debug_assertions) { 500.0 } else { 50.0 }, "search took {ms:.1} ms");
+}
+
+const CASE: SearchOptions = SearchOptions { match_case: true, whole_word: false, regex: false };
+const WORD: SearchOptions = SearchOptions { match_case: false, whole_word: true, regex: false };
+const REGEX: SearchOptions = SearchOptions { match_case: false, whole_word: false, regex: true };
+
+fn run_with(q: &str, docs: &[SearchDoc], o: SearchOptions) -> Result<Vec<FileHit>, String> {
+    let refs: Vec<&SearchDoc> = docs.iter().collect();
+    match parse_query_with(q, &o) {
+        Some(e) => search_with(&e, &refs, &o),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn found(q: &str, docs: &[SearchDoc], o: SearchOptions) -> Vec<String> {
+    run_with(q, docs, o).unwrap().iter().map(|h| h.path.clone()).collect()
+}
+
+/// The matched text of every highlighted range, in order.
+fn marked(q: &str, d: &SearchDoc, o: SearchOptions) -> Vec<String> {
+    let hits = run_with(q, std::slice::from_ref(d), o).unwrap();
+    hits.iter().flat_map(|h| h.lines.iter().flat_map(|l| l.ranges.iter().map(|r| d.text[r.clone()].to_string()))).collect()
+}
+
+fn opt_vault() -> Vec<SearchDoc> {
+    vec![
+        doc("a.md", "Graph theory and graphs", &["math"]),
+        doc("b.md", "graph paper\nthe GRAPH", &[]),
+        doc("c.md", "paragraph only", &["work/cs"]),
+        doc("Notes/Cat.md", "a cat; concatenate", &[]),
+        doc("d.md", "id-42 and id-7, x.y", &[]),
+    ]
+}
+
+#[test]
+fn options_off_match_the_default_search() {
+    let v = opt_vault();
+    for q in ["graph", "\"graph paper\"", "graph -theory", "cat OR paper", "path:notes", "file:CAT", "tag:work", "content:id"] {
+        assert_eq!(found(q, &v, SearchOptions::default()), paths(&run(q, &v)), "{q}");
+    }
+    assert_eq!(parse_query_with("Graph", &SearchOptions::default()), parse_query("Graph"));
+}
+
+#[test]
+fn match_case() {
+    let v = opt_vault();
+    assert_eq!(found("GRAPH", &v, CASE), ["b.md"]);
+    assert_eq!(found("Graph", &v, CASE), ["a.md"]);
+    assert_eq!(found("graph", &v, CASE), ["a.md", "b.md", "c.md"]);
+    assert_eq!(marked("graph", &v[1], CASE), ["graph"]);
+    assert_eq!(parse_query_with("Graph", &CASE), Some(w("Graph")));
+}
+
+#[test]
+fn match_case_keeps_query_syntax() {
+    let v = opt_vault();
+    assert_eq!(found("graph -GRAPH", &v, CASE), ["a.md", "c.md"]);
+    assert_eq!(found("Graph OR GRAPH", &v, CASE), ["a.md", "b.md"]);
+    assert_eq!(found("\"the GRAPH\"", &v, CASE), ["b.md"]);
+    assert_eq!(found("path:Notes", &v, CASE), ["Notes/Cat.md"]);
+    assert!(found("path:notes", &v, CASE).is_empty());
+    assert_eq!(found("file:Cat", &v, CASE), ["Notes/Cat.md"]);
+    // tags are case-insensitive in Obsidian whatever the toggle
+    assert_eq!(found("tag:#Work", &v, CASE), ["c.md"]);
+}
+
+#[test]
+fn whole_word() {
+    let v = opt_vault();
+    assert_eq!(found("graph", &v, WORD), ["a.md", "b.md"], "not inside 'paragraph'; ignores case");
+    assert_eq!(marked("graph", &v[0], WORD), ["Graph"], "not inside 'graphs'");
+    assert_eq!(found("cat", &v, WORD), ["Notes/Cat.md"]);
+    assert_eq!(marked("cat", &v[3], WORD), ["cat"], "concatenate is not highlighted");
+    assert_eq!(found("graph paper", &v, WORD), ["b.md"]);
+    assert_eq!(found("\"graph paper\"", &v, WORD), ["b.md"]);
+    assert_eq!(found("graph -paper", &v, WORD), ["a.md"]);
+    assert_eq!(found("id-42", &v, WORD), ["d.md"], "punctuation inside the term is literal");
+    assert_eq!(found("x.y", &v, WORD), ["d.md"]);
+    assert!(found("x", &v, WORD).len() == 1 && found("y", &v, WORD).len() == 1);
+}
+
+#[test]
+fn whole_word_and_match_case() {
+    let v = opt_vault();
+    let o = SearchOptions { match_case: true, whole_word: true, regex: false };
+    assert_eq!(found("GRAPH", &v, o), ["b.md"]);
+    assert_eq!(found("Graph", &v, o), ["a.md"]);
+    assert_eq!(found("graph", &v, o), ["b.md"]);
+    assert_eq!(marked("graph", &v[1], o), ["graph"]);
+}
+
+#[test]
+fn regex() {
+    let v = opt_vault();
+    assert_eq!(found(r"id-\d{2}\b", &v, REGEX), ["d.md"]);
+    assert_eq!(marked(r"id-\d+", &v[4], REGEX), ["id-42", "id-7"]);
+    assert_eq!(found("^the", &v, REGEX), ["b.md"], "^ anchors at each line");
+    assert_eq!(found("graphs?$", &v, REGEX), ["a.md", "b.md"], "$ anchors at each line, ignoring case");
+    assert_eq!(found(r"x\.y", &v, REGEX), ["d.md"]);
+    assert_eq!(found("x.y", &v, SearchOptions::default()), ["d.md"]);
+    assert!(found(r"x\.y", &v, SearchOptions::default()).is_empty(), "without regex, backslashes are literal");
+    assert_eq!(found("^Notes/", &v, REGEX), ["Notes/Cat.md"], "matches the path too");
+}
+
+#[test]
+fn regex_ignores_query_syntax() {
+    let v = opt_vault();
+    assert_eq!(parse_query_with(" a|b -c ", &REGEX), Some(Expr::Term(Term::Regex("a|b -c".into()))));
+    assert_eq!(found("cat OR paper", &v, REGEX), Vec::<String>::new(), "OR is literal text");
+    assert_eq!(found("cat|paper", &v, REGEX), ["b.md", "Notes/Cat.md"]);
+    assert_eq!(found("path:", &v, REGEX), Vec::<String>::new());
+    assert_eq!(parse_query_with("   ", &REGEX), None);
+}
+
+#[test]
+fn regex_with_case_and_whole_word() {
+    let v = opt_vault();
+    let case = SearchOptions { match_case: true, ..REGEX };
+    assert_eq!(found("GR[A-Z]PH", &v, case), ["b.md"]);
+    assert_eq!(found("GR[A-Z]PH", &v, REGEX), ["a.md", "b.md", "c.md"]);
+    let word = SearchOptions { whole_word: true, ..REGEX };
+    assert_eq!(found("graph|cat", &v, word), ["a.md", "b.md", "Notes/Cat.md"], "the boundary wraps the whole alternation");
+    assert_eq!(marked("graph|cat", &v[3], word), ["cat"]);
+    let all = SearchOptions { match_case: true, whole_word: true, regex: true };
+    assert_eq!(found("Gr\\w+", &v, all), ["a.md"]);
+}
+
+#[test]
+fn invalid_regex_is_an_error_not_a_panic() {
+    let v = opt_vault();
+    let err = run_with("(unclosed", &v, REGEX).unwrap_err();
+    assert!(!err.is_empty());
+    assert!(run_with("(unclosed", &v, SearchOptions::default()).is_ok(), "literal without regex");
+    assert!(run_with("[", &v, WORD).is_ok(), "whole word escapes the term");
+}
+
+#[test]
+fn empty_regex_matches_are_not_highlighted() {
+    let d = doc("n.md", "abc", &[]);
+    assert!(marked("x*", &d, REGEX).is_empty());
+    assert_eq!(marked("b*", &d, REGEX), ["b"]);
+}
+
+#[test]
+fn match_case_keeps_unicode_offsets() {
+    let d = doc("n.md", "Caffè CAFFÈ caffè", &[]);
+    assert_eq!(marked("CAFFÈ", &d, CASE), ["CAFFÈ"]);
+    assert_eq!(marked("caffè", &d, WORD), ["Caffè", "CAFFÈ", "caffè"]);
+    assert_eq!(marked("caff.", &d, REGEX), ["Caffè", "CAFFÈ", "caffè"]);
+}
+
+#[test]
+fn large_vault_is_fast_with_every_option() {
+    let para = "Pack my box with five dozen liquor jugs, and a few more words to pad the line. ";
+    let docs: Vec<SearchDoc> = (0..240).map(|i| doc(&format!("d{i}/n{i}.md"), &para.repeat(57), &[])).collect();
+    let refs: Vec<&SearchDoc> = docs.iter().collect();
+    let budget = if cfg!(debug_assertions) { 2000.0 } else { 100.0 };
+    for (q, o) in [("box liquor -zebra", CASE), ("box liquor -zebra", WORD), (r"b\w+ with", REGEX), (r"\bj\w+s\b", SearchOptions { whole_word: true, match_case: true, regex: true })] {
+        let e = parse_query_with(q, &o).unwrap();
+        let t = std::time::Instant::now();
+        let hits = search_with(&e, &refs, &o).unwrap();
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(hits.len(), 240, "{q} {o:?}");
+        assert!(ms < budget, "{q} {o:?} took {ms:.1} ms");
+    }
 }

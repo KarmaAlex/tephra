@@ -88,7 +88,7 @@ pub fn start(editor: Entity<Editor>, _window: &mut Window, cx: &mut App) {
         cx.background_executor().timer(Duration::from_millis(200)).await;
         let (math_lat, math_work) = type_text(&weak, cx, "+\\frac{a}{b}^{2}").await;
         // 3. search across the vault (< 100 ms budget, see AGENTS.md) and a full re-index (< 2 s)
-        let (search_ms, index_ms) = weak
+        let (search_ms, search_opts_ms, index_ms) = weak
             .update(cx, |e, _| {
                 let v = e.vault.borrow();
                 let queries = ["graph", "tree", "a", "\"divide and conquer\"", "note -draft", "path:examples", "tag:#work", "proof OR lemma", "file:readme"];
@@ -101,10 +101,25 @@ pub fn start(editor: Entity<Editor>, _window: &mut Window, cx: &mut App) {
                         std::hint::black_box(n);
                     }
                 }
+                // the same kind of queries with match case / whole word / regex
+                use tephra_core::search::SearchOptions as O;
+                let case = O { match_case: true, ..O::default() };
+                let word = O { whole_word: true, ..O::default() };
+                let re = O { regex: true, ..O::default() };
+                let opt_queries = [("Graph", case), ("tree", word), ("a", word), ("note -draft", word), (r"\\frac\{\w+\}", re), (r"^#+ ", re), (r"proof|lemma", re), (r"\b\d{4}-\d{2}-\d{2}\b", re), ("e", O { match_case: true, whole_word: true, regex: true })];
+                let mut opt_ms = Vec::new();
+                for _ in 0..5 {
+                    for (q, o) in opt_queries {
+                        let t = std::time::Instant::now();
+                        let n = tephra_core::search::parse_query_with(q, &o).map(|q| v.index.search_with(&q, &o).map(|h| h.len()).unwrap_or(0)).unwrap_or(0);
+                        opt_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                        std::hint::black_box(n);
+                    }
+                }
                 let t = std::time::Instant::now();
                 let idx = tephra_core::index::VaultIndex::build(&v.root);
                 std::hint::black_box(idx.files().count());
-                (stats(&ms), format!("{:.1}", t.elapsed().as_secs_f64() * 1000.0))
+                (stats(&ms), stats(&opt_ms), format!("{:.1}", t.elapsed().as_secs_f64() * 1000.0))
             })
             .unwrap_or_default();
         let proj = weak.update(cx, |e, _| stats(&e.perf.projection_ms)).unwrap_or_default();
@@ -115,7 +130,7 @@ pub fn start(editor: Entity<Editor>, _window: &mut Window, cx: &mut App) {
             })
             .unwrap_or_default();
         println!(
-            "REPORT {{\"phases\":{},\"plain_latency\":{},\"plain_frame_work\":{},\"math_latency\":{},\"math_frame_work\":{},\"projection_ms\":{},\"search_ms\":{},\"index_ms\":{},\"rss_mib\":{:.1}}}",
+            "REPORT {{\"phases\":{},\"plain_latency\":{},\"plain_frame_work\":{},\"math_latency\":{},\"math_frame_work\":{},\"projection_ms\":{},\"search_ms\":{},\"search_opts_ms\":{},\"index_ms\":{},\"rss_mib\":{:.1}}}",
             phases,
             stats(&plain_lat),
             stats(&plain_work),
@@ -123,6 +138,7 @@ pub fn start(editor: Entity<Editor>, _window: &mut Window, cx: &mut App) {
             stats(&math_work),
             proj,
             search_ms,
+            search_opts_ms,
             index_ms,
             rss_mib()
         );

@@ -301,6 +301,12 @@ impl VaultIndex {
         search::search(q, &docs)
     }
 
+    /// [`Self::search`] with match-case / whole-word / regex options.
+    pub fn search_with(&self, q: &Expr, o: &search::SearchOptions) -> Result<Vec<FileHit>, String> {
+        let docs: Vec<&SearchDoc> = self.docs.values().collect();
+        search::search_with(q, &docs, o)
+    }
+
     /// A note's text as last indexed (its saved content).
     pub fn text(&self, rel: &str) -> Option<&str> {
         self.docs.get(rel).map(|d| d.text.as_str())
