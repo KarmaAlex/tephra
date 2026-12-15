@@ -54,6 +54,13 @@ wait 1200
 bounds settings:center-force:field
 clickk settings:center-force:field 84 0
 wait 500
+# About: found through the search box
+click 300 159
+wait 300
+type karmaalex
+wait 1200
+bounds about:app
+bounds about:attributions
 quit
 SCRIPT
 run() { TEPHRA_SCRIPT="$TMP/s.script" timeout 30 target/release/tephra "$TMP" | grep -E "^BOUNDS"; }
@@ -82,4 +89,8 @@ grep -q '"autoPairBrackets": false' "$TMP/.tephra/app.json" || fail "the switch 
 grep -q '"baseTheme": "light"' "$TMP/.tephra/app.json" || fail "the dropdown did not save"
 grep -q '"folder": "tmpl"' "$TMP/.tephra/plugins/templates.json" || fail "the text box did not save"
 grep -q '"centerStrength": 1.52' "$TMP/.tephra/plugins/graph.json" || fail "the number box's + did not save"
+
+# the About page is drawn, and the command line reports a version
+[ "$(grep -cE 'BOUNDS about:(app|attributions) [0-9]+ ' <<<"$OUT")" -eq 2 ] || fail "the About page was not drawn"
+grep -qE '^tephra [0-9]+\.[0-9]+\.[0-9]+$' <<<"$(target/release/tephra --version)" || fail "--version printed no version"
 echo "ui-settings: OK"

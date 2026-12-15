@@ -1,14 +1,14 @@
 //! The settings window (Ctrl+, or the ribbon gear): a Plugins page with on/off toggles, then one
 //! page per enabled plugin, generated from its manifest's settings schema plus any custom
-//! sections it registered. Changes apply immediately and are saved in `.tephra/`.
+//! sections it registered, and the About page last. Changes apply immediately and are saved in `.tephra/`.
 //!
 //! Every row is built by [`crate::settings_row`], so a title, its description and its control sit
 //! in the same two columns on every page.
 
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::setting::{SettingGroup, SettingItem, SettingPage, Settings};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::{v_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
 use serde_json::Value;
 
@@ -151,7 +151,67 @@ fn pages(cx: &App) -> Vec<(String, SettingPage)> {
             pages.push((m.name.to_string(), SettingPage::new(m.name).description(m.description).group(SettingGroup::new().items(items))));
         }
     }
+    pages.push(("About".to_string(), about_page()));
     pages
+}
+
+const REPOSITORY: &str = "https://github.com/KarmaAlex/tephra";
+
+/// Name, link and role of the main works Tephra builds on; the README has the full list.
+const ATTRIBUTIONS: &[(&str, &str, &str)] = &[
+    ("GPUI", "https://gpui.rs", "UI framework, by Zed"),
+    ("RaTeX", "https://crates.io/crates/ratex-parser", "Math typesetting, a Rust port of KaTeX"),
+    ("MathJax", "https://www.mathjax.org", "Math typesetting for formulas RaTeX can't draw, and in PDF export"),
+    ("Typst", "https://typst.app", "PDF export"),
+    ("CodeMirror", "https://codemirror.net", "Source-mode editing engine"),
+    ("Spellbook", "https://crates.io/crates/spellbook", "Spell checking with Hunspell dictionaries"),
+    ("IBM Plex Sans", "https://github.com/IBM/plex", "Interface font, SIL Open Font License 1.1"),
+    ("DejaVu", "https://dejavu-fonts.github.io", "Interface font, Bitstream Vera license"),
+];
+
+/// Settings → About: the version, the author, the repository and the attributions.
+fn about_page() -> SettingPage {
+    let mut keywords: Vec<SharedString> = ["about", "version", "Tephra", "KarmaAlex", "GitHub", "license", "attributions"].map(SharedString::from).to_vec();
+    keywords.extend(ATTRIBUTIONS.iter().map(|(name, _, _)| SharedString::from(*name)));
+    let item = SettingItem::render(|_, _, cx| {
+        use crate::ui::r;
+        let muted = cx.theme().muted_foreground;
+        let link = |name: &'static str, label: &'static str, url: &'static str| Button::new(name).label(label).link().p_0().h_auto().on_click(move |_, _, cx| cx.open_url(url));
+        v_flex()
+            .w_full()
+            .gap(r(20.))
+            .child(
+                v_flex()
+                    .relative()
+                    .items_center()
+                    .gap_1()
+                    .child(img(crate::icons::LOGO).w(r(72.)).h(r(72.)))
+                    .child(div().text_size(r(26.)).font_weight(FontWeight::SEMIBOLD).child("Tephra"))
+                    .child(div().text_sm().text_color(muted).child(concat!("Version ", env!("CARGO_PKG_VERSION"))))
+                    .child(div().text_sm().child("By KarmaAlex"))
+                    .child(link("about-repository", "github.com/KarmaAlex/tephra", REPOSITORY))
+                    .child(div().text_sm().text_color(muted).child("MIT license"))
+                    .children(crate::script::probe(|| "about:app".into(), cx)),
+            )
+            .child(
+                v_flex()
+                    .relative()
+                    .gap_1()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Built with"))
+                    .children(ATTRIBUTIONS.iter().map(|(name, url, role)| {
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap(r(16.))
+                            .child(h_flex().w(r(120.)).flex_none().child(link(name, name, url)))
+                            .child(div().flex_1().min_w_0().text_sm().text_color(muted).child(*role))
+                    }))
+                    .children(crate::script::probe(|| "about:attributions".into(), cx)),
+            )
+            .into_any_element()
+    })
+    .keywords(keywords);
+    SettingPage::new("About").resettable(false).group(SettingGroup::new().item(item))
 }
 
 /// Settings → Appearance: light/dark, the Obsidian theme, CSS snippets, and what each file

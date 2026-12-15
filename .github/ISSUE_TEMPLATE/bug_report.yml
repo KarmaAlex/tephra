@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Tephra version
-      description: Shown on the welcome page (start Tephra without a vault) and in the name of the downloaded package. For a source build, add the commit hash.
+      description: Shown in Settings → About, on the welcome page and by `tephra --version`. For a source build, add the commit hash.
       placeholder: "0.3.0"
     validations:
       required: true

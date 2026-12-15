@@ -60,8 +60,13 @@ fn main() {
     }
     if std::env::args_os().nth(1).is_some_and(|a| a == "--help" || a == "-h") {
         println!("usage: tephra [vault-folder | note.md]\n\
+                  tephra --version prints the version\n\
                   a note opens in the vault containing it; a file in no vault on top of the last vault, else in its folder\n\
                   (without an argument the last opened vault, else the welcome page)");
+        return;
+    }
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
+        println!("tephra {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     logging::init();
