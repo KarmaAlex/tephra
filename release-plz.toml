@@ -4,6 +4,8 @@
 # The current version comes from the git tags. Without this, release-plz looks on crates.io and
 # ignores packages with publish = false, so it never opens a release PR.
 git_only = true
+# Below 1.0, `feat:` commits bump the minor version (0.3 -> 0.4), not only breaking changes.
+features_always_increment_minor = true
 git_tag_name = "v{{ version }}"
 git_release_enable = false
 git_tag_enable = false
