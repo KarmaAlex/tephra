@@ -1,0 +1,96 @@
+name: Bug report
+description: Report a crash, a rendering problem, or anything that doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [existing issues](https://github.com/KarmaAlex/tephra/issues?q=is%3Aissue) first.
+        Issues are public: remove private note content, names and paths from text, logs and screenshots.
+
+        If notes were lost or damaged, stop editing them and make a copy of the vault before trying anything else.
+  - type: input
+    id: version
+    attributes:
+      label: Tephra version
+      description: Shown on the welcome page (start Tephra without a vault) and in the name of the downloaded package. For a source build, add the commit hash.
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from
+      options:
+        - Arch package (.pkg.tar.zst)
+        - Debian package (.deb)
+        - Windows zip
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Name and version. On Linux, include the desktop environment and whether the session is Wayland or X11.
+      placeholder: "Arch Linux, KDE Plasma, Wayland / Windows 11 24H2"
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: Important for crashes on start, blank windows, flicker and slow drawing. Include the display scale if text or math looks wrong.
+      placeholder: "RTX 4050, NVIDIA driver 580.95, 150% scale"
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from opening the app if you can, and say whether it happens every time.
+      placeholder: |
+        1. Open a note containing …
+        2. Click / type …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: markdown
+    attributes:
+      label: Markdown that triggers it
+      description: For editor, math, plot, chart or PDF export problems, the smallest piece of a note that shows the problem. No code fence needed.
+      render: markdown
+  - type: textarea
+    id: setup
+    attributes:
+      label: Plugins, theme and vault
+      description: Anything relevant about the setup, such as the theme and CSS snippets in use, bundled plugins involved or changed from their defaults, vault size, and sync tools or other editors open on the same vault.
+  - type: dropdown
+    id: obsidian
+    attributes:
+      label: Does the same note work in Obsidian?
+      options:
+        - Not tested / not applicable
+        - Works in Obsidian
+        - Same problem in Obsidian
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: |
+        Windows: `%LOCALAPPDATA%\tephra\tephra.log`. Linux: run `tephra` from a terminal and copy its output.
+        The Windows log is rewritten on every start, so copy it before reopening the app.
+        Set the environment variable `TEPHRA_LOG_LEVEL=debug` for more detail.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots and anything else
+      description: Drag images, recordings or a small example note here.

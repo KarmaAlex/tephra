@@ -114,6 +114,14 @@ plugin state, `hotkeys.json`, `workspace.json` layout). Per user:
 - [packaging/README.md](packaging/README.md) — building the Arch / Debian / Windows packages
 - [AGENTS.md](AGENTS.md) — contributor guide: mission, architecture, working on the repo, performance targets
 
+## Reporting issues
+
+Found a bug? Open an issue with the
+[bug report template](https://github.com/KarmaAlex/tephra/issues/new?template=bug_report.yml).
+It asks for the app version, your OS, a description and the steps to reproduce; a log and a
+small Markdown sample that shows the problem help a lot. Issues are public, so leave out
+private note content.
+
 ## Contributing
 
 See [AGENTS.md](AGENTS.md) for the project mission, the architecture, guidelines for working
