@@ -1,6 +1,9 @@
 [workspace]
 # Versions are shared through [workspace.package], so one tag and one GitHub Release
 # cover the whole repository. Nothing is published to crates.io (publish = false).
+# The current version comes from the git tags. Without this, release-plz looks on crates.io and
+# ignores packages with publish = false, so it never opens a release PR.
+git_only = true
 git_tag_name = "v{{ version }}"
 git_release_enable = false
 git_tag_enable = false
