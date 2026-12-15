@@ -198,7 +198,10 @@ impl Editor {
         let (doc, disk, status) = match file::load(&path) {
             Ok(l) => (Document::new(&l.text), Some(l.disk), None),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Document::new(""), None, None),
-            Err(e) => (Document::new(""), None, Some(format!("Cannot open: {e}. Editing disabled for this file.").into())),
+            Err(e) => {
+                log::error!("could not open {}: {e}", path.display());
+                (Document::new(""), None, Some(format!("Cannot open: {e}. Editing disabled for this file.").into()))
+            }
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -291,7 +294,10 @@ impl Editor {
 
     /// The workspace's vault watcher saw this file change.
     pub fn on_disk_changed(&mut self, cx: &mut Context<Self>) {
-        let Ok(l) = file::load(&self.path) else { return };
+        let l = match file::load(&self.path) {
+            Ok(l) => l,
+            Err(e) => return log::debug!("could not reload {}: {e}", self.path.display()),
+        };
         if Some(l.disk) == self.disk {
             return; // our own save, or no real change
         }
@@ -306,8 +312,10 @@ impl Editor {
             return;
         }
         if self.doc.is_dirty() {
+            log::warn!("{} changed on disk while it has unsaved edits", self.path.display());
             self.status = Some("The file changed on disk while you have unsaved edits. Your edits are kept; saving will not overwrite the newer file.".into());
         } else {
+            log::debug!("reloaded {}, changed on disk", self.path.display());
             self.doc.reset(&l.text);
             self.disk = Some(l.disk);
             self.doc.mark_saved();
@@ -330,15 +338,20 @@ impl Editor {
         let text = self.doc.text();
         match file::save(&self.path, &text, self.disk) {
             Ok(SaveOutcome::Saved(d) | SaveOutcome::Unchanged(d)) => {
+                log::debug!("saved {} ({} bytes)", self.path.display(), text.len());
                 self.disk = Some(d);
                 self.doc.mark_saved();
                 self.status = None;
                 cx.emit(EditorEvent::Saved(self.path.clone()));
             }
             Ok(SaveOutcome::Conflict { .. }) => {
+                log::warn!("{} not saved: the file on disk is newer", self.path.display());
                 self.status = Some("Not saved: the file on disk is newer than the version you opened. Your text is kept in the editor.".into());
             }
-            Err(e) => self.status = Some(format!("Save failed: {e}").into()),
+            Err(e) => {
+                log::error!("could not save {}: {e}", self.path.display());
+                self.status = Some(format!("Save failed: {e}").into());
+            }
         }
         cx.notify();
     }

@@ -38,7 +38,8 @@ pub struct Known {
 
 /// The app's per-user folder, next to no vault: `$TEPHRA_CONFIG_DIR`; else
 /// `$XDG_CONFIG_HOME/tephra` (`~/.config/tephra`), on Windows `%APPDATA%\tephra`. Holds the vault
-/// list (`vaults.json`) and the themes that aren't bundled with the app (`themes/`).
+/// list (`vaults.json`), the themes that aren't bundled with the app (`themes/`), and the logs
+/// (`logs/`) with their settings (`settings.json`, see `logging.rs`).
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("TEPHRA_CONFIG_DIR") {
         return Some(PathBuf::from(d));
@@ -51,12 +52,17 @@ pub fn config_dir() -> Option<PathBuf> {
     Some(base.join("tephra"))
 }
 
-/// Where the list is saved (None: nowhere, in scripted runs without `$TEPHRA_CONFIG_DIR`).
-pub fn state_file() -> Option<PathBuf> {
+/// [`config_dir`] if this run may write there (None: scripted runs without `$TEPHRA_CONFIG_DIR`).
+pub fn state_dir() -> Option<PathBuf> {
     if std::env::var_os("TEPHRA_CONFIG_DIR").is_none() && (std::env::var_os("TEPHRA_SCRIPT").is_some() || std::env::var_os("TEPHRA_BENCH").is_some()) {
         return None;
     }
-    config_dir().map(|d| d.join("vaults.json"))
+    config_dir()
+}
+
+/// Where the list is saved (None: nowhere).
+pub fn state_file() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("vaults.json"))
 }
 
 impl Known {
@@ -120,7 +126,7 @@ fn update(f: impl FnOnce(&mut Known)) {
     let mut k = Known::read(&file);
     f(&mut k);
     if let Err(e) = k.write(&file) {
-        eprintln!("could not save {}: {e}", file.display());
+        log::error!("could not save {}: {e}", file.display());
     }
 }
 
@@ -205,6 +211,7 @@ pub fn create_vault(location: &str, name: &str) -> Result<PathBuf, String> {
     let dir = new_vault_path(location, name)?;
     std::fs::create_dir(&dir).map_err(|e| format!("Could not create \"{}\": {e}", dir.display()))?;
     mark_as_vault(&dir).map_err(|e| format!("Could not create \"{}\": {e}", dir.join(".obsidian").display()))?;
+    log::info!("created vault: {}", dir.display());
     Ok(dir)
 }
 
@@ -250,6 +257,7 @@ pub fn open(path: PathBuf, how: OpenAs, window: &mut Window, cx: &mut App) {
     }
     if how == OpenAs::Vault {
         if let Err(e) = mark_as_vault(&path) {
+            log::error!("could not make {} a vault: {e}", path.display());
             window.push_notification(format!("Could not make \"{}\" a vault: {e}", path.display()), cx);
             return;
         }
@@ -262,12 +270,16 @@ pub fn open(path: PathBuf, how: OpenAs, window: &mut Window, cx: &mut App) {
         }
         Some(_) => match open_in_new_window(&root) {
             Ok(()) => {
+                log::info!("opened a new window for vault {}", root.display());
                 // a vault manager window opened from a vault has done its job
                 if crate::welcome::is_welcome(window, cx) {
                     window.remove_window();
                 }
             }
-            Err(e) => window.push_notification(format!("Could not open a new window: {e}"), cx),
+            Err(e) => {
+                log::error!("could not open a new window for vault {}: {e}", root.display());
+                window.push_notification(format!("Could not open a new window: {e}"), cx);
+            }
         },
         None => {
             crate::open_vault(root, None, Instant::now(), Some(window.window_handle()), cx);
@@ -305,7 +317,10 @@ pub fn pick_and_open(how: OpenAs, window: &mut Window, cx: &mut App) {
                     open(p, how, window, cx);
                 }
             }
-            Ok(Err(e)) => window.push_notification(format!("Could not show the folder picker: {e}"), cx),
+            Ok(Err(e)) => {
+                log::error!("could not show the folder picker: {e}");
+                window.push_notification(format!("Could not show the folder picker: {e}"), cx);
+            }
             _ => {}
         });
     })

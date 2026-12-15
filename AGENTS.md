@@ -61,6 +61,8 @@ crates/app     tephra — the GPUI app
                export/      PDF export: note → Typst markup → PDF in a separate worker
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
+               logging.rs   levelled log, one file per session in `logs/` of the per-user config
+                            folder, past ones rotated; level and count in Settings → Logging
                theme.rs     themes/snippets: GPUI has no CSS engine, so only Obsidian's CSS
                             *variables* apply (global, class-scoped, --callout-color) —
                             see docs/themes.md
@@ -125,6 +127,9 @@ on every machine.
   `vX.Y.Z`, creates the GitHub Release (its notes come from the changelog), and CI attaches the
   Arch, Debian and Windows packages. Nothing is published to crates.io. Edit the release PR's
   changelog text before merging if an entry needs rewording.
+- **Logging:** use `log::{error, warn, info, debug}!` (levels are defined at the top of
+  `logging.rs`; info is the default). Log file names, paths, ids, counts and I/O errors, never
+  note text, queries, URLs or setting values, nor messages that quote them.
 - **Style:** small commits with clear messages; run the tests before every commit. Comments
   explain why, not what. When a vault's real content and an assumption in the code
   disagree, the vault (Obsidian compatibility) wins. Keep this file current.
@@ -164,3 +169,15 @@ Related measurements on the same machine: graph view with attachments (1,630 nod
 1,285 edges) builds in 1.3 ms and settles in ~2.5 s (Barnes–Hut, 2–3 ticks per frame only
 while settling); PDF export of the math-heavy note (12 pages, ~200 formulas) takes ~1.5 s
 and runs in the worker process, so the app's memory does not move.
+
+Logging costs nothing measurable. Medians of alternating runs (12 idle, 6 typing) on a
+math-heavy note, without a log file and with one at the default and debug levels:
+
+| Metric | No log file | Info (default) | Debug |
+|---|---:|---:|---:|
+| Cold start | 426 ms | 431 ms | 428 ms |
+| Idle RSS / PSS | 250.4 / 193.4 MiB | 250.8 / 193.8 MiB | 250.5 / 193.5 MiB |
+| Typing, plain text p50 / p95 | 5.4 / 6.6 ms | 5.2 / 6.4 ms | 5.1 / 6.6 ms |
+| Typing inside a formula p50 / max | 5.9 / 9.4 ms | 5.9 / 9.3 ms | 5.8 / 9.4 ms |
+| Search p50 / max | 0.30 / 8.3 ms | 0.31 / 8.3 ms | 0.31 / 7.8 ms |
+| Full index | 44 ms | 45 ms | 45 ms |

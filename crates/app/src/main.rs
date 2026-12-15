@@ -77,6 +77,14 @@ fn main() {
         editor::render::register_languages();
         editor::bind_keys(cx);
         workspace::bind_keys(cx);
+        cx.on_app_quit(|cx| {
+            if let Some(v) = cx.try_global::<embeds::VaultRoot>() {
+                log::info!("closing vault: {}", v.0.display());
+            }
+            log::info!("quitting");
+            async {}
+        })
+        .detach();
         match arg {
             Some(arg) => {
                 let arg = std::fs::canonicalize(&arg).unwrap_or(arg);
@@ -98,8 +106,11 @@ fn main() {
 /// top of the remembered tabs, editable even when it lies outside the vault.
 /// Opens `root` in a new window; `replaces` (the welcome window) closes once it is up.
 pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: Option<AnyWindowHandle>, cx: &mut App) {
+    log::info!("opening vault: {}", root.display());
     if root.is_dir() {
         vaults::record_opened(&root);
+    } else {
+        log::warn!("the vault folder does not exist");
     }
     // "Tephra — <vault>", the vault named after its folder
     let vault_name = root.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -122,7 +133,12 @@ pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: O
         window.observe_window_appearance(|window, cx| theme::apply(Some(window), cx)).detach();
         theme::apply(Some(window), cx);
         let ws = cx.new(|cx| workspace::Workspace::new(root, window, cx));
-        window.on_next_frame(move |_, _| println!("READY {:.1}", t0.elapsed().as_secs_f64() * 1000.0));
+        window.on_next_frame(move |window, _| {
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            println!("READY {ms:.1}");
+            let gpu = window.gpu_specs().map_or("unknown".to_string(), |g| format!("{} ({} {}){}", g.device_name, g.driver_name, g.driver_info, if g.is_software_emulated { ", software" } else { "" }));
+            log::info!("window ready in {ms:.0} ms, scale {}, GPU: {gpu}", window.scale_factor());
+        });
         // a file named on the command line opens on top of the remembered tabs (it may lie
         // outside the vault; it is then edited like any note, but not indexed or saved there)
         let editor = note.map(|note| ws.update(cx, |ws, cx| ws.open_path(note, true, window, cx)));
@@ -134,7 +150,7 @@ pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: O
     });
     cx.spawn(async move |cx| {
         if let Err(e) = result.await {
-            eprintln!("could not open window: {e}");
+            log::error!("could not open window: {e}");
             std::process::exit(1);
         }
         if let Some(old) = replaces {

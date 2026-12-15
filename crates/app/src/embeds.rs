@@ -80,6 +80,7 @@ impl Vault {
         f.write_all(bytes)?;
         f.sync_all()?;
         let rel = self.relative(&dir.join(name));
+        log::info!("saved attachment {rel}");
         self.index.add_file(&rel);
         Ok(())
     }

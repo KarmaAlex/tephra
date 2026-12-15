@@ -42,14 +42,17 @@ impl VaultWatcher {
     pub fn new(root: &Path) -> notify::Result<Self> {
         let (tx, rx) = mpsc::channel::<PathBuf>();
         let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            let Ok(ev) = res else { return };
+            let ev = match res {
+                Ok(ev) => ev,
+                Err(e) => return log::warn!("file watcher: {e}"),
+            };
             if !is_relevant(&ev.kind) {
                 return;
             }
             if std::env::var_os("TEPHRA_TIMING").is_some() {
                 eprintln!("EVENT {:?} {:?}", ev.kind, ev.paths.first().and_then(|p| p.file_name()));
             }
-            for p in ev.paths {
+            for p in ev.paths.into_iter().filter(|p| !crate::logging::is_log(p)) {
                 let _ = tx.send(p);
             }
         })?;
@@ -86,7 +89,10 @@ impl FileWatcher {
     pub fn new() -> notify::Result<Self> {
         let (tx, rx) = mpsc::channel::<PathBuf>();
         let w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            let Ok(ev) = res else { return };
+            let ev = match res {
+                Ok(ev) => ev,
+                Err(e) => return log::warn!("file watcher: {e}"),
+            };
             if is_relevant(&ev.kind) {
                 for p in ev.paths {
                     let _ = tx.send(p);
@@ -112,8 +118,12 @@ impl FileWatcher {
         // a folder that can't be watched just means no live reload for that file
         watched.retain(|d| dirs.contains(d));
         for d in dirs {
-            if !watched.contains(&d) && w.watch(&d, notify::RecursiveMode::NonRecursive).is_ok() {
-                watched.push(d);
+            if watched.contains(&d) {
+                continue;
+            }
+            match w.watch(&d, notify::RecursiveMode::NonRecursive) {
+                Ok(()) => watched.push(d),
+                Err(e) => log::warn!("could not watch {}: {e}", d.display()),
             }
         }
         *self.files.borrow_mut() = files.to_vec();

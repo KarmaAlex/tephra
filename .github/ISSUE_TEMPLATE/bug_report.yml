@@ -85,9 +85,10 @@ body:
     attributes:
       label: Log output
       description: |
-        Windows: `%LOCALAPPDATA%\tephra\tephra.log`. Linux: run `tephra` from a terminal and copy its output.
-        The Windows log is rewritten on every start, so copy it before reopening the app.
-        Set the environment variable `TEPHRA_LOG_LEVEL=debug` for more detail.
+        Windows: `%APPDATA%\tephra\logs\latest.log`. Linux: `~/.config/tephra/logs/latest.log`.
+        After the app is reopened, the previous log is in the same folder, named after the time it began.
+        For more detail, set Settings → Logging → Logging level to Debug and reproduce the problem.
+        Logs contain the names and paths of your notes: remove any you don't want to share.
       render: text
   - type: textarea
     id: extra

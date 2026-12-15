@@ -406,6 +406,7 @@ impl ExportView {
                 let script = std::env::var_os("TEPHRA_SCRIPT").is_some();
                 v.state = match res {
                     Ok(out) => {
+                        log::debug!("typeset {} for PDF export: {} page(s), {} warning(s), {:.0} ms", v.rel, out.pages.len(), out.warnings.len(), out.ms.0 + out.ms.1 + out.ms.2);
                         if script {
                             println!("PDF pages={} bytes={} math_ms={:.0} compile_ms={:.0} pdf_ms={:.0} warnings={:?}", out.pages.len(), out.pdf.len(), out.ms.0, out.ms.1, out.ms.2, out.warnings);
                             if let Ok(p) = std::env::var("TEPHRA_PDF_OUT") {
@@ -416,6 +417,8 @@ impl ExportView {
                         State::Done(Box::new(out), imgs)
                     }
                     Err(e) => {
+                        // Typst's messages quote the note; the export window shows them
+                        log::error!("PDF export of {} failed", v.rel);
                         if script {
                             println!("PDF error {e}");
                         }
@@ -457,6 +460,10 @@ impl ExportView {
             .spawn(cx, async move |cx| {
                 if let Ok(Ok(Some(path))) = rx.await {
                     let res = std::fs::write(&path, &bytes);
+                    match &res {
+                        Ok(()) => log::info!("exported PDF: {}", path.display()),
+                        Err(e) => log::error!("could not save PDF {}: {e}", path.display()),
+                    }
                     let _ = cx.update(|window, cx| {
                         window.close_dialog(cx);
                         let msg = match res {

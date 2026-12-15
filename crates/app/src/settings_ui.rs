@@ -1,6 +1,7 @@
 //! The settings window (Ctrl+, or the ribbon gear): a Plugins page with on/off toggles, then one
 //! page per enabled plugin, generated from its manifest's settings schema plus any custom
-//! sections it registered, and the About page last. Changes apply immediately and are saved in `.tephra/`.
+//! sections it registered, and the Logging and About pages last. Changes apply immediately and
+//! are saved in `.tephra/`, except for logging's, which are the same for every vault.
 //!
 //! Every row is built by [`crate::settings_row`], so a title, its description and its control sit
 //! in the same two columns on every page.
@@ -151,8 +152,54 @@ fn pages(cx: &App) -> Vec<(String, SettingPage)> {
             pages.push((m.name.to_string(), SettingPage::new(m.name).description(m.description).group(SettingGroup::new().items(items))));
         }
     }
+    pages.push(("Logging".to_string(), logging_page()));
     pages.push(("About".to_string(), about_page()));
     pages
+}
+
+/// A path as shown in descriptions: `~/.config/tephra/themes` rather than the whole home path.
+fn home_relative(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
+    match home.and_then(|h| path.strip_prefix(&h).ok().map(|p| p.to_path_buf())) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+/// Settings → Logging: how much is logged, and how many past logs are kept (see `logging.rs`).
+fn logging_page() -> SettingPage {
+    use crate::logging;
+    let place = logging::dir().map_or("the app's global settings folder, in logs/".to_string(), |d| home_relative(&d));
+    let items = vec![
+        settings_row::item(
+            "Logging level",
+            "Errors: only what failed. Warnings: also conflicts and other problems the app worked around. Info: also vaults and notes being opened, closed, created, renamed or deleted. Debug: everything, including saves, commands and timings. Other open windows keep their level until they are reopened.",
+            vec!["logLevel".into(), "verbosity".into(), "debug".into()],
+            settings_row::dropdown(
+                logging::LEVELS.iter().map(|(id, label, _)| (SharedString::from(*id), SharedString::from(*label))).collect(),
+                |_: &App| SharedString::from(logging::level()),
+                |id: SharedString, cx: &mut App| {
+                    logging::set_level(&id);
+                    cx.refresh_windows();
+                },
+            ),
+        ),
+        settings_row::item(
+            "Past logs to keep",
+            format!("From {} to {}, besides the current one. Older logs are deleted when the app starts.", logging::MIN_KEEP, logging::MAX_KEEP),
+            vec!["logsKept".into(), "logging".into()],
+            settings_row::number(
+                |_: &App| logging::keep() as f64,
+                |n: f64, cx: &mut App| {
+                    logging::set_keep(n.round() as usize);
+                    cx.refresh_windows();
+                },
+            ),
+        ),
+    ];
+    SettingPage::new("Logging")
+        .description(format!("Logs help to find the cause of a problem. They are saved in {place}, the current one as latest.log, and contain file names and paths but never the text of your notes. These settings apply to every vault."))
+        .group(SettingGroup::new().items(items))
 }
 
 const REPOSITORY: &str = "https://github.com/KarmaAlex/tephra";
@@ -225,14 +272,7 @@ fn appearance_page(cx: &App) -> SettingPage {
     };
     let bundled: Vec<&str> = crate::theme::BUILTIN_THEMES.iter().map(|(n, _)| *n).collect();
     let installed_in = crate::theme::themes_dir()
-        .map(|d| {
-            // `~/.config/tephra/themes` rather than the whole home path
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
-            match home.and_then(|h| d.strip_prefix(&h).ok().map(|p| p.to_path_buf())) {
-                Some(rest) => format!("~/{}", rest.display()),
-                None => d.display().to_string(),
-            }
-        })
+        .map(|d| home_relative(&d))
         .unwrap_or_else(|| "the app's global settings folder, in themes/".to_string());
     let theme_desc = format!(
         "Default (Obsidian's own), the built-in Tephra (its dark or light variant follows the base color scheme), or a theme installed in {installed_in} — one folder for every vault — or one Obsidian installed in this vault's .obsidian/themes. Its CSS variables apply (colours, fonts, sizes); other rules can't."

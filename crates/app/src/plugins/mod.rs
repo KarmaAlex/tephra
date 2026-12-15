@@ -104,13 +104,35 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Writes a settings or state file atomically; a failure is logged. Returns whether it was saved.
+pub(crate) fn write_or_log(path: &Path, text: &str) -> bool {
+    let res = write_atomic(path, text);
+    if let Err(e) = &res {
+        log::error!("could not save {}: {e}", path.display());
+    }
+    res.is_ok()
+}
+
+/// Reads a JSON file (None: there is none, or it can't be used, which is logged).
+pub(crate) fn read_json(path: &Path) -> Option<Value> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("could not read {}: {e}", path.display());
+            }
+            return None;
+        }
+    };
+    serde_json::from_str(&text).inspect_err(|e| log::warn!("{} is not valid JSON: {e}", path.display())).ok()
+}
+
 impl PluginHost {
     pub fn new(dir: Option<PathBuf>, plugins: Vec<Box<dyn Plugin>>) -> Self {
-        let read_json = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
         // Saved choices win; plugins that didn't exist when the file was written (newer app
         // version) get their default. Files from before "known" was recorded knew these.
         let strs = |v: Option<&Value>| -> Option<BTreeSet<String>> { v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()) };
-        let saved = dir.as_ref().and_then(|d| read_json(d.join("plugins.json")));
+        let saved = dir.as_ref().and_then(|d| read_json(&d.join("plugins.json")));
         let saved_enabled = strs(saved.as_ref().and_then(|v| v.get("enabled"))).unwrap_or_default();
         let known = match &saved {
             Some(v) => strs(v.get("known")).unwrap_or_else(|| LEGACY_PLUGINS.iter().map(|s| s.to_string()).collect()),
@@ -126,7 +148,7 @@ impl PluginHost {
         for p in &plugins {
             let m = p.manifest();
             let mut values: Map<String, Value> = m.settings.iter().map(|s| (s.key.to_string(), s.default.clone())).collect();
-            if let Some(Value::Object(saved)) = dir.as_ref().and_then(|d| read_json(d.join("plugins").join(format!("{}.json", m.id)))) {
+            if let Some(Value::Object(saved)) = dir.as_ref().and_then(|d| read_json(&d.join("plugins").join(format!("{}.json", m.id)))) {
                 for (k, v) in saved {
                     values.insert(k, v); // unknown keys are preserved
                 }
@@ -135,7 +157,7 @@ impl PluginHost {
         }
         let hotkeys: HashMap<String, Vec<String>> = dir
             .as_ref()
-            .and_then(|d| read_json(d.join("hotkeys.json")))
+            .and_then(|d| read_json(&d.join("hotkeys.json")))
             .and_then(|v| v.as_object().cloned())
             .map(|o| o.into_iter().map(|(k, v)| (k, v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())).collect())
             .unwrap_or_default();
@@ -150,8 +172,10 @@ impl PluginHost {
         for id in ids {
             let t = std::time::Instant::now();
             host.load_plugin(id);
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            log::debug!("loaded plugin {id} in {ms:.1} ms");
             if timing {
-                eprintln!("TIMING plugin {id} {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+                eprintln!("TIMING plugin {id} {ms:.1} ms");
             }
         }
         cx.set_global(host);
@@ -190,7 +214,7 @@ impl PluginHost {
         };
         if let Some(d) = &self.dir {
             let v: Map<String, Value> = self.hotkeys.iter().map(|(k, v)| (k.clone(), Value::from(v.clone()))).collect();
-            let _ = write_atomic(&d.join("hotkeys.json"), &serde_json::to_string_pretty(&Value::Object(v)).unwrap_or_default());
+            write_or_log(&d.join("hotkeys.json"), &serde_json::to_string_pretty(&Value::Object(v)).unwrap_or_default());
         }
         self.generation += 1;
     }
@@ -245,13 +269,13 @@ impl PluginHost {
         if let Some(d) = &self.dir {
             let known: Vec<&str> = self.plugins.iter().map(|p| p.manifest().id).collect();
             let v = serde_json::json!({ "enabled": self.enabled.iter().collect::<Vec<_>>(), "known": known });
-            let _ = write_atomic(&d.join("plugins.json"), &serde_json::to_string_pretty(&v).unwrap_or_default());
+            write_or_log(&d.join("plugins.json"), &serde_json::to_string_pretty(&v).unwrap_or_default());
         }
     }
 
     fn persist_settings(&self, id: &str) {
         if let (Some(d), Some(m)) = (&self.dir, self.settings.get(id)) {
-            let _ = write_atomic(&d.join("plugins").join(format!("{id}.json")), &serde_json::to_string_pretty(m).unwrap_or_default());
+            write_or_log(&d.join("plugins").join(format!("{id}.json")), &serde_json::to_string_pretty(m).unwrap_or_default());
         }
     }
 
@@ -284,6 +308,7 @@ impl PluginHost {
     }
 
     fn apply_enabled(&mut self, id: &str, on: bool) {
+        log::info!("plugin {id} turned {}", if on { "on" } else { "off" });
         if on {
             self.enabled.insert(id.to_string());
         } else {
@@ -298,6 +323,7 @@ impl PluginHost {
     }
 
     fn apply_setting(&mut self, id: &str, key: &str, value: Value) {
+        log::debug!("setting changed: {id}.{key}");
         self.settings.entry(id.to_string()).or_default().insert(key.to_string(), value);
         self.persist_settings(id);
         if self.unload_plugin(id) {

@@ -85,6 +85,7 @@ pub fn install(cx: &mut App) {
         }
         let Some(cmd) = cx.try_global::<PluginHost>().and_then(|h| h.command_for(&ev.keystroke)) else { return };
         cx.stop_propagation();
+        log::debug!("command {} from its hotkey", cmd.id);
         let editor = crate::plugins::WorkspaceHandle::current(cx).and_then(|w| w.active_editor(cx));
         let run = cmd.run.clone();
         window.defer(cx, move |window, cx| run_action(&run, editor, window, cx));

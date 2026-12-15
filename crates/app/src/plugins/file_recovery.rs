@@ -219,7 +219,7 @@ struct Listener {
 impl VaultListener for Listener {
     fn modified(&self, path: &str, old: Option<&str>, new: &str, external: bool, _cx: &mut App) {
         if let Err(e) = self.store.on_change(path, old, new, external, now_ms(), self.interval_ms) {
-            eprintln!("file recovery: could not save a snapshot of {path}: {e}");
+            log::error!("could not save a recovery snapshot of {path}: {e}");
         }
     }
 }

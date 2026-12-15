@@ -19,7 +19,7 @@ notify = "8"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 trash = "5"
 serde_json = "1"
-# logging.rs: GPUI's warnings/errors to stderr and, on Windows, to a log file
+# logging.rs: the app's events and its dependencies' warnings, to stderr and the log file
 log = { version = "0.4.35", features = ["std"] }
 regex = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }

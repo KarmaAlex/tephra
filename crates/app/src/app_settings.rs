@@ -21,7 +21,7 @@ pub const TOGGLES: &[(&str, &str, &str, bool)] = &[
 impl AppSettings {
     pub fn init(cx: &mut App, vault_root: &std::path::Path) {
         let path = vault_root.join(".tephra/app.json");
-        let values = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        let values = crate::plugins::read_json(&path).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         cx.set_global(AppSettings { values, path: Some(path) });
     }
 
@@ -38,14 +38,9 @@ impl AppSettings {
     pub fn set(cx: &mut App, key: &str, value: Value) {
         let s = cx.global_mut::<AppSettings>();
         s.values.insert(key.to_string(), value);
+        log::debug!("setting changed: {key}");
         if let Some(p) = &s.path {
-            if let Some(d) = p.parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
-            let tmp = p.with_extension("json.tephra-tmp");
-            if std::fs::write(&tmp, serde_json::to_string_pretty(&s.values).unwrap_or_default()).is_ok() {
-                let _ = std::fs::rename(&tmp, p);
-            }
+            crate::plugins::write_or_log(p, &serde_json::to_string_pretty(&s.values).unwrap_or_default());
         }
         cx.refresh_windows();
     }

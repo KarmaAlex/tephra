@@ -223,6 +223,7 @@ impl Workspace {
         if std::env::var_os("TEPHRA_TIMING").is_some() {
             eprintln!("TIMING vault+index {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
         }
+        log::info!("indexed {} file(s) in {:.0} ms", vault.borrow().index.files().count(), t.elapsed().as_secs_f64() * 1000.0);
         let tree = cx.new(|cx| TreeState::new(cx));
         let subs = vec![cx.subscribe(&tree, |this, _, ev: &gpui_kit::component::tree::TreeEvent, _| {
             use gpui_kit::component::tree::TreeEvent;
@@ -769,7 +770,10 @@ impl Workspace {
             }
         }
         let vault = self.vault.clone();
+        log::info!("opened {}", self.rel(&path));
         let editor = cx.new(|cx| Editor::open(path, vault, window, cx));
+        // released once its tab is gone, however that was closed
+        App::observe_release(cx, &editor, |e: &mut Editor, _| log::info!("closed {}", e.vault.borrow().relative(&e.path))).detach();
         self._subs.push(cx.subscribe_in(&editor, window, Self::on_editor_event));
         self._subs.push(cx.observe(&editor, Self::sync_panes));
         // the note may already be open, with unsaved edits, in another pane: start from those
@@ -863,13 +867,14 @@ impl Workspace {
         let path = self.vault.borrow().root.join(&rel);
         if !path.exists() {
             if let Some(d) = path.parent() {
-                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(d).map_err(|e| failed("create", &rel, e))?;
             }
             {
                 use std::io::Write as _;
-                let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| e.to_string())?;
-                f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+                let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| failed("create", &rel, e))?;
+                f.write_all(text.as_bytes()).map_err(|e| failed("write", &rel, e))?;
             }
+            log::info!("created {rel}");
             self.vault.borrow_mut().index.refresh(&rel);
             self.rebuild_tree(cx);
             for t in self.all_editors() {
@@ -888,6 +893,11 @@ impl Workspace {
             return;
         }
         let Some(t) = cx.try_global::<PluginHost>().and_then(|h| h.reg.tab_views.iter().find(|(_, t)| t.id == id).map(|(_, t)| t.clone())) else { return };
+        if id == crate::image_view::VIEW {
+            log::info!("opened {}", arg.as_deref().unwrap_or_default());
+        } else {
+            log::debug!("opened view {id}");
+        }
         let (view, focus) = (t.create)(arg.clone(), window, cx);
         let title = match (&arg, t.title_from_arg) {
             (Some(a), true) => a.rsplit('/').next().unwrap_or(a).to_string(),
@@ -961,8 +971,7 @@ impl Workspace {
     }
 
     fn load_layout(&mut self) {
-        let Some(text) = std::fs::read_to_string(self.layout_path()).ok() else { return };
-        let Some(v) = serde_json::from_str::<serde_json::Value>(&text).ok() else { return };
+        let Some(v) = crate::plugins::read_json(&self.layout_path()) else { return };
         let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
         self.left_view = s("leftView");
         self.right_view = s("rightView");
@@ -973,7 +982,8 @@ impl Workspace {
             main: v.get("main").and_then(crate::workspace_state::from_json),
             active: v.get("active").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
         });
-        *self.saved_json.borrow_mut() = Some(text);
+        // as `save_layout` writes it, so that an unchanged layout is not written again
+        *self.saved_json.borrow_mut() = serde_json::to_string_pretty(&v).ok();
     }
 
     fn save_layout(&self, cx: &App) {
@@ -997,12 +1007,7 @@ impl Workspace {
             return;
         }
         let p = self.layout_path();
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = p.with_extension("json.tephra-tmp");
-        if std::fs::write(&tmp, &text).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
+        if crate::plugins::write_or_log(&p, &text) {
             *self.saved_json.borrow_mut() = Some(text);
         }
     }
@@ -1280,6 +1285,7 @@ impl Workspace {
                             p
                         }
                         Err(e) => {
+                            log::error!("could not create a note for a link: {e}");
                             editor.update(cx, |ed, cx| {
                                 ed.status = Some(format!("Could not create \"{target}\": {e}").into());
                                 cx.notify();
@@ -1316,6 +1322,7 @@ impl Workspace {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        log::info!("created {rel}");
         self.vault.borrow_mut().index.refresh(&rel);
         Ok(path)
     }
@@ -1371,8 +1378,9 @@ impl Workspace {
         if path.exists() {
             return Err(format!("\"{name}\" already exists."));
         }
-        std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().write(true).create_new(true).open(&path)).map_err(|e| format!("Could not create \"{name}\": {e}"))?;
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().write(true).create_new(true).open(&path)).map_err(|e| format!("Could not create \"{name}\": {}", failed("create", &name, e)))?;
         let rel = self.rel(&path);
+        log::info!("created {rel}");
         self.vault.borrow_mut().index.refresh(&rel);
         self.rebuild_tree(cx);
         self.open_path(path, true, window, cx);
@@ -1435,9 +1443,9 @@ impl Workspace {
         let plan = self.vault.borrow().index.rename_plan(&moves);
         // 3. move on disk
         if let Some(parent) = new_abs.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(|e| failed("rename", old, e))?;
         }
-        std::fs::rename(&old_abs, &new_abs).map_err(|e| e.to_string())?;
+        std::fs::rename(&old_abs, &new_abs).map_err(|e| failed("rename", old, e))?;
         for e in &self.all_editors() {
             let p = e.read(cx).path.clone();
             let rel = self.rel(&p);
@@ -1470,6 +1478,7 @@ impl Workspace {
         self.parked = parked;
         // 4. rewrite links: through the editor if the note is open, else straight to disk
         let (links, failures) = self.apply_note_edits(&plan, cx);
+        log::info!("renamed {old} to {new} ({links} link(s) in {} note(s) updated)", plan.len());
         // 5. re-index, tell plugins (bookmarks), keep the recent list pointing at the files
         let fresh = tephra_core::index::VaultIndex::build(&root);
         self.vault.borrow_mut().index = fresh;
@@ -1528,6 +1537,8 @@ impl Workspace {
                 tephra_core::file::save(&path, &text, Some(l.disk))
             });
             if !matches!(res, Ok(tephra_core::file::SaveOutcome::Saved(_) | tephra_core::file::SaveOutcome::Unchanged(_))) {
+                let why = res.err().map_or("it changed on disk meanwhile".to_string(), |e| e.to_string());
+                log::error!("could not update the links in {}: {why}", edit.note);
                 failures.push(edit.note.clone());
             }
         }
@@ -1551,14 +1562,17 @@ impl Workspace {
             e.update(cx, |e, cx| e.apply_edits(&[(0..len, text.to_string())], cx));
             return if e.read(cx).doc.is_dirty() { Err(format!("\"{rel}\" could not be saved")) } else { Ok(()) };
         }
-        let l = tephra_core::file::load(&path).map_err(|e| e.to_string())?;
+        let l = tephra_core::file::load(&path).map_err(|e| failed("read", rel, e))?;
         match tephra_core::file::save(&path, text, Some(l.disk)) {
             Ok(tephra_core::file::SaveOutcome::Saved(_) | tephra_core::file::SaveOutcome::Unchanged(_)) => {
                 self.vault.borrow_mut().index.refresh(rel);
                 Ok(())
             }
-            Ok(_) => Err(format!("\"{rel}\" changed on disk meanwhile")),
-            Err(e) => Err(e.to_string()),
+            Ok(_) => {
+                log::warn!("{rel} not saved: it changed on disk meanwhile");
+                Err(format!("\"{rel}\" changed on disk meanwhile"))
+            }
+            Err(e) => Err(failed("save", rel, e)),
         }
     }
 
@@ -1573,13 +1587,14 @@ impl Workspace {
         }
         let path = self.vault.borrow().root.join(&rel);
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(d).map_err(|e| failed("create", &rel, e))?;
         }
         {
             use std::io::Write as _;
-            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| e.to_string())?;
-            f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| failed("create", &rel, e))?;
+            f.write_all(text.as_bytes()).map_err(|e| failed("write", &rel, e))?;
         }
+        log::info!("created {rel}");
         self.vault.borrow_mut().index.refresh(&rel);
         self.rebuild_tree(cx);
         for t in self.all_editors() {
@@ -1617,6 +1632,7 @@ impl Workspace {
         let joined = |a: &str, b: &str| if a.is_empty() { b.to_string() } else if b.is_empty() { a.to_string() } else { format!("{}\n\n{}", a.trim_end_matches(['\n', '\r']), b) };
         let new = if prepend { joined(&content, &old) } else { joined(&old, &content) };
         self.set_note_text(dst, &new, cx)?;
+        log::info!("merged {src} into {dst}");
         self.delete_path(src, window, cx)?;
         let root = self.vault.borrow().root.clone();
         self.open_path(root.join(dst), false, window, cx);
@@ -1655,7 +1671,8 @@ impl Workspace {
         while let Some(i) = self.tabs.iter().position(gone) {
             self.close_tab(i, window, cx);
         }
-        trash::delete(&abs).map_err(|e| e.to_string())?;
+        trash::delete(&abs).map_err(|e| failed("move to the trash", rel, e))?;
+        log::info!("moved {rel} to the trash");
         let fresh = tephra_core::index::VaultIndex::build(&root);
         self.vault.borrow_mut().index = fresh;
         let prefix = format!("{rel}/");
@@ -1679,7 +1696,8 @@ impl Workspace {
             return Err("invalid name".into());
         }
         let abs = self.vault.borrow().root.join(rel);
-        std::fs::create_dir_all(&abs).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&abs).map_err(|e| failed("create folder", rel, e))?;
+        log::info!("created folder {rel}");
         // empty folders have no files in the index; keep it visible via a placeholder-free rebuild
         self.expanded.insert(format!("dir:{rel}"));
         self.rebuild_tree(cx);
@@ -1799,7 +1817,8 @@ impl Workspace {
     // ---- watcher --------------------------------------------------------------------
 
     fn watch(&self, root: &Path, cx: &mut Context<Self>) -> Option<Rc<crate::watcher::VaultWatcher>> {
-        let w = Rc::new(crate::watcher::VaultWatcher::new(root).ok()?);
+        let w = crate::watcher::VaultWatcher::new(root).inspect_err(|e| log::warn!("changes by other apps go unnoticed, the vault can't be watched: {e}"));
+        let w = Rc::new(w.ok()?);
         let queue = w.clone();
         // files opened from outside the vault: their folders, watched while their tabs are open
         let outside = crate::watcher::FileWatcher::new().ok();
@@ -1844,7 +1863,7 @@ impl Workspace {
 
     fn on_files_changed(&mut self, rels: &[String], cx: &mut Context<Self>) {
         let t = std::time::Instant::now();
-        let log = std::env::var_os("TEPHRA_TIMING").is_some();
+        let timing = std::env::var_os("TEPHRA_TIMING").is_some();
         let before = self.vault.borrow().index.files().count();
         let old: Vec<(String, Option<String>)> = rels.iter().filter(|r| is_note(r)).map(|r| (r.clone(), self.vault.borrow().index.text(r).map(String::from))).collect();
         self.vault.borrow_mut().index.refresh_batch(rels);
@@ -1875,7 +1894,8 @@ impl Workspace {
             e.update(cx, |e, cx| e.invalidate(cx));
         }
         cx.notify();
-        if log {
+        log::debug!("{} file(s) changed on disk, first {}, handled in {:.1} ms", rels.len(), rels.first().map_or("", String::as_str), t.elapsed().as_secs_f64() * 1000.0);
+        if timing {
             eprintln!("TIMING files_changed {} paths ({:?}…) took {:.1} ms", rels.len(), rels.first(), t.elapsed().as_secs_f64() * 1000.0);
         }
     }
@@ -2418,6 +2438,12 @@ fn initial_sort_order(root: &Path, cx: &App) -> SortOrder {
         }
     }
     std::fs::read_to_string(root.join(".obsidian/workspace.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| find(&v)).unwrap_or_default()
+}
+
+/// Logs that `what` failed on `rel`, and gives the message shown for it.
+fn failed(what: &str, rel: &str, e: impl std::fmt::Display) -> String {
+    log::error!("could not {what} {rel}: {e}");
+    e.to_string()
 }
 
 /// `TEPHRA_BENCH=1` (the typing benchmark) and `TEPHRA_NO_WORKSPACE=1` (`make perf`'s idle and

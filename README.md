@@ -103,9 +103,17 @@ tests/ui/                  — scripted UI tests
 Per vault: `<vault>/.tephra/` (`app.json` app settings, e.g. where pasted images go —
 `attachmentFolderPath` in Obsidian's syntax, which falls back to `.obsidian/app.json`; `plugins.json` + `plugins/<id>.json`
 plugin state, `hotkeys.json`, `workspace.json` layout). Per user:
-`~/.config/tephra/` (`%APPDATA%\tephra` on Windows): the vault list (`vaults.json`) and
-`themes/`. Environment: `TEPHRA_CONFIG_DIR`, `TEPHRA_DATA_DIR`, `TEPHRA_LOG`,
+`~/.config/tephra/` (`%APPDATA%\tephra` on Windows): the vault list (`vaults.json`),
+`themes/`, and `logs/` with its settings (`settings.json`). Environment: `TEPHRA_CONFIG_DIR`, `TEPHRA_DATA_DIR`, `TEPHRA_LOG`,
 `TEPHRA_LOG_LEVEL`, `TEPHRA_SCRIPT`, `TEPHRA_BENCH`, `TEPHRA_TIMING`.
+
+### Logs
+
+Each session writes `logs/latest.log` in the per-user folder; earlier sessions' logs are named
+after the time they began (`2026-12-15_14-36-01.log`). Settings → Logging sets the level
+(errors, warnings, info or debug; info by default) and how many past logs are kept (1 to 30,
+5 by default). `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run, and
+`TEPHRA_LOG=<file>` logs to another file. Logs contain file names and paths, never note text.
 
 ## Documentation
 

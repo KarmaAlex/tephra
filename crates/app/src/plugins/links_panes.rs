@@ -360,7 +360,7 @@ impl Plugin for OutgoingLinks {
                             if ok {
                                 ws.open(&t, OpenAt::Keep, new_tab, w, cx);
                             } else if let Err(e) = ws.create_note(&t, new_tab, w, cx) {
-                                eprintln!("could not create {t}: {e}");
+                                log::error!("could not create {t}: {e}");
                             }
                         })
                         .into_any_element()

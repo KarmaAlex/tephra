@@ -264,13 +264,7 @@ impl Checker {
         self.revision.set(self.revision.get() + 1);
         let mut all: Vec<String> = self.custom.borrow().iter().cloned().collect();
         all.sort();
-        if let Some(d) = self.words_file.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = self.words_file.with_extension("txt.tephra-tmp");
-        if std::fs::write(&tmp, all.join("\n") + "\n").is_ok() {
-            let _ = std::fs::rename(&tmp, &self.words_file);
-        }
+        super::write_or_log(&self.words_file, &(all.join("\n") + "\n"));
     }
 
     pub fn misspelled(&self, text: &str) -> Vec<Range<usize>> {

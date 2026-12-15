@@ -115,7 +115,10 @@ pub fn run_isolated(job: Job) -> Result<Output, String> {
         std::fs::write(dir.join("job.json"), spec.to_string()).map_err(|e| e.to_string())?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let status = std::process::Command::new(exe).arg("--export-worker").arg(&dir).stdin(std::process::Stdio::null()).status().map_err(|e| e.to_string())?;
-        let result: serde_json::Value = std::fs::read_to_string(dir.join("result.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or_else(|| format!("export worker failed ({status})"))?;
+        let result: serde_json::Value = std::fs::read_to_string(dir.join("result.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or_else(|| {
+            log::error!("PDF export worker failed ({status})");
+            format!("export worker failed ({status})")
+        })?;
         if let Some(e) = result["error"].as_str() {
             return Err(e.to_string());
         }

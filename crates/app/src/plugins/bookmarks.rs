@@ -39,13 +39,7 @@ impl Store {
 
     fn save(&self) {
         let Some(p) = &self.path else { return };
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = p.with_extension("json.tephra-tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(&self.data).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+        super::write_or_log(p, &serde_json::to_string_pretty(&self.data).unwrap_or_default());
     }
 
     fn items(&mut self) -> &mut Vec<Value> {

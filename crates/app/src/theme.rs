@@ -337,7 +337,7 @@ impl ThemeCss {
         }
         for (name, src, is_theme, on) in files {
             let text = match &src {
-                ThemeSrc::File(p) => std::fs::read_to_string(p).ok(),
+                ThemeSrc::File(p) => std::fs::read_to_string(p).inspect_err(|e| log::warn!("could not read {}: {e}", p.display())).ok(),
                 ThemeSrc::Builtin(css) => Some((*css).to_string()),
             };
             let Some(sheet) = text.map(|t| parse_sheet(&t)) else { continue };
@@ -474,6 +474,7 @@ pub fn enabled_snippets(cx: &App, root: &Path) -> Vec<String> {
 pub fn init(cx: &mut App, root: &Path) {
     let generation = cx.try_global::<ThemeCss>().map_or(1, |t| t.generation + 1);
     let t = ThemeCss::load(root, &css_theme(cx, root), &enabled_snippets(cx, root), generation);
+    log::debug!("loaded theme \"{}\" and {} snippet(s)", css_theme(cx, root), t.reports.iter().filter(|r| !r.is_theme && r.enabled).count());
     cx.set_global(t);
 }
 

@@ -104,6 +104,7 @@ impl Plugin for CommandPalette {
                 if std::env::var_os("TEPHRA_SCRIPT").is_some() {
                     println!("COMMAND {id}");
                 }
+                log::debug!("command {id} from the palette");
                 let editor = WorkspaceHandle::current(cx).and_then(|w| w.active_editor(cx));
                 super::run_action(&run, editor, window, cx);
             });

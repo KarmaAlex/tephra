@@ -40,6 +40,7 @@ pub fn open(cx: &mut App) {
         app_id: Some("tephra".into()),
         ..Default::default()
     };
+    log::info!("opening the welcome page");
     let result = gpui_kit::open_window(opts, cx, |window, cx| {
         window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx)).detach();
         crate::theme::apply(Some(window), cx);
@@ -51,7 +52,7 @@ pub fn open(cx: &mut App) {
     });
     cx.spawn(async move |_| {
         if let Err(e) = result.await {
-            eprintln!("could not open window: {e}");
+            log::error!("could not open window: {e}");
             std::process::exit(1);
         }
     })

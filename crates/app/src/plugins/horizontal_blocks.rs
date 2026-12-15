@@ -283,13 +283,7 @@ impl Layouts {
 
     fn save(&self) {
         let Some(p) = &self.file else { return };
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = p.with_extension("json.tephra-tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(&Value::Object(self.ours.clone())).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+        super::write_or_log(p, &serde_json::to_string_pretty(&Value::Object(self.ours.clone())).unwrap_or_default());
     }
 }
 

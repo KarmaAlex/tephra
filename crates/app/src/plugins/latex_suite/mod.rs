@@ -190,6 +190,10 @@ impl Engine {
         for e in &errors {
             eprintln!("latex-suite: {e}");
         }
+        // the messages quote the snippets, so only their number is logged
+        if !errors.is_empty() {
+            log::warn!("{} snippet definition(s) could not be used", errors.len());
+        }
         Engine { settings: s, snippets, js, errors }
     }
 
@@ -283,6 +287,7 @@ impl Engine {
                         Ok(None) => continue,
                         Err(err) => {
                             eprintln!("latex-suite: snippet \"{}\" failed: {err}", sn.description);
+                            log::warn!("snippet function {index} failed");
                             continue;
                         }
                     }
