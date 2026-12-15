@@ -1,0 +1,20 @@
+[workspace]
+# Versions are shared through [workspace.package], so one tag and one GitHub Release
+# cover the whole repository. Nothing is published to crates.io (publish = false).
+git_tag_name = "v{{ version }}"
+git_release_enable = false
+git_tag_enable = false
+changelog_update = false
+# Only the release PR's merge creates a release, not every push to main.
+release_always = false
+semver_check = false
+
+[[package]]
+name = "tephra"
+git_tag_enable = true
+git_release_enable = true
+git_release_type = "auto"
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+# Library changes are user-visible changes of the app.
+changelog_include = ["tephra-core"]

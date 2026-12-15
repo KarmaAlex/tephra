@@ -115,6 +115,16 @@ on every machine.
   applies, where themes are loaded from, how to write one — reference
   `crates/app/src/theme.rs`). Keep both docs current when the plugin API or the theming
   rules change.
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org) — `feat:`, `fix:`,
+  `perf:`, `docs:`, `refactor:`, `test:`, `build:`, `chore:`, with a `!` or a `BREAKING CHANGE:`
+  footer for breaking changes. The prefixes drive the next version number and the changelog
+  (see Releases).
+- **Releases:** never bump `version` in `Cargo.toml` by hand. [release-plz](https://release-plz.dev)
+  (`release-plz.toml`, `.github/workflows/release.yml`) keeps a release PR open on `main` with
+  the version bump and the `CHANGELOG.md` entries derived from the commits. Merging it tags
+  `vX.Y.Z`, creates the GitHub Release (its notes come from the changelog), and CI attaches the
+  Arch, Debian and Windows packages. Nothing is published to crates.io. Edit the release PR's
+  changelog text before merging if an entry needs rewording.
 - **Style:** small commits with clear messages; run the tests before every commit. Comments
   explain why, not what. When a vault's real content and an assumption in the code
   disagree, the vault (Obsidian compatibility) wins. Keep this file current.

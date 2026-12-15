@@ -12,7 +12,9 @@ One command per platform; every package lands in `dist/` (gitignored):
 `make test` runs the unit and fixture tests. `make test-all` adds the PDF export of every
 fixture note and the scripted UI tests, which need a display. `make help` lists all targets.
 
-The version comes from `Cargo.toml` (`[workspace.package] version`). The app is one
+The version comes from `Cargo.toml` (`[workspace.package] version`), which release-plz bumps
+through its release PR; on release, CI runs `make arch`, `make deb` and `make windows` and
+attaches the packages to the GitHub Release (`.github/workflows/release.yml`). The app is one
 self-contained binary: the MathJax/CM6 JS bundles and the UI fonts are compiled in
 (`include_str!`/`include_bytes!`), so every package only adds a desktop entry, an icon and
 the licenses.
