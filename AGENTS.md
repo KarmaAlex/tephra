@@ -117,6 +117,9 @@ on every machine.
   applies, where themes are loaded from, how to write one — reference
   `crates/app/src/theme.rs`). Keep both docs current when the plugin API or the theming
   rules change.
+- **GPUI workarounds:** code that works around a bug or gap in GPUI or gpui-kit is listed in
+  [docs/gpui-workarounds.md](docs/gpui-workarounds.md) with the condition for removing it. Add an
+  entry with each new one, and go through the list when upgrading either crate.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org) — `feat:`, `fix:`,
   `perf:`, `docs:`, `refactor:`, `test:`, `build:`, `chore:`, with a `!` or a `BREAKING CHANGE:`
   footer for breaking changes. The prefixes drive the next version number and the changelog
