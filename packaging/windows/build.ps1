@@ -117,7 +117,7 @@ New-Item -ItemType Directory -Force $stage, dist | Out-Null
 Copy-Item $exe $stage
 Copy-Item -Recurse $plugins, $themes $stage
 Copy-Item LICENSE "$stage\LICENSE.txt"
-Copy-Item "$assets\fonts\LICENSE-IBMPlexSans.txt", "$assets\fonts\LICENSE-DejaVu.txt" $stage
+Copy-Item crates\app\assets\fonts\LICENSE-IBMPlexSans.txt, crates\app\assets\fonts\LICENSE-DejaVu.txt $stage
 Copy-Item packaging\windows\README.txt $stage
 $zip = "dist\$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
