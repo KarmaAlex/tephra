@@ -21,6 +21,14 @@
 //!   dragk <from-key> <to-key> [dy] [ms] [shot.png]   drag from one probed element's centre to
 //!                             another's (dy: offset from the target's centre); then hold the
 //!                             button `ms` before releasing, and/or take a screenshot
+//!   touch <x> <y> [ms]         tap there; with `ms`, hold that long (long press)
+//!   press <key>                a finger goes down on a probed element and stays; `lift` lifts it
+//!   hovered <key>              whether hover styles apply at a probed element
+//!   pointer <key>              whether the pointer is at a probed element, hover styles or not
+//!   swipe <x1> <y1> <x2> <y2>  one finger dragged from one point to the other
+//!   pinch <x> <y> <from> <to>  two fingers centred there, their distance going from-to
+//!   graph-view                 the graph's scale and pan
+//!   ws-scroll                  the active editor's scroll offset
 //!   mark <path>                creates that file, telling the shell the script got this far
 //!   waittext <text>            until the active editor's text contains it
 //!   waitgraph                  until the last opened graph's layout has settled
@@ -130,6 +138,7 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
     cx.set_global(Probes::default());
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(800)).await;
+        let mut contacts = crate::touch::Contacts::default();
         for raw in script.lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -260,6 +269,66 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                     let _ = handle.update(cx, |_, w, cx| {
                         w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: b, click_count: 1, ..Default::default() }), cx);
                     });
+                }
+                "touch" | "swipe" | "pinch" => {
+                    // through the recogniser real touches take, one frame per step
+                    use crate::touch::Contact;
+                    let (a, b) = (point(px(num(0)), px(num(1))), point(px(num(2)), px(num(3))));
+                    let apart = |d: f32| [point(a.x - px(d / 2.), a.y), point(a.x + px(d / 2.), a.y)];
+                    // where the fingers are at `t` (0 to 1) of the gesture
+                    let fingers = |t: f32| match cmd {
+                        "touch" => vec![a],
+                        "swipe" => vec![point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)],
+                        _ => apart(num(2) + (num(3) - num(2)) * t).to_vec(),
+                    };
+                    let steps = if cmd == "touch" { 0 } else { 10 };
+                    let mut send = |cs: Vec<Contact>, cx: &mut AsyncApp| {
+                        let events: Vec<PlatformInput> = cs.into_iter().chain([Contact::Frame]).flat_map(|c| contacts.feed(c)).collect();
+                        let _ = handle.update(cx, |_, w, cx| crate::touch::deliver(events, w, cx));
+                    };
+                    send(fingers(0.0).into_iter().enumerate().map(|(i, at)| Contact::Down { finger: i as i32, at }).collect(), cx);
+                    for i in 1..=steps {
+                        cx.background_executor().timer(Duration::from_millis(20)).await;
+                        send(fingers(i as f32 / steps as f32).into_iter().enumerate().map(|(i, at)| Contact::Move { finger: i as i32, at }).collect(), cx);
+                    }
+                    let hold = if cmd == "touch" { num(2) as u64 } else { 200 };
+                    cx.background_executor().timer(Duration::from_millis(hold)).await;
+                    send((0..fingers(1.0).len()).map(|i| Contact::Up { finger: i as i32 }).collect(), cx);
+                }
+                "press" | "lift" => {
+                    use crate::touch::Contact;
+                    let contact = match cx.update(|cx| cx.global::<Probes>().0.get(rest.trim()).copied()) {
+                        Some(b) if cmd == "press" => Contact::Down { finger: 0, at: b.center() },
+                        None if cmd == "press" => {
+                            println!("PRESS {rest}: not on screen");
+                            continue;
+                        }
+                        _ => Contact::Up { finger: 0 },
+                    };
+                    let events = contacts.feed(contact);
+                    let _ = handle.update(cx, |_, w, cx| crate::touch::deliver(events, w, cx));
+                }
+                "hovered" => {
+                    let b = cx.update(|cx| cx.global::<Probes>().0.get(rest.trim()).copied());
+                    let _ = handle.update(cx, |_, w, _| {
+                        println!("HOVERED {rest} {}", !w.last_input_was_touch() && b.is_some_and(|b| b.contains(&w.mouse_position())));
+                    });
+                }
+                "pointer" => {
+                    let b = cx.update(|cx| cx.global::<Probes>().0.get(rest.trim()).copied());
+                    let _ = handle.update(cx, |_, w, _| println!("POINTER {rest} {}", b.is_some_and(|b| b.contains(&w.mouse_position()))));
+                }
+                "graph-view" => {
+                    let view = crate::plugins::graph::LAST.with(|l| l.borrow().clone()).and_then(|w| w.upgrade());
+                    if let Some(v) = view {
+                        println!("GRAPH-VIEW {}", v.update(cx, |g, _| g.debug_view()));
+                    }
+                }
+                "ws-scroll" => {
+                    let active = ws.update(cx, |ws, _| ws.active_editor()).ok().flatten();
+                    if let Some(e) = active {
+                        println!("SCROLL {:.0}", e.update(cx, |e, _| 0.0 - f32::from(e.scroll.offset().y)));
+                    }
                 }
                 "bounds" => {
                     let b = cx.update(|cx| cx.global::<Probes>().0.get(rest.trim()).copied());
@@ -493,9 +562,10 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                         println!("MODES {}", out.join(" | "));
                     });
                 }
-                "graph-click" | "graph-move" => {
+                "graph-click" | "graph-move" | "graph-touch" => {
                     // graph-click <node id> [ctrl]: click where the graph view draws that node
                     // graph-move <node id> [ctrl]: hover it
+                    // graph-touch <node id>: tap it
                     let (id, ctrl) = match rest.strip_suffix(" ctrl") {
                         Some(r) => (r.to_string(), true),
                         None => (rest.to_string(), false),
@@ -505,6 +575,12 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                         println!("GRAPH-CLICK {id}: not shown");
                         continue;
                     };
+                    if cmd == "graph-touch" {
+                        use crate::touch::Contact;
+                        let events: Vec<PlatformInput> = [Contact::Down { finger: 0, at: p }, Contact::Up { finger: 0 }].into_iter().flat_map(|c| contacts.feed(c)).collect();
+                        let _ = handle.update(cx, |_, w, cx| crate::touch::deliver(events, w, cx));
+                        continue;
+                    }
                     let modifiers = Modifiers { control: ctrl, ..Default::default() };
                     let _ = handle.update(cx, |_, w, cx| {
                         w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: p, modifiers, ..Default::default() }), cx);

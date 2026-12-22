@@ -80,6 +80,7 @@ pub fn card(md: &super::render::MarkdownRenderer, snippet: &str, numbers: std::c
         .w(crate::ui::r(520.))
         .max_h(crate::ui::r(380.))
         .overflow_y_scroll()
+        .restrict_scroll_to_axis()
         .px_4()
         .py_3()
         .bg(theme.popover)

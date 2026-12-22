@@ -182,6 +182,7 @@ impl Render for SearchView {
                 }
             })))
             .when(!summary.is_empty(), |d| d.child(div().text_xs().text_color(if self.error.is_some() { theme.danger } else { muted }).child(summary)))
+            .child(crate::touch::vertical_scroll_area())
             .child(
                 uniform_list("search-results", rows.len(), move |range, _, _| {
                     range

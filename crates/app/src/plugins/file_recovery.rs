@@ -297,7 +297,7 @@ impl Render for RecoveryView {
                     .h(crate::ui::r(440.))
                     .gap_3()
                     .items_start()
-                    .child(div().id("snapshots").w(crate::ui::r(210.)).h_full().flex_none().overflow_y_scroll().children(rows))
+                    .child(div().id("snapshots").w(crate::ui::r(210.)).h_full().flex_none().overflow_y_scroll().restrict_scroll_to_axis().children(rows))
                     .child(
                         div()
                             .id("snapshot-text")
@@ -305,6 +305,7 @@ impl Render for RecoveryView {
                             .h_full()
                             .min_w_0()
                             .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .p_2()
                             .rounded(px(4.))
                             .border_1()

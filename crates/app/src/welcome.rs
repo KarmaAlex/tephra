@@ -44,6 +44,7 @@ pub fn open(cx: &mut App) {
     let result = gpui_kit::open_window(opts, cx, |window, cx| {
         window.observe_window_appearance(|window, cx| crate::theme::apply(Some(window), cx)).detach();
         crate::theme::apply(Some(window), cx);
+        crate::touch::attach(window, cx);
         cx.default_global::<WelcomeWindows>().0.insert(window.window_handle().window_id());
         let view = cx.new(|cx| Welcome { known: Known::load(), focus: cx.focus_handle() });
         window.focus(&view.read(cx).focus.clone(), cx);
@@ -121,6 +122,7 @@ impl Welcome {
             .gap_0p5()
             .p_2()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .border_r_1()
             .border_color(theme.border)
             .bg(theme.sidebar)
@@ -174,6 +176,7 @@ impl Render for Welcome {
             .id("welcome")
             .key_context("Welcome")
             .track_focus(&self.focus)
+            .child(crate::touch::window_input())
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)

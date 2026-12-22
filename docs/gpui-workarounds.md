@@ -6,6 +6,21 @@ named with it. Add an entry with every new workaround, and drop the entry with t
 
 Checked against gpui-kit 1.1.0 and GPUI 0.3.0, in December 2026.
 
+## Touch (`touch.rs`)
+
+`tests/ui/touch.sh` covers all of these except reading `wl_touch`, which needs a touchscreen or
+a compositor that can fake one.
+
+| Workaround | Why it exists | Remove when |
+|---|---|---|
+| `mod wayland`, `attach`, and the Linux-only dependencies in `crates/app/Cargo.toml` | GPUI's Wayland backend never binds `wl_touch` ([gpui#106](https://github.com/zed-industries/gpui/issues/106)) | GPUI delivers `TouchEvent`s on Wayland ([gpui#446](https://github.com/zed-industries/gpui/pull/446)). Remove it in the same change as the upgrade, or every touch arrives twice. `deliver` and `Contacts` are fed from here, so what is left of them needs another way in |
+| `Contacts`, the second-finger half | GPUI's recogniser ignores a second finger, so it never sends `PinchEvent` for touches. gpui#446 doesn't change that | GPUI recognises a touch pinch. Then only the graph's `on_pinch` is needed |
+| `release_pointer`, `leave_window`, `allow_tooltips`, `LastScroll`, `Settling` | GPUI leaves the pointer where the finger was and still reports hover to `on_hover` listeners, which gpui-kit's tooltips use, so a tap opened a tooltip ([gpui#934](https://github.com/zed-industries/gpui/issues/934)) | gpui#934 is fixed. Check that holding a finger on a button still shows its tooltip: that comes from the next entry |
+| `Resting`, `hover`, `exit` (a held finger replayed as mouse movement) | GPUI turns hover styles off after touch input, so holding an element gave no feedback | GPUI or gpui-kit offers a style for an element under a held finger |
+| `MouseDrag`, `mouse_drag_area` (dividers) and `on_drag` | gpui-kit's resize handles only follow the mouse, and GPUI hit-tests every phase of a touch drag at its start, which a moving handle leaves | gpui-kit's resize handles follow a touch drag. `on_drag` is also how the graph pans, so it stays unless GPUI has an element-level equivalent |
+| The long-press part of `window_input` | gpui-kit menus close on a mouse press outside them, and a long press is not one, so several could be open | A long press outside an open gpui-kit menu closes it |
+| `vertical_scroll_area` | GPUI scrolls a vertical list by a sideways swipe unless it has `restrict_scroll_to_axis`, and gpui-kit's lists and trees don't pass that on | gpui-kit's lists restrict the axis or let us set it. The direct `restrict_scroll_to_axis()` calls elsewhere are normal API use |
+
 ## Painting and layout
 
 | Workaround | Why it exists | Remove when |

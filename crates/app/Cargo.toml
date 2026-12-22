@@ -34,6 +34,14 @@ typst-svg = "0.15.1"
 resvg = "0.49"
 typst-kit = { version = "0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts"] }
 
+# touch.rs: touchscreen input on GPUI's Wayland connection
+[target.'cfg(target_os = "linux")'.dependencies]
+futures = "0.3"
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["event"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+
 [build-dependencies]
 # Windows exe icon (build.rs); does nothing on other targets
 embed-resource = "3.0.12"

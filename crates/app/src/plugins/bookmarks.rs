@@ -318,7 +318,7 @@ impl Plugin for Bookmarks {
                             .into_any_element()
                     })
                     .collect();
-                v_flex().id("bookmarks").size_full().overflow_y_scroll().children(items).into_any_element()
+                v_flex().id("bookmarks").size_full().overflow_y_scroll().restrict_scroll_to_axis().children(items).into_any_element()
             }),
         });
     }
