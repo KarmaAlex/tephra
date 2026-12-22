@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/KarmaAlex/tephra/compare/v0.4.1...v0.5.0) - 2026-12-22
+
+### Added
+
+- support touchscreens
+
+### Fixed
+
+- show tooltips on touch only while a finger is held
+- notice files changed by other apps while a note or vault is opening
+
+### Other
+
+- drop workarounds that gpui-kit 1.1 makes unnecessary
+- update crates to gpui-kit 1.1, notify 9 and resvg 0.49
+- wait for conditions instead of fixed times in the UI tests
+- make the file recovery test independent of start-up time
+
 ## [0.4.1](https://github.com/KarmaAlex/tephra/compare/v0.4.0...v0.4.1) - 2026-12-22
 
 ### Fixed
