@@ -1231,12 +1231,10 @@ pub fn project(inp: &ProjectionInput) -> Projection {
             BlockKind::ListItem { ordered, task } => {
                 let k = kb + key(bi, 0);
                 let mut lb = new_leaf(b.range.clone());
-                // the bullet/number is drawn by the list; the source marker stays hidden
-                if inp.mode == ViewMode::Source {
-                    lb.text(b.marker.clone(), &TextMark::default(), true);
-                } else {
-                    lb.hidden(b.marker.clone());
-                }
+                // the list draws the bullet/number; with the caret on the item (or in source
+                // mode) the marker is text instead
+                let source = rev || inp.mode == ViewMode::Source;
+                lb.marker(b.marker.clone(), &TextMark::default(), source);
                 let inl = parse_inline(text, b.content.clone());
                 lb.inlines(&inl, b.content.clone(), &TextMark::default());
                 let para = lb.finish(k, &mut proj);
@@ -1246,8 +1244,7 @@ pub fn project(inp: &ProjectionInput) -> Projection {
                     None
                 };
                 indent = b.indent as f32 * 6.0;
-                if inp.mode == ViewMode::Source {
-                    // source mode: the marker is text, so no drawn bullet
+                if source {
                     nodes.push((ProjNode::Block(BlockNode::Paragraph(para)), vec![k]));
                 } else {
                 nodes.push((
@@ -1551,6 +1548,12 @@ mod tests {
         assert_eq!(p.leaves[1].1.to_src(0), 12);
         let p = proj(t, 1);
         assert_eq!(leaf_text(&p, p.leaves[0].0), "## Titolo");
+        let t = "- a\n2. b\n- \n";
+        for (caret, want) in [(2, ["- a", "b", PAD]), (6, ["a", "2. b", PAD]), (11, ["a", "b", "- "])] {
+            let p = proj(t, caret);
+            let shown: Vec<String> = p.leaves[..3].iter().map(|l| leaf_text(&p, l.0)).collect();
+            assert_eq!(shown, want, "only the caret's item shows its marker");
+        }
     }
 
     #[test]
