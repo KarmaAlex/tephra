@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `make perf`: measure idle memory (all processes), cold start, typing, search and indexing.
-# Results -> reports/perf-<timestamp>.jsonl (gitignored); AGENTS.md holds the summarised numbers.
+# Results -> reports/perf-<timestamp>.jsonl (gitignored); docs/performance.md holds the summarised numbers.
 #
 # VAULT: vault to measure on. When empty, a synthetic benchmark vault (one math-heavy note)
 # is generated in the scratch dir. NOTE: note inside the vault to open (default: the

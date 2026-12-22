@@ -154,7 +154,7 @@ fn every_embed_resolves() {
     assert!(missing.is_empty(), "unresolved embeds:\n{}", missing.join("\n"));
 }
 
-/// Vault index: builds within the performance budget (see AGENTS.md), and rename plans keep every link pointing at the
+/// Vault index: builds within the performance budget (see docs/performance.md), and rename plans keep every link pointing at the
 /// same (moved) file. Runs in memory; the fixture is not modified.
 #[test]
 fn index_build_and_rename_plans() {

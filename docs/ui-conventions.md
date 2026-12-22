@@ -205,7 +205,7 @@ Installed Obsidian themes are shown as their authors made them.
 
 ## Performance
 
-- The budgets in [AGENTS.md](../AGENTS.md) apply to interface work. Run `make perf` for a change
+- The [performance targets](performance.md) apply to interface work. Run `make perf` for a change
   to the editor, the tab row or the sidebars.
 - A render callback doesn't read files, parse a note or walk the vault. Cache by generation, as
   described in [plugins.md](plugins.md).
@@ -245,4 +245,4 @@ Before merging a change to the interface:
 
 | Area | Today | Goal |
 |---|---|---|
-| Sizes | 28 × 24 px icon buttons in the find bar and the sort button; 28 px menu rows, which gpui-component fixes | The table above |
+| Sizes | 28 × 24 px icon buttons in the find bar and the sort button; 28 px menu rows, whose height gpui-kit sets | The table above |
