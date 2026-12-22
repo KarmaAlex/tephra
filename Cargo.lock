@@ -7887,7 +7887,7 @@ dependencies = [
 
 [[package]]
 name = "tephra"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -7921,7 +7921,7 @@ dependencies = [
 
 [[package]]
 name = "tephra-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -10282,7 +10282,7 @@ dependencies = [
 
 [[package]]
 name = "winshot"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "image",
  "zbus 5.19.0",
