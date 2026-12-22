@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Focus mode: only the focused pane's note (no ribbon, sidebars, tab bars, other panes); the
+# Focus mode: only the focused pane's note (no sidebars, tab rows, header, other panes); the
 # same command restores everything. (Fullscreen focus mode also toggles the window's full
 # screen; not run here so the test never takes over the screen.)
 set -euo pipefail

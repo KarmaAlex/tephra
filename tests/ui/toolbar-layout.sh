@@ -32,7 +32,7 @@ printf 'word here\nnext\n' > "$TMP/n.md"
 cat > "$TMP/t.script" <<'SCRIPT'
 wait 800
 # the bar's right-click menu opens Settings at the toolbar's page
-rclick 1200 46
+rclickk toolbar
 wait 300
 key down
 key enter

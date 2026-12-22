@@ -22,7 +22,7 @@ numbers
 move 700 500
 wait 200
 numbers
-move 120 115 ctrl
+movek tree:B.md ctrl
 wait 600
 move 600 600
 wait 200

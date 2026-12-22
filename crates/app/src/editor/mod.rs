@@ -610,10 +610,29 @@ impl Editor {
 
     /// Switches to `mode`, or back to live preview if already in it (Ctrl+E, Ctrl+Shift+E).
     pub fn toggle_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
-        self.mode = if self.mode == mode { ViewMode::LivePreview } else { mode };
+        self.set_mode(if self.mode == mode { ViewMode::LivePreview } else { mode }, cx);
+    }
+
+    pub fn set_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        if self.mode == mode {
+            return;
+        }
+        self.mode = mode;
         self.autoscroll = true;
         cx.emit(EditorEvent::ModeChanged);
         cx.notify();
+    }
+
+    pub fn scroll_offset(&self) -> Point<Pixels> {
+        self.scroll.offset()
+    }
+
+    /// Shows a note as it was left: the view mode, the caret and how far it was scrolled.
+    pub fn restore_position(&mut self, mode: ViewMode, caret: usize, scroll: Point<Pixels>, cx: &mut Context<Self>) {
+        self.mode = mode;
+        self.set_selection(tephra_core::Selection::caret(self.doc.clamp(caret)), false, cx);
+        self.scroll.set_offset(scroll);
+        self.autoscroll = false; // the caret may have been off screen
     }
 
     /// Moves the caret to `#Heading` or `#^block-id` (the part after `#` in a link).

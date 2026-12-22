@@ -1,4 +1,4 @@
-//! Word count (Obsidian core plugin): words and characters of the active note in the status bar.
+//! Word count (Obsidian core plugin): words and characters of the active note in the status line.
 
 use std::rc::Rc;
 
@@ -17,7 +17,7 @@ impl WordCount {
                 id: "word-count",
                 name: "Word count",
                 version: "0.1.0",
-                description: "Words and characters of the active note (or of the selection) in the status bar.",
+                description: "Words and characters of the active note (or of the selection) in the status line.",
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -32,6 +32,19 @@ pub fn count(text: &str) -> (usize, usize) {
     (words, text.chars().count())
 }
 
+/// `1234567` → `1,234,567`.
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}
+
 impl Plugin for WordCount {
     fn manifest(&self) -> &PluginManifest {
         &self.manifest
@@ -44,8 +57,9 @@ impl Plugin for WordCount {
                 let sel = e.doc.selection();
                 let text = if sel.is_empty() { e.doc.text() } else { e.doc.slice(sel.range()) };
                 let (w, c) = count(&text);
-                let plural = |n: usize, s: &str| if n == 1 { format!("{n} {s}") } else { format!("{n} {s}s") };
-                Some(format!("{} {}", plural(w, "word"), plural(c, "character")).into())
+                let plural = |n: usize, s: &str| format!("{} {s}{}", grouped(n), if n == 1 { "" } else { "s" });
+                let what = if sel.is_empty() { "" } else { " selected" };
+                Some(format!("{}\u{2003}{}{what}", plural(w, "word"), plural(c, "character")).into())
             }),
         });
     }
@@ -57,5 +71,10 @@ mod tests {
     fn counts() {
         assert_eq!(super::count("a b  c\n- d $x$"), (5, 14));
         assert_eq!(super::count(""), (0, 0));
+    }
+
+    #[test]
+    fn long_counts_are_grouped() {
+        assert_eq!([0, 999, 1000, 1234567].map(super::grouped), ["0", "999", "1,000", "1,234,567"]);
     }
 }

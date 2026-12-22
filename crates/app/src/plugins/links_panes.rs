@@ -235,6 +235,7 @@ impl Plugin for Backlinks {
             title: "Backlinks".into(),
             icon: gpui_kit::assets::IconName::ArrowDownLeft,
             side: Side::Right,
+            tab: Some("Links"),
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let (Some(rel), vault) = (v.active_note.clone(), v.vault.clone()) else {
                     return div().text_sm().child("No note open").into_any_element();
@@ -322,6 +323,7 @@ impl Plugin for OutgoingLinks {
             title: "Outgoing links".into(),
             icon: gpui_kit::assets::IconName::ArrowUpRight,
             side: Side::Right,
+            tab: Some("Links"),
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let (Some(rel), vault, Some(ed)) = (v.active_note.clone(), v.vault.clone(), v.editor.clone()) else {
                     return div().text_sm().child("No note open").into_any_element();

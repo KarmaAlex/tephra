@@ -98,7 +98,7 @@ impl Plugin for DailyNotes {
             }
         });
         reg.command(Command { id: "today".into(), name: "Open today's daily note".into(), hotkey: None, run: open_today.clone() });
-        reg.ribbon(RibbonItem { id: "today".into(), icon: gpui_kit::assets::IconName::CalendarDays, tooltip: "Open today's daily note".into(), run: open_today });
+        reg.nav_item(NavItem { id: "today".into(), icon: gpui_kit::assets::IconName::CalendarDays, label: "Today".into(), run: open_today });
         for (id, name, step) in [("previous", "Open previous daily note", -1i32), ("next", "Open next daily note", 1)] {
             let (f, d) = (format.clone(), folder.clone());
             reg.command(Command {

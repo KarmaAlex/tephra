@@ -921,6 +921,7 @@ impl Plugin for AcademicNotes {
             title: "Contents".into(),
             icon: gpui_kit::assets::IconName::ListOrdered,
             side: Side::Right,
+            tab: Some("Contents"),
             render: Rc::new(move |v, _window, cx| {
                 let Some(editor) = v.editor.clone() else { return div().text_sm().child("No note open").into_any_element() };
                 let text = editor.read(cx).doc.text();

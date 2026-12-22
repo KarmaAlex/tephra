@@ -37,8 +37,8 @@ ROOT $V/New Vault" ] || fail "welcome -> create: $OUT"
 [ -d "$V/New Vault/.obsidian" ] || fail "the vault folder or its .obsidian/ is missing"
 grep -qF "\"last\": \"$V/New Vault\"" "$ROOT/cfg/vaults.json" || fail "last vault not saved: $(cat "$ROOT/cfg/vaults.json")"
 
-# 2. started again without an argument: the last vault; the palette command and the File
-#    menu create vaults that open in new windows
+# 2. started again without an argument: the last vault; the palette command and the
+#    vault menu create vaults that open in new windows
 cat > "$ROOT/s.script" <<SCRIPT
 wait 600
 ws-root
@@ -49,10 +49,11 @@ wait 500
 type Second
 key enter
 wait 800
-clickk ribbon:file-menu
+clickk vault-menu
 wait 400
-${SHOT:+shot $SHOT/file-menu.png}
-key down 2
+${SHOT:+shot $SHOT/vault-menu.png}
+# past the open vault and the recent one
+key down 3
 key enter
 wait 500
 type Third
@@ -64,7 +65,7 @@ OUT=$(run)
 echo "$OUT"
 [ "$OUT" = "ROOT $V/New Vault
 NEW-WINDOW $V/Second
-NEW-WINDOW $V/Third" ] || fail "startup / palette / file menu: $OUT"
+NEW-WINDOW $V/Third" ] || fail "startup / palette / vault menu: $OUT"
 [ -d "$V/Second/.obsidian" ] && [ -d "$V/Third/.obsidian" ] || fail "Second/Third not created"
 
 # 3. the welcome page's recent list opens a vault; from a vault window, the vault manager

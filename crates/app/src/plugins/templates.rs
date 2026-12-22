@@ -149,7 +149,7 @@ impl Plugin for Templates {
             picker::open("Choose a template…", items, pick, a.window, a.cx);
         });
         reg.command(Command { id: "insert-template".into(), name: "Insert template".into(), hotkey: None, run: pick_template.clone() });
-        reg.ribbon(RibbonItem { id: "insert-template".into(), icon: gpui_kit::assets::IconName::Files, tooltip: "Insert template".into(), run: pick_template });
+        reg.menu_item(MenuItem { id: "insert-template".into(), label: "Insert template…".into(), target: MenuTarget::Note, run: Rc::new(move |a: &mut ActionCtx, _: Option<&str>| pick_template(a)) });
         let d = date_fmt.clone();
         reg.command(Command { id: "insert-current-date".into(), name: "Insert current date".into(), hotkey: None, run: Rc::new(move |a| insert(a, &crate::moment::format(&d, &crate::moment::now()))) });
         let t = time_fmt.clone();

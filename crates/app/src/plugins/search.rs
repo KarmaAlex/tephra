@@ -296,6 +296,7 @@ impl Plugin for Search {
             title: "Search".into(),
             icon: gpui_kit::assets::IconName::Search,
             side: Side::Left,
+            tab: None,
             render: Rc::new(move |v: &ViewCtx, window, cx| {
                 let entity = view.borrow().clone();
                 let entity = match entity {

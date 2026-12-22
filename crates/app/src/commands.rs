@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use crate::editor::ViewMode;
-use crate::plugins::api::{Action, ActionCtx, Command};
+use crate::plugins::api::{Action, ActionCtx, Command, Side};
 use crate::plugins::PluginHost;
 use crate::vaults::OpenAs;
 use crate::workspace::Workspace;
@@ -37,8 +37,10 @@ pub fn register_core(cx: &mut App) {
         ("close-tab", "Close current tab", Some("ctrl-w"), ws_cmd(|ws, w, cx| ws.close_tab(ws.active, w, cx))),
         ("next-tab", "Go to next tab", Some("ctrl-tab"), ws_cmd(|ws, w, cx| ws.activate((ws.active + 1) % ws.tabs.len().max(1), w, cx))),
         ("prev-tab", "Go to previous tab", Some("ctrl-shift-tab"), ws_cmd(|ws, w, cx| ws.activate((ws.active + ws.tabs.len().max(1) - 1) % ws.tabs.len().max(1), w, cx))),
-        ("toggle-left-sidebar", "Toggle left sidebar", Some("ctrl-shift-b"), ws_cmd(|ws, _, cx| ws.toggle_sidebar(true, cx))),
-        ("toggle-right-sidebar", "Toggle right sidebar", None, ws_cmd(|ws, _, cx| ws.toggle_sidebar(false, cx))),
+        ("go-back", "Go back", Some("alt-left"), ws_cmd(|ws, w, cx| ws.go(true, w, cx))),
+        ("go-forward", "Go forward", Some("alt-right"), ws_cmd(|ws, w, cx| ws.go(false, w, cx))),
+        ("toggle-left-sidebar", "Toggle left sidebar", Some("ctrl-shift-b"), ws_cmd(|ws, _, cx| ws.toggle_sidebar(Side::Left, cx))),
+        ("toggle-right-sidebar", "Toggle right sidebar", None, ws_cmd(|ws, _, cx| ws.toggle_sidebar(Side::Right, cx))),
         ("reveal-file", "Reveal current file in navigation", None, ws_cmd(|ws, _, cx| ws.reveal_active(cx))),
         ("rename-file", "Rename current file", Some("f2"), ws_cmd(|ws, w, cx| ws.rename_active(w, cx))),
         ("delete-file", "Delete current file", None, ws_cmd(|ws, w, cx| ws.delete_active(w, cx))),

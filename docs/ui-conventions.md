@@ -23,7 +23,7 @@ follow this document yet. New code follows the document. When you close a gap, r
 
 | Region | Holds | Doesn't hold |
 |---|---|---|
-| Left sidebar, top | Vault name with the vault selector, New note, search | Decoration |
+| Left sidebar, top | Vault name with the vault selector, New note, search for notes and commands | Decoration |
 | Left sidebar, middle | Files, Bookmarks, Tags: ways to find a note | Anything about the open note |
 | Left sidebar, bottom | Today, Graph, Settings: labelled destinations | Settings such as the theme |
 | Tab row | Sidebar toggles, Back and Forward, tabs | Formatting |
@@ -32,6 +32,8 @@ follow this document yet. New code follows the document. When you close a gap, r
 | Right sidebar | Outline, Links, Graph: views of the open note | Vault-wide views |
 | Status line | Word and character count, and what plugins report | Buttons |
 
+- **Sidebar tabs are one short word**, and views of the same kind share a tab: Links holds backlinks
+  and outgoing links. Text search has no tab; it opens over the tabs with a button to go back.
 - **Tabs and history are separate.** Tabs are switched by clicking or with Ctrl+Tab. Back and
   Forward (Alt+Left, Alt+Right) step through the notes visited in the current tab, because
   following a link replaces the note shown there.
@@ -223,11 +225,7 @@ Before merging a change to the interface:
 
 | Area | Today | Goal |
 |---|---|---|
-| Navigation | An icon ribbon and icon-only sidebar tabs | Labelled sidebar, no ribbon; plugins' ribbon items need a new place |
-| Sidebars | Fixed at 300 px (`ui::SIDEBAR`) | Resizable, over the note in narrow windows |
-| History | None; a followed link replaces the note | Back and Forward per tab |
-| Note header | None | Folder and name, toolbar toggle, view modes, note menu |
+| Sidebars | Fixed widths (`LEFT` and `RIGHT` in `workspace/chrome.rs`) | Resizable, and the app remembers the widths |
 | Formatting | Toolbar only, wraps onto more lines | Popup by default, toolbar optional with an overflow menu |
 | Settings | One page per plugin in a single list | The seven pages above |
-| Palette shortcuts | `command_palette.rs` shows the default shortcut | The one the user has set |
-| Sizes | 28 × 24 px icon buttons, 25 px rows, 20 px tab close buttons | The table above |
+| Sizes | 28 × 24 px icon buttons in the toolbar, the find bar and panel headers | The table above |

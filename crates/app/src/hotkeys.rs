@@ -83,6 +83,15 @@ pub fn install(cx: &mut App) {
         if window.has_active_dialog(cx) {
             return;
         }
+        // Esc closes a sidebar lying over the note, wherever the focus is; a menu opened from it
+        // closes first
+        if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() && !window.context_stack().iter().any(|c| c.contains("PopupMenu")) {
+            let closed = crate::plugins::WorkspaceHandle::current(cx).is_some_and(|w| w.0.update(cx, |ws, cx| ws.close_overlay(cx)).unwrap_or(false));
+            if closed {
+                cx.stop_propagation();
+                return;
+            }
+        }
         let Some(cmd) = cx.try_global::<PluginHost>().and_then(|h| h.command_for(&ev.keystroke)) else { return };
         cx.stop_propagation();
         log::debug!("command {} from its hotkey", cmd.id);

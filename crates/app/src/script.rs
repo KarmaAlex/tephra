@@ -12,6 +12,8 @@
 //!   plugin-set <id> <key> <json>   change a plugin setting (the plugin reloads)
 //!   ws-sort <order>            file list order (Obsidian's ids: alphabetical, byModifiedTime…)
 //!   ws-order                   the file list's rows in display order
+//!   movek <key> [ctrl]         hover a probed element's centre
+//!   ws-sides                   the left and right sidebars: hidden, beside the note or over it
 //!   clickk <key> [dx] [dy]     click a probed element's centre (plus an offset)
 //!   rclickk <key> [dx] [dy]    right-click it (context menus)
 //!   ws-panes                   the files open in each pane (`ws-panes`)
@@ -205,6 +207,17 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                     let modifiers = Modifiers { control: rest.split_whitespace().any(|w| w == "ctrl"), ..Default::default() };
                     let _ = handle.update(cx, |_, w, cx| {
                         w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: p, modifiers, ..Default::default() }), cx);
+                    });
+                }
+                "movek" => {
+                    let k = rest.split_whitespace().next().unwrap_or("");
+                    let Some(b) = cx.update(|cx| cx.global::<Probes>().0.get(k).copied()) else {
+                        println!("MOVEK {k}: not on screen");
+                        continue;
+                    };
+                    let modifiers = Modifiers { control: rest.split_whitespace().any(|w| w == "ctrl"), ..Default::default() };
+                    let _ = handle.update(cx, |_, w, cx| {
+                        w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: b.center(), modifiers, ..Default::default() }), cx);
                     });
                 }
                 "moveat" => {
@@ -524,7 +537,14 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                     let _ = ws.update(cx, |ws, _| println!("ORDER {} {:?}", ws.sort.id(), ws.tree_order));
                 }
                 "ws-right" => {
-                    let _ = ws.update(cx, |ws, cx| ws.show_right_sidebar(true, cx));
+                    let _ = ws.update(cx, |ws, cx| {
+                        ws.open_side(crate::plugins::api::Side::Right);
+                        cx.notify();
+                    });
+                }
+                "ws-sides" => {
+                    // ws-sides: the left and right sidebars: hidden, beside the note or over it
+                    let _ = ws.update(cx, |ws, _| println!("SIDES {}", ws.sides().join(" ")));
                 }
                 "ws-tree" => {
                     let _ = ws.update(cx, |ws, _| {

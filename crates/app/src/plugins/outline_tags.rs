@@ -65,6 +65,7 @@ impl Plugin for Outline {
             title: "Outline".into(),
             icon: gpui_kit::assets::IconName::ListTree,
             side: Side::Right,
+            tab: Some("Outline"),
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let Some(editor) = v.editor.clone() else { return div().text_sm().child("No note open").into_any_element() };
                 let (key, caret) = {
@@ -160,7 +161,7 @@ impl TagPane {
                 id: "tag-pane",
                 name: "Tags",
                 version: "0.1.0",
-                description: "All tags in the vault with their counts; click one to search for it (right sidebar).",
+                description: "All tags in the vault with their counts; click one to search for it (left sidebar).",
                 enabled_by_default: true,
                 settings: vec![SettingSpec {
                     key: "sortByCount",
@@ -187,7 +188,8 @@ impl Plugin for TagPane {
             id: "tags".into(),
             title: "Tags".into(),
             icon: gpui_kit::assets::IconName::Tags,
-            side: Side::Right,
+            side: Side::Left,
+            tab: Some("Tags"),
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let vault = v.vault.clone();
                 let generation = vault.borrow().index.generation();

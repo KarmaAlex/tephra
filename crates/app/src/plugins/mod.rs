@@ -62,7 +62,7 @@ pub fn run_action(run: &api::Action, editor: Option<Entity<crate::editor::Editor
 }
 
 /// Every plugin shipped with the app, in load order (earlier plugins win style conflicts;
-/// sidebar views appear in this order).
+/// sidebar tabs and the places under them appear in this order).
 pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
     vec![
         Box::new(latex_suite::LatexSuite::new(vault_root)),
@@ -75,11 +75,11 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(note_composer::NoteComposer::new(vault_root)),
         Box::new(file_recovery::FileRecovery::new(vault_root)),
         Box::new(page_preview::PagePreview::new()),
-        Box::new(graph::Graph::new(vault_root)),
         Box::new(bookmarks::Bookmarks::new(vault_root)),
+        Box::new(outline_tags::Outline::new()),
         Box::new(links_panes::Backlinks::new()),
         Box::new(links_panes::OutgoingLinks::new()),
-        Box::new(outline_tags::Outline::new()),
+        Box::new(graph::Graph::new(vault_root)),
         Box::new(outline_tags::TagPane::new()),
         Box::new(academic_notes::AcademicNotes::new(vault_root)),
         Box::new(copy_block_link::CopyBlockLink::new()),
@@ -428,16 +428,16 @@ mod tests {
             r.code_block_renderer("x", Nop);
             r.editor_hook(Rc::new(Nop));
             r.command(Command { id: "c".into(), name: "C".into(), hotkey: Some("ctrl-alt-k".into()), run: run.clone() });
-            r.ribbon(RibbonItem { id: "r".into(), icon: gpui_kit::assets::IconName::Star, tooltip: "R".into(), run: run.clone() });
+            r.nav_item(NavItem { id: "r".into(), icon: gpui_kit::assets::IconName::Star, label: "R".into(), run: run.clone() });
             r.status_item(StatusItem { id: "s".into(), text: Rc::new(|_| None) });
-            r.sidebar_view(SidebarView { id: "v".into(), title: "V".into(), icon: gpui_kit::assets::IconName::Star, side: Side::Right, render: Rc::new(|_, _, _| div().into_any_element()) });
+            r.sidebar_view(SidebarView { id: "v".into(), title: "V".into(), icon: gpui_kit::assets::IconName::Star, side: Side::Right, tab: Some("V"), render: Rc::new(|_, _, _| div().into_any_element()) });
             r.menu_item(MenuItem { id: "m".into(), label: "M".into(), target: MenuTarget::File, run: Rc::new(|_, _| {}) });
             r.settings_tab(SettingsTab { id: "t".into(), title: "T".into(), render: Rc::new(|_, _| div().into_any_element()) });
             r.text_decorator(Rc::new(Nop));
             r.link_labeler(Rc::new(Nop));
             r.editor_menu(Rc::new(|_, _| Vec::new()));
             r.vault_listener(Rc::new(Nop));
-            r.toolbar(ToolbarSlot { id: "t".into(), render: Rc::new(|_, _, _| div().into_any_element()) });
+            r.toolbar(ToolbarSlot { id: "t".into(), shown: true, toggle: run.clone(), render: Rc::new(|_, _, _| div().into_any_element()) });
             r.hover_policy(Rc::new(Nop));
             r.tab_view(TabViewType { id: "tv".into(), title: "TV".into(), title_from_arg: false, create: Rc::new(|_, _, cx| (gpui_kit::AnyView::from(gpui_kit::AppContext::new(cx, |_| Empty)), cx.focus_handle())) });
         }

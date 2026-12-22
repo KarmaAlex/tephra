@@ -1,4 +1,4 @@
-//! The settings window (Ctrl+, or the ribbon gear): a Plugins page with on/off toggles, then one
+//! The settings window (Ctrl+, or Settings in the left sidebar): a Plugins page with on/off toggles, then one
 //! page per enabled plugin, generated from its manifest's settings schema plus any custom
 //! sections it registered, and the Logging and About pages last. Changes apply immediately and
 //! are saved in `.tephra/`, except for logging's, which are the same for every vault.

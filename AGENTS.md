@@ -50,6 +50,9 @@ crates/app     tephra — the GPUI app
                             hold Text / Hidden / Atom segments; constructs intersecting the
                             caret reveal their source; blocks are cached by (text, reveal),
                             so a keystroke rebuilds one block; find.rs is the Ctrl+F bar
+               workspace.rs the window: panes and tabs, file operations, the watcher
+               workspace/   chrome.rs: sidebars, tab row, note header, status line;
+                            history.rs: Back and Forward per tab
                math.rs      RaTeX (native KaTeX port) rasterised at device scale, cached
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
@@ -86,7 +89,7 @@ with `on_load`/`on_unload`, a `Registrar` that records every registration so unl
 total, and registration points for markdown post-processors, code-block renderers (with
 nested Markdown rendering and a Typst export hook), callout renderers, editor hooks,
 commands/hotkeys, sidebar and tab views, caret popups, context menus, settings tabs and
-status-bar items. Toggling a plugin applies without a restart. Plugins get read-only access
+status-line items, places in the left sidebar. Toggling a plugin applies without a restart. Plugins get read-only access
 to the index and vault APIs; all writes go through the core. Settings live in
 `.tephra/plugins/<id>.json`. Design for third-party plugins later; sandboxing is out of
 scope.

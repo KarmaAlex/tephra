@@ -39,7 +39,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `editing-toolbar` | Editing toolbar | A formatting toolbar above the editor. Every button is also a command. |
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
-| `word-count` | Word count | Words and characters of the note or the selection, in the status bar. |
+| `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
 | `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. Shares `plugins/draw.rs` with Charts. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
 | `horizontal-blocks` | Horizontal blocks | Off by default. Side-by-side, resizable columns from ```` ```horizontal ```` / ```` ```hblock ```` blocks, compatible with the community plugin. |
 
@@ -88,7 +88,7 @@ PluginManifest {
     id: "word-count",            // also the settings file name and the command namespace
     name: "Word count",
     version: "0.1.0",
-    description: "Words and characters of the active note in the status bar.",
+    description: "Words and characters of the active note in the status line.",
     enabled_by_default: true,
     settings: vec![/* SettingSpec */],
     code_languages: &[],         // e.g. &["chart"]
@@ -127,12 +127,12 @@ are namespaced automatically as `<plugin id>:<id>`.
 | Method | What it adds |
 |---|---|
 | `command(Command)` | A command in the palette, with an optional default hotkey (`ctrl-shift-l`). You can rebind it in Settings → Hotkeys. |
-| `ribbon(RibbonItem)` | An icon in the left ribbon. |
-| `status_item(StatusItem)` | Status-bar text, recomputed on every render from the active editor. |
-| `sidebar_view(SidebarView)` | A view in the left or right sidebar (`Side::Left` / `Side::Right`). |
+| `nav_item(NavItem)` | A labelled place at the bottom of the left sidebar (Today, Graph). For places people go to often; everything else is a command. |
+| `status_item(StatusItem)` | Text in the status line, recomputed on every render from the active editor. |
+| `sidebar_view(SidebarView)` | A view in the left sidebar (ways to find a note) or the right one (views of the open note). `tab` is the one-word label of its tab; views with the same label are stacked in one tab. With `None` it has no tab, and `show_view` opens it. |
 | `tab_view(TabViewType)` | A view that opens in a tab like a note (the graph, images). |
-| `toolbar(ToolbarSlot)` | A toolbar above the focused pane's editor (the editing toolbar). |
-| `menu_item(MenuItem)` | An entry in the file tree's (`MenuTarget::File`) or the editor's (`MenuTarget::Editor`) right-click menu. |
+| `toolbar(ToolbarSlot)` | A toolbar above the focused pane's editor (the editing toolbar). Register it with `shown: false` while it is hidden: the note header has a button that runs its `toggle`. |
+| `menu_item(MenuItem)` | An entry in the file list's right-click menu and the note header's menu (`MenuTarget::File`), in the header's menu only (`MenuTarget::Note`), or in the editor's right-click menu (`MenuTarget::Editor`). |
 | `editor_menu(EditorMenuProvider)` | Editor right-click entries computed when the menu opens, such as spelling suggestions. |
 | `settings_tab(SettingsTab)` | A custom section under the plugin's generated settings. |
 | `code_block_renderer(lang, impl CodeBlockRenderer)` | Draws fenced code blocks of one language. The source shows while the caret is inside the block. It can also export the block to Typst for PDF. |
@@ -145,7 +145,7 @@ are namespaced automatically as `<plugin id>:<id>`.
 | `vault_listener(Rc<dyn VaultListener>)` | Hears about renames, deletions and note changes, whether saved from the app or made on disk by something else. |
 
 When several plugins claim the same callout type, the one that loads first wins. Load order is
-the order of `bundled()` in `plugins/mod.rs`, which is also the order of the sidebar views.
+the order of `bundled()` in `plugins/mod.rs`, which is also the order of the sidebar tabs and of the places under them.
 
 ### Keep render callbacks cheap
 
@@ -156,7 +156,7 @@ in an entity created on first use. The performance targets in [AGENTS.md](../AGE
 
 ## What a plugin can reach
 
-- **Commands, ribbon and menu actions** get an `ActionCtx`: the window, the app context, the
+- **Commands, places and menu actions** get an `ActionCtx`: the window, the app context, the
   active editor, and `workspace()`.
 - **`WorkspaceHandle`** is the workspace as plugins see it. With it a plugin can:
   - open notes (`open`, at a byte offset or a `#Heading` / `#^block` subpath);

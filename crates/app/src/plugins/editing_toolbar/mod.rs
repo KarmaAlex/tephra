@@ -614,7 +614,7 @@ impl EditingToolbar {
                 description: "A formatting toolbar above the editor, laid out as in your Editing Toolbar settings until you change it here; every button is also a command.",
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "showToolbar", label: "Show the toolbar", description: "Off: the commands stay (palette, hotkeys) without the bar.", kind: SettingKind::Toggle, default: Value::Bool(saved.get("enableTopToolbar").and_then(Value::as_bool).unwrap_or(true)) },
+                    SettingSpec { key: "showToolbar", label: "Show the toolbar", description: "The button in the note's header does the same. Hidden, its commands still work from the palette and by shortcut.", kind: SettingKind::Toggle, default: Value::Bool(saved.get("enableTopToolbar").and_then(Value::as_bool).unwrap_or(true)) },
                     SettingSpec { key: "cMenuFontColor", label: "Font colour", description: "What the font colour button applies. The arrow next to the button picks another, which then becomes this colour.", kind: SettingKind::Text, default: s("cMenuFontColor", "#ff0000") },
                     SettingSpec { key: "cMenuBackgroundColor", label: "Background colour", description: "What the background colour button applies; the arrow next to it picks another.", kind: SettingKind::Text, default: s("cMenuBackgroundColor", "#d3f8b6") },
                     SettingSpec { key: "menuCommands", label: "Layout", description: "", kind: SettingKind::Hidden, default: saved.get("menuCommands").cloned().unwrap_or(Value::Array(Vec::new())) },
@@ -642,9 +642,9 @@ impl Plugin for EditingToolbar {
         }
         reg.command(Command { id: "customize".into(), name: "Customise toolbar".into(), hotkey: None, run: Rc::new(|a: &mut ActionCtx| open_customise(a.window, a.cx)) });
         reg.settings_tab(SettingsTab { id: "layout".into(), title: "Toolbar layout".into(), render: Rc::new(layout_ui::render) });
-        if !settings.get("showToolbar").and_then(Value::as_bool).unwrap_or(true) {
-            return;
-        }
+        let shown = settings.get("showToolbar").and_then(Value::as_bool).unwrap_or(true);
+        let toggle: super::api::Action = Rc::new(move |a: &mut ActionCtx| PluginHost::set_setting(a.cx, ID, "showToolbar", Value::Bool(!shown)));
+        reg.command(Command { id: "toggle-toolbar".into(), name: "Show or hide the toolbar".into(), hotkey: None, run: toggle.clone() });
         let ops = Rc::new(ops_map());
         let mut entries = layout::shown(&saved_layout(settings), &|id| ops.contains_key(id));
         if entries.is_empty() {
@@ -653,9 +653,13 @@ impl Plugin for EditingToolbar {
         let entries = Rc::new(entries);
         reg.toolbar(ToolbarSlot {
             id: "toolbar".into(),
+            shown,
+            toggle,
             render: Rc::new(move |v: &ViewCtx, window, cx| {
                 let theme = cx.theme().clone();
                 bar(&entries, &ops, &v.workspace, true, window, cx)
+                    .relative()
+                    .children(crate::script::probe(|| "toolbar".into(), cx))
                     .id("editing-toolbar")
                     .px_2()
                     .py_0p5()
