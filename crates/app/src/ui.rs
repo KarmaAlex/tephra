@@ -15,6 +15,15 @@ pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<gpui_kit::component
     Button::new(id).ghost().icon(icon).w(r(28.)).h(r(24.))
 }
 
+/// `button` as a toggle: while `on`, an accent border and tint mark it, so its state doesn't
+/// rest on a faint fill. Needs a fixed-size button, or the border shifts its neighbours.
+pub fn toggled(button: Button, on: bool, cx: &App) -> Button {
+    use gpui_kit::component::{ActiveTheme as _, Selectable as _};
+    let accent = cx.theme().primary;
+    let button = button.selected(on);
+    if on { button.border_1().border_color(accent).bg(accent.opacity(0.25)) } else { button }
+}
+
 /// Obsidian's pixel size at 100%, scaled (for APIs that take pixels, such as dialog widths).
 pub fn p(cx: &App, px_at_100: f32) -> Pixels {
     px(px_at_100 * crate::theme::ui_scale(cx))
@@ -26,16 +35,13 @@ pub const SIDEBAR: f32 = 300.0;
 
 /// The match-case / whole-word / regex toggles shown at the end of a search box (Alt+C,
 /// Alt+W, Alt+R where the box handles them, see [`toggle_for_key`]).
-pub fn search_toggles(id: &'static str, o: tephra_core::search::SearchOptions, on_change: impl Fn(tephra_core::search::SearchOptions, &mut Window, &mut App) + 'static) -> Div {
-    use gpui_kit::component::{Selectable as _, Sizable as _};
+pub fn search_toggles(id: &'static str, o: tephra_core::search::SearchOptions, cx: &App, on_change: impl Fn(tephra_core::search::SearchOptions, &mut Window, &mut App) + 'static) -> Div {
+    use gpui_kit::component::Sizable as _;
     let on_change = std::rc::Rc::new(on_change);
     let toggle = |n: usize, label: &'static str, tip: &'static str, on: bool, flip: fn(&mut tephra_core::search::SearchOptions)| {
         let f = on_change.clone();
-        // fixed size: the outline's border must not shift the neighbours when toggled
-        let b = Button::new((id, n)).xsmall().w(r(26.)).h(r(22.)).label(label).selected(on).tooltip(tip);
-        // ghost's selected tint is too faint to read as "on"
-        let b = if on { b.outline() } else { b.ghost() };
-        b.on_click(move |_, window, cx| {
+        let b = Button::new((id, n)).ghost().xsmall().w(r(26.)).h(r(22.)).label(label).tooltip(tip);
+        toggled(b, on, cx).on_click(move |_, window, cx| {
             let mut next = o;
             flip(&mut next);
             f(next, window, cx);

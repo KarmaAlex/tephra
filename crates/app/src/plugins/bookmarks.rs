@@ -292,7 +292,7 @@ impl Plugin for Bookmarks {
                             .text_sm()
                             .rounded_sm()
                             .cursor_pointer()
-                            .hover(|st| st.bg(theme.muted))
+                            .hover(|st| st.bg(theme.list_hover))
                             .text_color(if missing { theme.muted_foreground } else { theme.foreground })
                             .child(gpui_kit::component::Icon::new(icon(&kind)).xsmall().text_color(theme.muted_foreground))
                             .child(div().flex_1().min_w_0().truncate().child(title(&item)))

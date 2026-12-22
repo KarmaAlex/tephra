@@ -94,8 +94,8 @@ impl Plugin for Outline {
                         .truncate()
                         .cursor_pointer()
                         .rounded_sm()
-                        .hover(|s| s.bg(theme.muted))
-                        .when(cur == Some(i), |d| d.bg(theme.accent).text_color(theme.accent_foreground))
+                        .when(cur != Some(i), |d| d.hover(|s| s.bg(theme.list_hover)))
+                        .when(cur == Some(i), |d| d.bg(theme.primary.opacity(0.25)))
                         .child(text.clone())
                         .on_click(move |_, window, cx| {
                             editor.update(cx, |e, cx| {
@@ -213,7 +213,7 @@ impl Plugin for TagPane {
                         .text_sm()
                         .cursor_pointer()
                         .rounded_sm()
-                        .hover(|s| s.bg(theme.muted))
+                        .hover(|s| s.bg(theme.list_hover))
                         .child(div().flex_1().min_w_0().truncate().child(format!("#{name}")))
                         .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string()))
                         .on_click(move |_, _, cx| ws.show_view(super::search::VIEW, Some(q.clone()), cx))

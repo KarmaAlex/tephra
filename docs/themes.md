@@ -103,6 +103,10 @@ what it changes. Most themes change the base palette (`--color-base-00` … `--c
 | Tables | `--table-border-width`, `--table-border-color`, `--table-header-background`, `--table-header-weight`, `--table-white-space` (`nowrap` keeps cells on one line) |
 | Callouts | `--callout-color` (per type, see above) |
 
+Hovered buttons, list rows and menu items use a stronger version of a translucent
+`--background-modifier-hover`, so they stay visible on a dim screen; an opaque colour is used as
+it is. Toggles that are on get a border and tint of `--interactive-accent`.
+
 Font families from a theme don't apply. The UI and editor fonts are embedded in the app, so
 text renders the same on every machine. Font *sizes* do apply.
 

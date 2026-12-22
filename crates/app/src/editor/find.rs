@@ -107,7 +107,7 @@ impl Editor {
                     }
                 }))
                 .child(div().w(crate::ui::r(280.)).child(Input::new(&bar.input).small()))
-                .child(crate::ui::search_toggles("find-opt", opts, move |o, _, cx| {
+                .child(crate::ui::search_toggles("find-opt", opts, cx, move |o, _, cx| {
                     let _ = weak.update(cx, |e, cx| e.set_find_options(o, cx));
                 }))
                 .child(div().text_xs().text_color(if bar.error.is_some() { theme.danger } else { theme.muted_foreground }).child(count))

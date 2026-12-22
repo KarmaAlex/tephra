@@ -175,7 +175,7 @@ impl Render for SearchView {
                     this.set_options(o, cx);
                 }
             }))
-            .child(h_flex().gap_1().child(div().flex_1().min_w_0().child(Input::new(&self.input).small().cleanable(true))).child(crate::ui::search_toggles("search-opt", self.options, {
+            .child(h_flex().gap_1().child(div().flex_1().min_w_0().child(Input::new(&self.input).small().cleanable(true))).child(crate::ui::search_toggles("search-opt", self.options, cx, {
                 let weak = cx.entity().downgrade();
                 move |o, _, cx| {
                     let _ = weak.update(cx, |v, cx| v.set_options(o, cx));

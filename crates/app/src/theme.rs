@@ -499,6 +499,15 @@ pub fn is_dark(window: Option<&Window>, cx: &App) -> bool {
     }
 }
 
+/// The component theme's `accent` (hovered buttons and menu items) for a theme's
+/// `--background-modifier-hover`. Obsidian's 7.5% tint is hard to see on a dim screen, so it is
+/// strengthened by half; dark mode doubles that because ghost buttons paint `accent` at half
+/// opacity there. Opaque theme colours stay as they are.
+fn button_hover(hover: Hsla, dark: bool) -> Hsla {
+    let strength = if dark { 3.0 } else { 1.5 };
+    Hsla { a: (hover.a * strength).min(1.0), ..hover }
+}
+
 /// Sets the app's colours (gpui-component theme) from the variables.
 pub fn apply(window: Option<&Window>, cx: &mut App) {
     use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -559,10 +568,12 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         set(&mut k.selection, sel);
         set(&mut k.link, link);
         set(&mut k.link_hover, link);
-        set(&mut k.accent, hover);
+        set(&mut k.accent, hover.map(|h| button_hover(h, dark)));
         set(&mut k.accent_foreground, fg);
-        set(&mut k.list_hover, hover);
-        set(&mut k.list_active, hover);
+        // list rows paint these at full opacity in both modes, unlike ghost buttons
+        let row = hover.map(|h| button_hover(h, false));
+        set(&mut k.list_hover, row);
+        set(&mut k.list_active, row);
         set(&mut k.muted, bg2);
         set(&mut k.secondary, bg2);
         set(&mut k.secondary_foreground, fg);
@@ -698,7 +709,8 @@ pub fn generation(cx: &App) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, Mode, Scope, ThemeCss};
+    use super::{button_hover, classify, Mode, Scope, ThemeCss};
+    use gpui_kit::Hsla;
 
     #[test]
     fn selectors() {
@@ -745,6 +757,15 @@ mod tests {
         assert!(t.callout_color("thm", true).is_some());
         assert_eq!(t.var("--h1-color", false, &none), None, "no theme: inherit");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn button_hover_is_equally_strong_in_both_modes() {
+        let tint = Hsla { h: 0., s: 0., l: 1., a: 0.075 };
+        // ghost buttons halve the colour in dark mode only
+        let (dark, light) = (button_hover(tint, true).a * 0.5, button_hover(tint, false).a);
+        assert!((dark - light).abs() < 1e-6 && light > tint.a, "{dark} {light}");
+        assert_eq!(button_hover(Hsla { a: 1., ..tint }, true).a, 1., "opaque colours are kept");
     }
 
     #[test]

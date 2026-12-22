@@ -191,7 +191,7 @@ fn render_grouped(prefix: &'static str, g: &Grouped, ws: &WorkspaceHandle, cx: &
                     .text_color(fg)
                     .cursor_pointer()
                     .rounded_sm()
-                    .hover(|s| s.bg(theme.muted))
+                    .hover(|s| s.bg(theme.list_hover))
                     .child(highlighted(m.text.clone(), &m.hl, mark))
                     .on_click(move |ev, w, cx| ws2.open(&p2, OpenAt::Offset(off), ev.modifiers().secondary(cx), w, cx))
                     .into_any_element(),
@@ -349,7 +349,7 @@ impl Plugin for OutgoingLinks {
                         .text_sm()
                         .cursor_pointer()
                         .rounded_sm()
-                        .hover(|s| s.bg(theme.muted))
+                        .hover(|s| s.bg(theme.list_hover))
                         .text_color(if ok { theme.foreground } else { theme.muted_foreground })
                         .child(gpui_kit::component::Icon::new(if *embed { gpui_kit::assets::IconName::Image } else { gpui_kit::assets::IconName::Link }).xsmall_icon().text_color(theme.muted_foreground))
                         .child(div().flex_1().min_w_0().truncate().child(label))

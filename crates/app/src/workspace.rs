@@ -15,7 +15,7 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::tab::{Tab as TabButton, TabBar};
 use gpui_kit::component::tree::{tree, TreeItem, TreeState};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
@@ -504,7 +504,7 @@ impl Workspace {
                 .bg(theme.sidebar)
                 .child(h_flex().gap_1().px_2().py_1().border_b_1().border_color(theme.border).children(views.iter().enumerate().map(|(i, v)| {
                     let id = v.id.clone();
-                    crate::ui::icon_button(("right-view", i), v.icon).selected(i == ix).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
+                    crate::ui::toggled(crate::ui::icon_button(("right-view", i), v.icon), i == ix, cx).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
                         ws.right_view = Some(id.clone());
                         ws.save_layout(cx);
                         cx.notify();
@@ -1916,14 +1916,14 @@ impl Workspace {
         let views = Self::views(cx, Side::Left);
         let current = self.left_view.as_ref().and_then(|id| views.iter().position(|v| &v.id == id));
         let theme = cx.theme().clone();
-        let mut tabs = vec![crate::ui::icon_button("left-files", IconName::Folder).selected(current.is_none()).tooltip("Files").on_click(cx.listener(|ws, _, _, cx| {
+        let mut tabs = vec![crate::ui::toggled(crate::ui::icon_button("left-files", IconName::Folder), current.is_none(), cx).tooltip("Files").on_click(cx.listener(|ws, _, _, cx| {
             ws.left_view = None;
             ws.save_layout(cx);
             cx.notify();
         }))];
         for (i, v) in views.iter().enumerate() {
             let id = v.id.clone();
-            tabs.push(crate::ui::icon_button(("left-view", i), v.icon).selected(current == Some(i)).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
+            tabs.push(crate::ui::toggled(crate::ui::icon_button(("left-view", i), v.icon), current == Some(i), cx).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
                 ws.left_view = Some(id.clone());
                 ws.save_layout(cx);
                 cx.notify();

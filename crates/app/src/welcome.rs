@@ -92,7 +92,7 @@ impl Welcome {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .when(is_current, |d| d.bg(theme.muted))
-                .hover(|s| s.bg(theme.muted))
+                .hover(|s| s.bg(theme.list_hover))
                 .child(
                     v_flex()
                         .flex_1()
