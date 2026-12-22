@@ -151,6 +151,9 @@ impl Typing {
             let mut shared = typing.lock();
             match started {
                 Ok((live, status)) => {
+                    for s in status.iter().filter(|s| s.error) {
+                        eprintln!("{}: {}", typing.wasm.id(), s.text);
+                    }
                     let problems = status.iter().filter(|s| s.error).count();
                     // the messages can quote the user's files, so only their number is logged
                     if problems > 0 {
@@ -213,7 +216,11 @@ impl Typing {
                     break;
                 }
             };
-            let Some(Reply { edits, again, pass_on }) = reply else { break };
+            let Some(Reply { edits, again, pass_on, problems }) = reply else { break };
+            for p in problems {
+                eprintln!("{}: {}", self.wasm.id(), p.message);
+                log::warn!("plugin {}: definition {} failed", self.wasm.id(), p.definition);
+            }
             for edit in edits {
                 apply(e, typed.start, edit);
             }

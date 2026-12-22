@@ -50,3 +50,20 @@ fn again_round_trips() {
     }
     assert_eq!(Again::default().encode(), None);
 }
+
+#[test]
+fn a_function_that_throws_is_reported_and_leaves_the_key_alone() {
+    let mut setup = TypingSetup::default();
+    setup.settings.insert("snippetsFileLocation".into(), "a.js".into());
+    let src = r#"export default [{trigger: "ab", replacement: "", options: "tA"}, {trigger: "no", replacement: () => { throw new Error("secret"); }, options: "tA", description: "D"}]"#;
+    setup.files.insert("snippetsFileLocation".into(), src.into());
+    let mut e = Engine::load(&setup);
+    e.triggers();
+    let hit = Hit { trigger: 1, start: Some(0), groups: vec![Some("no".into())] };
+    let reply = e.typed(&Typed { event: Event::Key(Key::Char("o".into())), hits: vec![hit], ..typed("n", 1) }).unwrap();
+    assert!(reply.pass_on && reply.edits.is_empty() && reply.again.is_none());
+    let [p] = &reply.problems[..] else { panic!("{:?}", reply.problems) };
+    assert_eq!(p.definition, 1);
+    assert!(p.message.starts_with("snippet \"D\" failed: ") && p.message.contains("secret"), "{}", p.message);
+    assert_eq!(e.typed(&typed("n", 1)), None, "reported once");
+}

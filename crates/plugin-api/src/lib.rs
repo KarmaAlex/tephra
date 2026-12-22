@@ -17,7 +17,7 @@ mod typing;
 
 pub use draw::{Align, Prim, Rgba};
 pub use notes::{BodyRequest, Callout, CalloutRules, Item, Label, Line, Look, Part, Style};
-pub use typing::{Before, Bounds, Edit, Event, Hit, Key, Place, Reply, Selected, Side, Status, Stop, Trigger, Typed, TypingRules, TypingSetup, Undo};
+pub use typing::{Before, Bounds, Edit, Event, Hit, Key, Place, Problem, Reply, Selected, Side, Status, Stop, Trigger, Typed, TypingRules, TypingSetup, Undo};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

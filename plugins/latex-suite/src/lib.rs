@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
-use tephra_plugin_api::{self as api, export_plugin, Before, Event, Hit, Key, Place, Plugin, Reply, Selected, Side, Status, Typed, TypingRules, TypingSetup, Undo};
+use tephra_plugin_api::{self as api, export_plugin, Before, Event, Hit, Key, Place, Plugin, Problem, Reply, Selected, Side, Status, Typed, TypingRules, TypingSetup, Undo};
 
 use context::{default_mathless_macros, Ctx, MacroArgs};
 use note::Note;
@@ -144,6 +144,8 @@ pub struct Engine {
     pub errors: Vec<String>,
     /// By trigger.
     acts: Vec<Act>,
+    /// Snippet functions that failed on the key being handled.
+    problems: RefCell<Vec<Problem>>,
 }
 
 /// [`Reply::again`]: brackets around the snippet may have to grow, and this many more snippets may
@@ -219,7 +221,7 @@ impl Engine {
                 errors.extend(js.ensure_cm6().err());
             }
         }
-        Engine { settings: s, snippets, js, errors, acts: Vec::new() }
+        Engine { settings: s, snippets, js, errors, acts: Vec::new(), problems: RefCell::default() }
     }
 
     /// What the app has to look out for.
@@ -313,9 +315,15 @@ impl Engine {
                 };
                 let region = t.section.map_or(0..0, |(a, b)| utf16(a)..utf16(b));
                 let doc = Rc::new(if *needs_state { text.to_string() } else { String::new() });
-                // an error in the function is the same as declining
-                let r = self.js.as_ref()?.call(*index, arg, utf16(sel.start)..utf16(sel.end), doc, region, *needs_state).ok()??;
-                snippets::expand_tabstops(&r)
+                match self.js.as_ref()?.call(*index, arg, utf16(sel.start)..utf16(sel.end), doc, region, *needs_state) {
+                    Ok(r) => snippets::expand_tabstops(&r?),
+                    // the same as declining
+                    Err(e) => {
+                        let message = format!("snippet \"{}\" failed: {e}", sn.description);
+                        self.problems.borrow_mut().push(Problem { definition: *index, message });
+                        return None;
+                    }
+                }
             }
         };
         if visual && ins.tabstops.is_empty() {
@@ -331,10 +339,19 @@ impl Engine {
     }
 
     pub fn typed(&self, t: &Typed) -> Option<Reply> {
+        let reply = self.handle(t);
+        let problems = self.problems.take();
+        if problems.is_empty() {
+            return reply;
+        }
+        Some(Reply { problems, ..reply.unwrap_or(Reply { pass_on: true, ..Default::default() }) })
+    }
+
+    fn handle(&self, t: &Typed) -> Option<Reply> {
         js::set_clock(t.local_time);
         let ctx = Ctx::new(t, &self.settings.force_math_languages, &self.settings.mathless);
         let mut e = Note::new(t);
-        let done = |e: Note, again: Again| Some(Reply { edits: e.edits, again: again.encode(), pass_on: false });
+        let done = |e: Note, again: Again| Some(Reply { edits: e.edits, again: again.encode(), ..Default::default() });
         let mut again = match t.event {
             Event::Again(n) => Again::decode(n),
             Event::Key(_) => Again { enlarge: false, snippets: self.settings.recursion + 1 },
@@ -367,7 +384,7 @@ impl Engine {
             }
         }
         // reverse tabout moves the caret and leaves the key its usual effect
-        (!e.edits.is_empty()).then(|| Reply { edits: e.edits, again: None, pass_on: true })
+        (!e.edits.is_empty()).then(|| Reply { edits: e.edits, pass_on: true, ..Default::default() })
     }
 
     fn feature(&self, e: &mut Note, act: Act, t: &Typed, ctx: &Ctx) -> bool {

@@ -176,6 +176,16 @@ pub struct Reply {
     pub again: Option<u32>,
     /// The key also does what it does otherwise.
     pub pass_on: bool,
+    /// What went wrong in the user's files while the key was handled. The edits are made anyway.
+    pub problems: Vec<Problem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    /// Which of the user's definitions failed, counted from 0. The app's log gets only this number.
+    pub definition: usize,
+    /// For the terminal. It can quote the user's files, so it is kept out of the log.
+    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

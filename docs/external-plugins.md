@@ -151,6 +151,9 @@ needs into a `thread_local!`. The limits differ too:
 
 Edits are made only when the call has finished, so a failure never leaves half of them in the note.
 The `status` lines of the rules appear on the plugin's settings page, for mistakes in the user's files, for example.
+Mistakes that only show while typing, such as a user's function that throws, go into `problems` of the reply. The
+app prints their messages to the terminal and logs only the number of the definition, because a message can
+quote the user's files.
 
 ### Settings from Obsidian
 
