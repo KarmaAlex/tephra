@@ -7,8 +7,9 @@
 //!
 //! Under X11 and on Windows GPUI gets touches as the mouse events the system emulates.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use gpui_kit::component::tooltip::TooltipDefaults;
 use gpui_kit::*;
 
 /// One change to the fingers on a window, in window coordinates. `finger` may be reused after
@@ -160,6 +161,29 @@ struct Resting {
 }
 impl Global for Resting {}
 
+/// When a finger, or the momentum it left, last scrolled something.
+struct LastScroll(Instant);
+impl Global for LastScroll {}
+
+/// Waits for scrolling to end after a finger lifts.
+struct Settling {
+    _wait: Task<()>,
+}
+impl Global for Settling {}
+
+/// Momentum scrolls every frame; this long without any means it is over.
+const SCROLL_QUIET: Duration = Duration::from_millis(150);
+
+/// Whether hovering a control brings up its tooltip. GPUI keeps the pointer where a finger was,
+/// so without this a tap or swipe counts as resting the mouse there.
+fn allow_tooltips(allow: bool, cx: &mut App) {
+    let delay = if allow { TooltipDefaults::new().show_delay() } else { Duration::from_secs(3600) };
+    let defaults = TooltipDefaults::global(cx);
+    if defaults.show_delay() != delay {
+        defaults.with_show_delay(delay).install(cx);
+    }
+}
+
 /// Sends input from [`Contacts`] to `window`. A finger held still also hovers, like a mouse at
 /// that spot, until it lifts or starts to scroll.
 pub fn deliver(events: Vec<PlatformInput>, window: &mut Window, cx: &mut App) {
@@ -168,7 +192,20 @@ pub fn deliver(events: Vec<PlatformInput>, window: &mut Window, cx: &mut App) {
             PlatformInput::Touch(t) => Some(t.clone()),
             _ => None,
         };
+        let pinch = match &ev {
+            PlatformInput::Pinch(p) => Some(p.phase),
+            _ => None,
+        };
+        if touch.as_ref().is_some_and(|t| t.phase == TouchPhase::Started) || pinch == Some(TouchPhase::Started) {
+            if cx.has_global::<Settling>() {
+                cx.remove_global::<Settling>();
+            }
+            allow_tooltips(false, cx);
+        }
         window.dispatch_event(ev, cx);
+        if matches!(pinch, Some(TouchPhase::Ended | TouchPhase::Cancelled)) {
+            leave_window(window, cx);
+        }
         let Some(t) = touch else { continue };
         match t.phase {
             TouchPhase::Started => {
@@ -178,6 +215,9 @@ pub fn deliver(events: Vec<PlatformInput>, window: &mut Window, cx: &mut App) {
                         // a replayed mouse drag has its button down; a plain move would end it
                         if cx.has_global::<Resting>() && !cx.has_global::<MouseDrag>() {
                             cx.global_mut::<Resting>().hovering = true;
+                            allow_tooltips(true, cx);
+                            // a redraw may have begun the hover already, without its tooltip
+                            exit(window, cx);
                             hover(window, cx);
                         }
                     });
@@ -187,14 +227,38 @@ pub fn deliver(events: Vec<PlatformInput>, window: &mut Window, cx: &mut App) {
             TouchPhase::Moved => {
                 if let Some(r) = cx.try_global::<Resting>() {
                     if (t.position - r.start).magnitude() > HOVER_SLOP {
-                        stop_resting(window, cx);
+                        let hovering = cx.remove_global::<Resting>().hovering;
+                        allow_tooltips(false, cx);
+                        if hovering {
+                            exit(window, cx);
+                        }
                     } else {
                         cx.global_mut::<Resting>().at = t.position;
                         hover(window, cx);
                     }
                 }
             }
-            TouchPhase::Ended | TouchPhase::Cancelled => stop_resting(window, cx),
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                if cx.has_global::<Resting>() {
+                    cx.remove_global::<Resting>();
+                    release_pointer(window, cx);
+                } else {
+                    let wait = window.spawn(cx, async move |cx| loop {
+                        cx.background_executor().timer(SCROLL_QUIET).await;
+                        let scrolling = cx.update(|window, cx| {
+                            let scrolling = cx.try_global::<LastScroll>().is_some_and(|l| l.0.elapsed() < SCROLL_QUIET);
+                            if !scrolling {
+                                release_pointer(window, cx);
+                            }
+                            scrolling
+                        });
+                        if !matches!(scrolling, Ok(true)) {
+                            break;
+                        }
+                    });
+                    cx.set_global(Settling { _wait: wait });
+                }
+            }
         }
     }
 }
@@ -206,11 +270,25 @@ fn hover(window: &mut Window, cx: &mut App) {
     }
 }
 
-fn stop_resting(window: &mut Window, cx: &mut App) {
-    if cx.has_global::<Resting>() && cx.remove_global::<Resting>().hovering {
-        let position = window.mouse_position();
-        window.dispatch_event(PlatformInput::MouseExited(MouseExitEvent { position, ..Default::default() }), cx);
+fn exit(window: &mut Window, cx: &mut App) {
+    let position = window.mouse_position();
+    window.dispatch_event(PlatformInput::MouseExited(MouseExitEvent { position, ..Default::default() }), cx);
+}
+
+/// Moves the pointer off the window once the fingers are done, so that nothing stays hovered.
+/// A mouse used in the meantime keeps its place.
+fn release_pointer(window: &mut Window, cx: &mut App) {
+    if window.last_input_was_touch() {
+        leave_window(window, cx);
+    } else {
+        allow_tooltips(true, cx);
     }
+}
+
+fn leave_window(window: &mut Window, cx: &mut App) {
+    let position = point(px(-10_000.), px(-10_000.));
+    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+    allow_tooltips(true, cx);
 }
 
 /// Calls `f` for one-finger drags that start on `hitbox`, which then neither tap nor scroll.
@@ -252,13 +330,20 @@ fn menu_open(window: &Window) -> bool {
     window.context_stack().iter().any(|c| c.contains("PopupMenu"))
 }
 
-/// Lets only one menu be open at a time; part of the window's root. Menus close on a mouse press
-/// outside them, which a long press is not: while one is open, a long press is replayed as a
-/// right-click, closing it before the next opens.
-pub fn single_menu() -> impl IntoElement {
+/// What touches need from a whole window; part of its root.
+///
+/// Lets only one menu be open at a time. Menus close on a mouse press outside them, which a long
+/// press is not: while one is open, a long press is replayed as a right-click, closing it before
+/// the next opens.
+pub fn window_input() -> impl IntoElement {
     canvas(
         |_, _, _| (),
         |_, _, window, _| {
+            window.on_mouse_event(|ev: &ScrollEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && ev.source == ScrollSource::Touch {
+                    cx.set_global(LastScroll(Instant::now()));
+                }
+            });
             window.on_mouse_event(|ev: &LongPressEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture || ev.phase != TouchPhase::Started || !menu_open(window) {
                     return;

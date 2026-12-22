@@ -2328,7 +2328,7 @@ impl Render for Workspace {
             .flex()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(crate::touch::single_menu())
+            .child(crate::touch::window_input())
             // Ctrl pressed or released over a link: replay the mouse position so the hover
             // handlers (editor, sidebars, graph) see the new keys and show or hide previews
             .on_modifiers_changed(|ev: &ModifiersChangedEvent, window, cx| {
