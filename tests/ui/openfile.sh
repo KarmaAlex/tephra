@@ -55,9 +55,9 @@ grep -qF '"Sub/B.md"' <<<"$RUN3" || fail "the note did not open as a vault note:
 
 # 4. another program changes the outside file while its tab is open: the tab reloads it
 printf '# Before\n' > "$OUT/E.md"
-printf 'wait 2500\nstate\nquit\n' > "$ROOT/s4.script"
-( sleep 1.2; printf '# Changed elsewhere\n' > "$OUT/E.md.tmp"; mv "$OUT/E.md.tmp" "$OUT/E.md" ) &
-RUN4=$(TEPHRA_SCRIPT="$ROOT/s4.script" timeout 40 target/release/tephra "$OUT/E.md" | grep -E "^STATE")
+printf 'mark %s\nwaittext Changed elsewhere\nstate\nquit\n' "$ROOT/ready" > "$ROOT/s4.script"
+( timeout 30 sh -c 'until [ -e "$0" ]; do sleep 0.05; done' "$ROOT/ready"; printf '# Changed elsewhere\n' > "$OUT/E.md.tmp"; mv "$OUT/E.md.tmp" "$OUT/E.md" ) &
+RUN4=$(TEPHRA_SCRIPT="$ROOT/s4.script" timeout 40 target/release/tephra "$OUT/E.md" | grep -E "^STATE") || fail "the outside file's tab did not pick up the external change"
 wait
 echo "$RUN4"
 grep -qF 'Changed elsewhere' <<<"$RUN4" || fail "the outside file's tab did not pick up the external change: $RUN4"

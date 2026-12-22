@@ -28,6 +28,10 @@
 //!   pinch <x> <y> <from> <to>  two fingers centred there, their distance going from-to
 //!   graph-view                 the graph's scale and pan
 //!   ws-scroll                  the active editor's scroll offset
+//!   mark <path>                creates that file, telling the shell the script got this far
+//!   waittext <text>            until the active editor's text contains it
+//!   waitgraph                  until the last opened graph's layout has settled
+//! A `wait…` condition still unmet after 15 s is reported on stderr and ends the app with status 1.
 //! `shot` captures only this app's window, through `target/release/winshot` (see tools/winshot).
 
 use std::time::Duration;
@@ -58,6 +62,18 @@ pub fn probe(key: impl FnOnce() -> String, cx: &App) -> Option<AnyElement> {
         .size_full()
         .into_any_element(),
     )
+}
+
+/// Polls `done` until it holds; gives up on the whole run after 15 s, naming the script `line`.
+async fn wait_until(line: &str, cx: &mut AsyncApp, mut done: impl FnMut(&mut AsyncApp) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(cx) {
+        if start.elapsed() > Duration::from_secs(15) {
+            eprintln!("script: timed out: {line}");
+            std::process::exit(1);
+        }
+        cx.background_executor().timer(Duration::from_millis(50)).await;
+    }
 }
 
 fn keystroke(s: &str) -> Option<Keystroke> {
@@ -132,6 +148,25 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
             let num = |i: usize| rest.split_whitespace().nth(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
             match cmd {
                 "wait" => cx.background_executor().timer(Duration::from_millis(num(0) as u64)).await,
+                "mark" => {
+                    if let Err(e) = std::fs::write(rest.trim(), "") {
+                        eprintln!("script: {line}: {e}");
+                    }
+                }
+                "waittext" => {
+                    wait_until(line, cx, |cx| {
+                        let active = ws.update(cx, |ws, _| ws.active_editor()).ok().flatten().or_else(|| weak.upgrade());
+                        active.is_some_and(|e| e.update(cx, |e, _| e.doc.text().contains(rest)))
+                    })
+                    .await
+                }
+                "waitgraph" => {
+                    wait_until(line, cx, |cx| {
+                        let view = crate::plugins::graph::LAST.with(|l| l.borrow().clone()).and_then(|w| w.upgrade());
+                        view.is_some_and(|v| v.update(cx, |g, _| g.settled()))
+                    })
+                    .await
+                }
                 "key" => {
                     let mut parts = rest.split_whitespace();
                     let k = parts.next().unwrap_or("");
