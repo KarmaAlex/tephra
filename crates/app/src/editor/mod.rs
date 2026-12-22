@@ -140,6 +140,12 @@ pub struct Editor {
     /// so the layout estimate doesn't jump back to a constant for a frame.
     id_heights: measured::Heights,
     measured_once: bool,
+    /// The block at the top of the view and how far down it the view starts (0..1), as of the
+    /// last render; `None` at the top of the note.
+    top_block: Option<(usize, f32)>,
+    /// Every block is being measured again for a new text width; the view then returns to
+    /// `top_block`.
+    remeasuring: bool,
     pub mode: ViewMode,
     /// Callout fold state by callout identity (true = collapsed); absent = the file's default.
     folds: HashMap<String, bool>,
@@ -179,6 +185,9 @@ pub struct Editor {
     pub plain: bool,
     pub perf: Perf,
 }
+
+/// Padding above the first block and below the last (`py_6`: 1.5 rem), at 100% UI scale.
+const CONTENT_PAD: f32 = 24.0;
 
 /// What an editor asks of its workspace.
 #[derive(Clone, Debug)]
@@ -226,6 +235,8 @@ impl Editor {
             heights: Default::default(),
             id_heights: Default::default(),
             measured_once: false,
+            top_block: None,
+            remeasuring: false,
             folds: HashMap::new(),
             mode: ViewMode::LivePreview,
             tabstops: None,
@@ -1153,6 +1164,27 @@ impl Editor {
         out
     }
 
+    /// Forgets the block heights if the pane's new `width` changes the text width: they no longer
+    /// say which blocks are in view. The next render then measures every block.
+    fn remeasure_for(&mut self, width: f32, scale: f32) {
+        // the first frame wraps text for the real width but sizes images for a wide pane
+        let old = if self.laid_out_width > 0.0 { self.laid_out_width } else { f32::INFINITY };
+        if (text_width(old, scale) - text_width(width, scale)).abs() > 0.5 {
+            self.heights.borrow_mut().clear();
+            self.id_heights.borrow_mut().clear();
+            self.measured_once = false;
+            self.remeasuring = true;
+        }
+    }
+
+    /// The scroll position (px from the top) that puts `top_block` back at the top of the view.
+    fn top_block_position(&self, scale: f32) -> Option<f32> {
+        let (ix, within) = self.top_block?;
+        let ys = block_tops(&self.proj.blocks, &self.heights.borrow(), &self.id_heights.borrow(), CONTENT_PAD * scale);
+        let (y0, y1) = (*ys.get(ix)?, *ys.get(ix + 1)?);
+        Some(y0 + (y1 - y0) * within)
+    }
+
     fn hooks(&self, cx: &App) -> Vec<Rc<dyn EditorHook>> {
         if self.plain {
             return Vec::new(); // Markdown behaviour (snippets, pairs in math) is for notes
@@ -1264,23 +1296,22 @@ impl Render for Editor {
         let top = -f32::from(self.scroll.offset().y);
         let heights = self.heights.borrow();
         let id_heights = self.id_heights.borrow();
-        const EST: f32 = 30.0;
-        let h = |ix: usize| heights.get(&proj.blocks[ix].hash).copied().or_else(|| id_heights.get(&proj.blocks[ix].id).copied()).unwrap_or(EST);
         let all_known = proj.blocks.iter().all(|b| heights.contains_key(&b.hash) || id_heights.contains_key(&b.id));
-        let mut ys = Vec::with_capacity(n + 1);
         let scale = crate::theme::ui_scale(cx);
-        let pad = 24.0 * scale; // content top padding (py_6: 1.5 rem)
-        let mut y = pad;
-        for ix in 0..n {
-            ys.push(y);
-            y += h(ix);
-        }
-        ys.push(y);
+        let pad = CONTENT_PAD * scale;
+        let ys = block_tops(&proj.blocks, &heights, &id_heights, pad);
         // the scroll offset may still be unclamped (a big wheel delta): clamp to the content,
         // which ends half a screen after the last block (scroll past end)
-        let top = top.min((y + pad + view_h * 0.5 - view_h).max(0.0));
+        let top = top.min((ys[n] + pad + view_h * 0.5 - view_h).max(0.0));
+        // while remeasuring, the heights and the offset don't belong together
+        if !self.remeasuring {
+            self.top_block = (n > 0 && top > pad).then(|| {
+                let ix = ys.partition_point(|&y0| y0 <= top).clamp(1, n) - 1;
+                (ix, ((top - ys[ix]) / (ys[ix + 1] - ys[ix]).max(1.0)).clamp(0.0, 1.0))
+            });
+        }
         let (lo, hi) = if view_h <= 0.0 || (!all_known && !self.measured_once) {
-            (0, n) // first frame: lay everything out once to learn the heights
+            (0, n) // first frame or new text width: lay everything out once to learn the heights
         } else {
             let first = ys.partition_point(|&y0| y0 < top - view_h).saturating_sub(1);
             let last = ys.partition_point(|&y0| y0 < top + 2.0 * view_h).min(n);
@@ -1437,6 +1468,25 @@ impl Render for Editor {
             });
         div().size_full().flex().flex_col().children(find_bar).child(div().flex_1().min_h_0().child(editor_view))
     }
+}
+
+/// The text width in a scroll area `width` wide: minus the side padding, at most the readable
+/// line width.
+fn text_width(width: f32, scale: f32) -> f32 {
+    (width - 64.0 * scale).min((760.0 - 64.0) * scale)
+}
+
+/// The y of each block's top in the scrolled content, then the y where the last one ends.
+fn block_tops(blocks: &[projection::ProjBlock], heights: &HashMap<u64, f32>, id_heights: &HashMap<u64, f32>, pad: f32) -> Vec<f32> {
+    const EST: f32 = 30.0;
+    let mut ys = Vec::with_capacity(blocks.len() + 1);
+    let mut y = pad;
+    for b in blocks {
+        ys.push(y);
+        y += heights.get(&b.hash).or_else(|| id_heights.get(&b.id)).copied().unwrap_or(EST);
+    }
+    ys.push(y);
+    ys
 }
 
 /// The note's scrollbar: a thin thumb, wide while the pointer is near the right edge.

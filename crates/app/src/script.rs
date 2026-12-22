@@ -420,7 +420,8 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                 "pos" => {
                     // pos <offset>: screen position of a document offset, without moving the caret
                     let off = num(0) as usize;
-                    let _ = weak.update(cx, |e, _| {
+                    let active = ws.update(cx, |ws, _| ws.active_editor()).ok().flatten().map_or(weak, |e| e.downgrade());
+                    let _ = active.update(cx, |e, _| {
                         if let Some(b) = e.caret_bounds(off) {
                             println!("POS {off} {:.0} {:.0}", f32::from(b.origin.x), f32::from(b.center().y));
                         }

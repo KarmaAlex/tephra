@@ -67,11 +67,29 @@ impl Element for EditorElement {
         geometry.retain(|k, _| *k < super::projection::NESTED_KEY_BASE);
         let scroll = self.scroll.clone();
         let mut resized = false;
+        let scale = crate::theme::ui_scale(cx);
         let caret = self.editor.update(cx, |e, _| {
             e.perf.prepaint_start = Some(prepaint_start);
             e.geometry = geometry;
             let caret = e.caret_bounds(e.doc.selection().head);
-            if std::mem::take(&mut e.autoscroll) {
+            let width = f32::from(scroll.bounds().size.width);
+            let new_width = width > 0.0 && (width - e.laid_out_width).abs() > 0.5;
+            if new_width {
+                e.remeasure_for(width, scale);
+            }
+            if e.remeasuring && new_width {
+                // positions are only right once every block is measured: scroll in the next frame
+            } else if std::mem::take(&mut e.remeasuring) && !e.autoscroll {
+                // text above the view wrapped differently: keep showing the same block
+                if let Some(y) = e.top_block_position(scale) {
+                    let mut off = scroll.offset();
+                    off.y = px(-y).max(-scroll.max_offset().y).min(px(0.));
+                    if off != scroll.offset() {
+                        scroll.set_offset(off);
+                        window.request_animation_frame();
+                    }
+                }
+            } else if std::mem::take(&mut e.autoscroll) {
                 if let Some(c) = caret {
                     let view = scroll.bounds();
                     let margin = c.size.height * 2.;
@@ -91,8 +109,7 @@ impl Element for EditorElement {
             }
             // the pane was resized (a sidebar opened or closed): images and other width-bound
             // content were sized for the old width, so render again for the new one
-            let width = f32::from(scroll.bounds().size.width);
-            if width > 0.0 && (width - e.laid_out_width).abs() > 0.5 {
+            if new_width {
                 e.laid_out_width = width;
                 resized = true;
             }
