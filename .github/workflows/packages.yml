@@ -12,6 +12,8 @@ on:
   pull_request:
     paths:
       - packaging/**
+      - plugins/**
+      - tools/build-plugins.sh
       - Makefile
       - rust-toolchain.toml
       - .github/workflows/packages.yml

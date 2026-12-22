@@ -16,7 +16,7 @@ DIST_TARGET := $(patsubst debian,deb,$(HOST_OS))
 BUNDLES := crates/app/assets/mathjax-svg.js crates/app/assets/cm6-headless.js
 
 .DEFAULT_GOAL := build
-.PHONY: help build bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
+.PHONY: help build plugins bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
         dist arch deb windows clean-dist \
         perf perf-obsidian
 
@@ -24,8 +24,11 @@ help:            ## list the targets
 	@grep -hE '^[a-z][a-z-]*:.*## ' $(MAKEFILE_LIST) | sed 's/:[^#]*## /\t/' | expand -t18
 
 # --- build -----------------------------------------------------------------------------------------
-build: $(BUNDLES) ## release build of the app (+ winshot, the UI tests' screenshot tool)
+build: $(BUNDLES) plugins ## release build of the app and its plugins (+ winshot, the UI tests' screenshot tool)
 	cargo build --release -p tephra -p winshot
+
+plugins:         ## the WebAssembly plugins in plugins/  -> target/release/plugins/
+	tools/build-plugins.sh
 
 $(BUNDLES) &:
 	$(MAKE) bundles
@@ -36,7 +39,7 @@ bundles:         ## (re)build the embedded JS bundles: MathJax SVG + headless CM
 mathjax-bundle cm6-bundle: bundles
 
 # --- tests -----------------------------------------------------------------------------------------
-test: $(BUNDLES) ## unit + fixture tests (fixture tests skip if the fixture is absent)
+test: $(BUNDLES) plugins ## unit + fixture tests (fixture tests skip if the fixture is absent)
 	cargo test --release --workspace
 
 test-all: test export-check ui-smoke ## every test: unit + fixture, PDF export of every fixture note, scripted UI (needs a display)
@@ -46,7 +49,7 @@ export-check: $(BUNDLES) ## every fixture note converts to Typst and compiles to
 	cargo test --release -p tephra fixture_notes_export -- --ignored --nocapture
 
 ui-smoke: build  ## scripted UI tests (need a display; windows open briefly)
-	for t in smoke layout sidebars reflow bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find rename deletekey plots logging touch resize; do tests/ui/$$t.sh || exit 1; done
+	for t in smoke layout sidebars reflow bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer plugins recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find rename deletekey plots logging touch resize; do tests/ui/$$t.sh || exit 1; done
 
 # --- packages (all land in dist/) -------------------------------------------------------------------
 # Each package is built on the system it is for. CI builds all three (.github/workflows/packages.yml).
@@ -55,7 +58,7 @@ dist: $(or $(DIST_TARGET),no-package) ## the package for this machine: arch, deb
 arch: host-is-arch build ## Arch package, on Arch Linux          -> dist/tephra-<ver>-<rel>-x86_64.pkg.tar.zst
 	packaging/arch/build.sh
 
-deb: host-is-debian $(BUNDLES) ## Debian/Ubuntu package, on either   -> dist/tephra_<ver>-1_amd64.deb
+deb: host-is-debian $(BUNDLES) plugins ## Debian/Ubuntu package, on either   -> dist/tephra_<ver>-1_amd64.deb
 	packaging/debian/build.sh
 
 ifeq ($(HOST_OS),windows)

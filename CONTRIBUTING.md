@@ -38,6 +38,7 @@ Try changes on a copy of your vault, not on the only one you have.
 | Learn how the code is organised | [docs/architecture.md](docs/architecture.md) |
 | Run or write tests | [docs/testing.md](docs/testing.md) |
 | Add or change a feature (every feature is a plugin) | [docs/plugins.md](docs/plugins.md) |
+| Write a plugin outside the app | [docs/external-plugins.md](docs/external-plugins.md) |
 | Write a theme or change the theming | [docs/themes.md](docs/themes.md) |
 | Change anything a user can see | [docs/ui-conventions.md](docs/ui-conventions.md) |
 | Check speed and memory | [docs/performance.md](docs/performance.md) |

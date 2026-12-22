@@ -7,13 +7,13 @@ hook into the app. That API lives in
 [`crates/app/src/plugins/api.rs`](../crates/app/src/plugins/api.rs), and the host that loads
 and unloads plugins lives in [`crates/app/src/plugins/mod.rs`](../crates/app/src/plugins/mod.rs).
 
-Plugins are first-party Rust code compiled into the app and run in-process. The API is shaped
-so that third-party plugins could be added later, but there is no loader for them yet and
-sandboxing is out of scope.
+This page is about built-in plugins: Rust code compiled into the app. Plugins can also be WebAssembly
+modules in a folder of their own, which anyone can write and install. They can do less so far, and
+have their own guide: [external-plugins.md](external-plugins.md).
 
 ## Bundled plugins
 
-These are listed in load order (`bundled()` in `plugins/mod.rs`). Each one can be turned off in
+These are listed in load order (`bundled()` in `plugins/mod.rs`, then the external ones). Each one can be turned off in
 Settings → Plugins; unless noted, it is on by default.
 
 | Id | Name | What it does |
@@ -37,7 +37,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. |
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
 | `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
-| `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. |
+| `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
 | `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. Shares `plugins/draw.rs` with Charts. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
@@ -194,7 +194,7 @@ A plugin never writes a note file itself. It may write its own files under `.tep
 must write them atomically: write a temporary file, then rename it over the real one, as
 `plugins/mod.rs` does with `write_atomic`.
 
-## Adding a bundled plugin
+## Adding a built-in plugin
 
 1. Create `crates/app/src/plugins/<name>.rs`, or a folder with a `mod.rs` for a bigger plugin.
    [`word_count.rs`](../crates/app/src/plugins/word_count.rs) is the smallest complete

@@ -12,9 +12,10 @@ rm -rf "$W" && mkdir -p "$W" dist
 
 # makepkg sources: binary + desktop entry + icon + licenses, next to a copy of the PKGBUILD
 cp "$BIN" "$W/tephra"
+tar -C target/release -cf "$W/plugins.tar" plugins
 cp packaging/common/tephra.desktop packaging/common/tephra.png LICENSE "$W/"
 cp crates/app/assets/fonts/LICENSE-IBMPlexSans.txt crates/app/assets/fonts/LICENSE-DejaVu.txt "$W/"
-sums=$(cd "$W" && sha256sum tephra tephra.desktop tephra.png LICENSE \
+sums=$(cd "$W" && sha256sum tephra plugins.tar tephra.desktop tephra.png LICENSE \
     LICENSE-IBMPlexSans.txt LICENSE-DejaVu.txt | awk '{printf "%s\x27%s\x27", (NR > 1 ? " " : ""), $1}')
 sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=($sums)/" \
     packaging/arch/PKGBUILD > "$W/PKGBUILD"

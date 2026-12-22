@@ -9,6 +9,9 @@ build = "build.rs"
 
 [dependencies]
 tephra-core = { path = "../core" }
+tephra-plugin-api = { path = "../plugin-api" }
+# runs the WebAssembly plugins; Typst brings the same crate
+wasmi = { version = "1.1", default-features = false, features = ["std"] }
 gpui-kit = { version = "1.1", features = ["tree-sitter-c", "tree-sitter-cpp", "tree-sitter-java", "tree-sitter-javascript", "tree-sitter-yaml", "tree-sitter-python", "tree-sitter-bash", "tree-sitter-sql"] }
 ratex-parser = "0.1.16"
 ratex-layout = "0.1.16"
@@ -41,6 +44,9 @@ raw-window-handle = "0.6"
 rustix = { version = "1", features = ["event"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
+
+[dev-dependencies]
+wat = "1"
 
 [build-dependencies]
 # Windows exe icon (build.rs); does nothing on other targets

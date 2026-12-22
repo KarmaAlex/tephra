@@ -12,8 +12,9 @@ Each package is built on the system it is for, with that system's own tools:
 The targets refuse to run on another system. `make clean-dist` removes the packages and the work
 folders in `target/pkg/`.
 
-The app is one self-contained binary: the JavaScript bundles, the bundled themes and the UI fonts are
-compiled in. A package only adds a desktop entry, an icon and the licenses.
+The JavaScript bundles, the bundled themes and the UI fonts are compiled into the binary. A package adds
+the WebAssembly plugins (`plugins/` beside `tephra.exe`, `/usr/share/tephra/plugins/` on Linux), a desktop
+entry, an icon and the licenses.
 
 ## Continuous integration
 
@@ -36,7 +37,7 @@ make arch
 ```
 
 `arch/build.sh` copies the release binary, the desktop entry, the icon and the licenses to
-`target/pkg/arch/`, writes the version and the checksums into a copy of `PKGBUILD`, and runs makepkg
+`target/pkg/arch/`, adds the plugins, writes the version and the checksums into a copy of `PKGBUILD`, and runs makepkg
 there. Change `pkgrel` in `PKGBUILD` only to release the same version again.
 
 Runtime dependencies, from `ldd` and from the libraries loaded while running:
@@ -71,7 +72,7 @@ they install on Debian 12 and later, Ubuntu 22.04 and later, and their derivativ
 
 ## Windows
 
-A portable zip with `tephra.exe`, the licenses and `README.txt`. It needs Windows 10 1903 or later and
+A portable zip with `tephra.exe`, its `plugins` folder, the licenses and `README.txt`. It needs Windows 10 1903 or later and
 a DirectX 11 GPU. The build uses the MSVC toolchain and the Windows SDK, whose `fxc.exe` compiles
 GPUI's shaders:
 

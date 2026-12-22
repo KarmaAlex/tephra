@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/app", "tools/winshot"]
+members = ["crates/core", "crates/app", "crates/plugin-api", "plugins/*", "tools/winshot"]
 exclude = ["spikes", "bench"]
 
 [workspace.package]
@@ -16,6 +16,14 @@ unicode-segmentation = "1.13"
 [profile.release]
 debug = false
 strip = true
+
+# WebAssembly plugins (tools/build-plugins.sh): small, and a panic just stops the call
+[profile.plugin]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
 
 [profile.dev.package."*"]
 opt-level = 2

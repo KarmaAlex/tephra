@@ -25,12 +25,14 @@ optdepends=('vulkan-driver: hardware-accelerated rendering (e.g. vulkan-radeon, 
 options=('!strip' '!debug')
 # plain files, no source tarball: a `<name>-<ver>-...tar.zst` next to the real package was too
 # easy to mistake for it (pacman -U on it fails with "missing package metadata")
-source=('tephra' 'tephra.desktop' 'tephra.png'
+source=('tephra' 'plugins.tar' 'tephra.desktop' 'tephra.png'
         'LICENSE' 'LICENSE-IBMPlexSans.txt' 'LICENSE-DejaVu.txt')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')  # filled in by build.sh
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')  # filled in by build.sh
 
 package() {
   install -Dm755 tephra "$pkgdir/usr/bin/tephra"
+  install -d "$pkgdir/usr/share/tephra"
+  cp -r --no-preserve=ownership plugins "$pkgdir/usr/share/tephra/"
   install -Dm644 tephra.desktop "$pkgdir/usr/share/applications/tephra.desktop"
   install -Dm644 tephra.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/tephra.png"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE LICENSE-IBMPlexSans.txt LICENSE-DejaVu.txt

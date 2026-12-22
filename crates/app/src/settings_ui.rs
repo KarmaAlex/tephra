@@ -508,7 +508,7 @@ fn plugins_page(cx: &App) -> Vec<Group> {
             settings_row::switch(move |cx: &App| cx.global::<PluginHost>().is_enabled(id), move |on: bool, cx: &mut App| PluginHost::set_enabled(cx, id, on)).after(move |_, _, cx| gear(id, cx)),
         )
     };
-    PluginGroup::ALL.iter().map(|(group, title)| Group::new(*title, manifests.iter().filter(|m| m.group == *group).map(row).collect())).collect()
+    PluginGroup::ALL.iter().map(|(group, title)| Group::new(*title, manifests.iter().filter(|m| m.group == *group).map(row).collect())).filter(|g| !g.items.is_empty()).collect()
 }
 
 fn plugin_page(id: &'static str, cx: &App) -> Vec<Group> {

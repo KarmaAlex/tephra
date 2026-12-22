@@ -1,7 +1,6 @@
 //! The plugin API. Every bundled feature — core plugins and
 //! replacements for Obsidian community plugins — is built on exactly this API; nothing gets
-//! private hooks. Plugins are first-party and in-process; the shape is meant to allow
-//! third-party plugins later (sandboxing is out of scope).
+//! private hooks. `external.rs` runs WebAssembly plugins through the same API.
 
 #![allow(dead_code)] // API surface for plugins; not every entry point has a user yet
 
@@ -50,15 +49,18 @@ pub enum PluginGroup {
     Writing,
     Study,
     Export,
+    /// Plugins from the per-user folder.
+    Installed,
 }
 
 impl PluginGroup {
     /// In the order they are listed.
-    pub const ALL: [(PluginGroup, &'static str); 4] = [
+    pub const ALL: [(PluginGroup, &'static str); 5] = [
         (Self::Finding, "Finding notes"),
         (Self::Writing, "Writing"),
         (Self::Study, "Maths and study"),
         (Self::Export, "Export and safety"),
+        (Self::Installed, "Installed by you"),
     ];
 }
 

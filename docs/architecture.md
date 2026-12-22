@@ -49,6 +49,9 @@ crates/app     tephra — the GPUI app
                theme.rs     themes/snippets: GPUI has no CSS engine, so only Obsidian's CSS
                             *variables* apply (global, class-scoped, --callout-color) —
                             see themes.md
+crates/plugin-api   tephra-plugin-api — the interface between the app and WebAssembly plugins
+plugins/       external plugins that ship with the app, one crate each (charts)
+tools/build-plugins.sh   builds them into target/release/plugins/
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)
 tools/perf         `make perf` harness: proctree.py (process-tree memory), run_perf.sh,
                    obsidian_run.mjs (Obsidian baseline, isolated profile)
@@ -77,6 +80,11 @@ Every feature, including search, backlinks and the outline, is a bundled plugin 
 records every registration, so turning a plugin off removes all of it without a restart. Plugins
 read the vault index; every write to a note goes through the core. [plugins.md](plugins.md) is the
 full guide.
+
+Plugins can also be WebAssembly modules, found at start-up in the app's folder and in the per-user config
+folder (`crates/app/src/plugins/external.rs`). They run in an interpreter without access to files or the
+network, and appear to the rest of the app as ordinary plugins. [external-plugins.md](external-plugins.md)
+explains the format.
 
 ## Vaults and saved state
 
