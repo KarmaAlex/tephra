@@ -197,18 +197,16 @@ pub fn hex(c: Hsla) -> String {
     }
 }
 
-/// A colour was picked: it colours the selection and becomes the button's colour (saved, with
-/// the recent colours the picker offers first).
+/// A colour was picked: it becomes the button's colour (saved, with the recent colours the
+/// picker offers first). The text only changes when the button itself is clicked.
 fn pick_color(k: ColorKind, c: String, window: &mut Window, cx: &mut App) {
     let mut recent = cx.try_global::<PluginHost>().map(|h| strings(&h.setting(ID, recent_key(k)))).unwrap_or_default();
     recent.retain(|x| !x.eq_ignore_ascii_case(&c));
     recent.insert(0, c.clone());
     recent.truncate(7);
-    PluginHost::store_settings(cx, ID, vec![(color_key(k), Value::from(c.clone())), (recent_key(k), Value::from(recent))]);
+    PluginHost::store_settings(cx, ID, vec![(color_key(k), Value::from(c)), (recent_key(k), Value::from(recent))]);
     let editor = WorkspaceHandle::current(cx).and_then(|w| w.active_editor(cx));
-    let mut a = ActionCtx { window, cx, editor };
-    apply_change(&mut a, &|t, s| ops::set_color(t, s, k, Some(&c), false));
-    focus_editor(&mut a);
+    focus_editor(&mut ActionCtx { window, cx, editor });
 }
 
 /// The colour pickers next to the colour buttons (one per kind, kept for the window's life).
@@ -228,8 +226,8 @@ fn make_picker(k: ColorKind, window: &mut Window, cx: &mut App, subs: &mut Vec<S
             None => s,
         }
     });
-    // Palette clicks and Enter in the hex field close the picker and apply at once; the HSLA
-    // sliders change the colour continuously, so that colour is applied once the picker closes.
+    // Palette clicks and Enter in the hex field close the picker and are saved at once; the HSLA
+    // sliders change the colour continuously, so that colour is saved once the picker closes.
     let pending: Rc<Cell<Option<Hsla>>> = Rc::default();
     let p = pending.clone();
     subs.push(window.subscribe(&state, cx, move |state, ev: &ColorPickerEvent, window, cx| {

@@ -71,13 +71,15 @@ wait 400
 clickk tb-picker:cMenuFontColor 63 79
 wait 300
 state
-# the button now applies that colour: again removes it
+# the picker only changed the button's colour: the button applies it, again removes it
 clickk tb-picker:cMenuFontColor -22
 wait 300
 state
 clickk tb-picker:cMenuFontColor -22
 wait 300
 state
+clickk tb-picker:cMenuFontColor -22
+wait 300
 key ctrl-s
 wait 1200
 quit
@@ -101,8 +103,11 @@ WANT='toggle-italics SubmenuCommands-header[toggle-bold,header1-text,toggle-high
 #245bdb #245bdb
 header-n'
 [ "$LAYOUT" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "layout or colour"; }
-grep -qF "text=\"<font color='#245bdb'>word|</font> here\"" <<<"$OUT" || fail "picked colour"
-grep -qF 'text="word| here"' <<<"$OUT" || fail "button toggles the colour off"
+STATES=$(grep -oE 'text=".*"' <<<"$OUT" | tail -3)
+WANT="text=\"word| here\"
+text=\"<font color='#245bdb'>word|</font> here\"
+text=\"word| here\""
+[ "$STATES" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "picking must not edit; the button toggles the colour"; }
 [ "$(head -1 "$TMP/n.md")" = '<font color="#245bdb">word</font> here' ] || fail "saved note: $(head -1 "$TMP/n.md")"
 [ "$(sha256sum "$TMP/.obsidian/plugins/editing-toolbar/data.json")" = "$SUM" ] || fail ".obsidian was written"
 echo "ui-toolbar-layout: OK"
