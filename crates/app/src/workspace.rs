@@ -218,6 +218,10 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // watched before it is indexed: a change made in between would never reach the index
+        let t = std::time::Instant::now();
+        let watcher = crate::watcher::VaultWatcher::new(&root).inspect_err(|e| log::warn!("changes by other apps go unnoticed, the vault can't be watched: {e}"));
+        let tw = t.elapsed().as_secs_f64() * 1000.0;
         let t = std::time::Instant::now();
         let vault = Rc::new(RefCell::new(Vault::open(root.clone())));
         if std::env::var_os("TEPHRA_TIMING").is_some() {
@@ -274,12 +278,11 @@ impl Workspace {
         WorkspaceHandle::install(cx.entity().downgrade(), cx);
         crate::commands::register_core(cx);
         this.load_layout();
+        this._watcher = watcher.ok().map(|w| this.watch(w, cx));
         let t = std::time::Instant::now();
-        this._watcher = this.watch(&root, cx);
-        let tw = t.elapsed().as_secs_f64() * 1000.0;
         this.rebuild_tree(cx);
         if std::env::var_os("TEPHRA_TIMING").is_some() {
-            eprintln!("TIMING watcher {tw:.1} ms, tree {:.1} ms", t.elapsed().as_secs_f64() * 1000.0 - tw);
+            eprintln!("TIMING watcher {tw:.1} ms, tree {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
         }
         // the notes the last run had open, in their panes
         let t = std::time::Instant::now();
@@ -1824,9 +1827,8 @@ impl Workspace {
 
     // ---- watcher --------------------------------------------------------------------
 
-    fn watch(&self, root: &Path, cx: &mut Context<Self>) -> Option<Rc<crate::watcher::VaultWatcher>> {
-        let w = crate::watcher::VaultWatcher::new(root).inspect_err(|e| log::warn!("changes by other apps go unnoticed, the vault can't be watched: {e}"));
-        let w = Rc::new(w.ok()?);
+    fn watch(&self, w: crate::watcher::VaultWatcher, cx: &mut Context<Self>) -> Rc<crate::watcher::VaultWatcher> {
+        let w = Rc::new(w);
         let queue = w.clone();
         // files opened from outside the vault: their folders, watched while their tabs are open
         let outside = crate::watcher::FileWatcher::new().ok();
@@ -1846,7 +1848,7 @@ impl Workspace {
             }
         })
         .detach();
-        Some(w)
+        w
     }
 
     /// Keeps `watcher` on the open files that lie outside the vault and hands their changes to
