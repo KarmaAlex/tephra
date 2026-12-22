@@ -1,5 +1,5 @@
 // Embeds the Windows resources (icon) into tephra.exe; a no-op for every other target.
-// Uses rc.exe (MSVC) or x86_64-w64-mingw32-windres (GNU / cross build from Linux).
+// Uses rc.exe (MSVC) or windres (GNU).
 fn main() {
     println!("cargo:rerun-if-changed=tephra.rc");
     println!("cargo:rerun-if-changed=assets/tephra.ico");

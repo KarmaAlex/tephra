@@ -87,7 +87,7 @@ body:
       description: |
         Windows: `%APPDATA%\tephra\logs\latest.log`. Linux: `~/.config/tephra/logs/latest.log`.
         After the app is reopened, the previous log is in the same folder, named after the time it began.
-        For more detail, set Settings → Logging → Logging level to Debug and reproduce the problem.
+        For more detail, set Detail under Settings → Advanced to Debug and reproduce the problem.
         Logs contain the names and paths of your notes: remove any you don't want to share.
       render: text
   - type: textarea

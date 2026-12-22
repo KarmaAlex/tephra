@@ -5,7 +5,8 @@ Portable build: no installer, nothing to install. Unzip anywhere and run tephra.
 
 - Double-click tephra.exe: the vault you opened last opens again. The first time, a welcome
   page lets you create a vault or open a folder (any folder of Markdown notes, e.g. an Obsidian
-  vault). The menu at the top left (File) opens other vaults, each in its own window.
+  vault). The menu under the vault name at the top left opens other vaults, each in
+  its own window.
 - Or from a terminal / shortcut:   tephra.exe "C:\path\to\vault"
                                    tephra.exe "C:\path\to\vault\note.md"
 

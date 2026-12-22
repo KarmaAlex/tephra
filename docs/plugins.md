@@ -158,7 +158,7 @@ the order of `bundled()` in `plugins/mod.rs`, which is also the order of the sid
 
 `SidebarView::render` and `count`, `ToolbarSlot::render`, `EditorBar::render` and `StatusItem::text` run on every render of the
 window. Cache results by the document's version or the vault index's generation, or keep state
-in an entity created on first use. The performance targets in [AGENTS.md](../AGENTS.md) (under
+in an entity created on first use. The [performance targets](performance.md) (under
 16 ms of frame work per keystroke) apply to plugins as well.
 
 ## What a plugin can reach
@@ -212,7 +212,6 @@ must write them atomically: write a temporary file, then rename it over the real
      check that unloading leaves no registrations behind. A new registration point must be
      added to `Registry::remove_plugin` and `Registry::count`, and to that test.
    - For behaviour in the running app, add a scripted UI test in `tests/ui/` and list it in
-     the `ui-smoke` target of the `Makefile` (see the existing `*.sh` tests and the command
-     list at the top of `crates/app/src/script.rs`).
+     the `ui-smoke` target of the `Makefile` ([testing.md](testing.md) explains how).
 
 When you add or change a registration point, update this file as well.
