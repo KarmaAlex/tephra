@@ -1,111 +1,81 @@
-
-<p align="center"><img src="assets/tephra-banner.png" alt="Tephra banner" height="50%"></p>
+<p align="center"><img src="assets/tephra-banner.png" alt="Tephra" width="340"></p>
 
 <p align="center">
   <em>A lightweight, Obsidian-compatible notes app for the desktop</em>
 </p>
 
-Tephra is a native notes app (Rust + GPUI) that opens your
-existing Obsidian vaults in place and reads `.obsidian/`, keeping its own settings
-in `.tephra/` inside the vault. It has a live-preview Markdown editor, typeset math (RaTeX, MathJax fallback), and the features Obsidian gets from plugins — search, graph,
-backlinks, daily notes, templates, spellcheck, PDF export and more — built in as toggleable
-plugins (see [docs/plugins.md](docs/plugins.md)). Appearance follows Obsidian themes and CSS
-snippets (only their CSS variables apply), plus four bundled themes: **Tephra**, **Catppuccin
-Macchiato**, **Tidepool** and **Heather** (see [docs/themes.md](docs/themes.md)).
+![A note in Tephra, with the file list on the left and its outline and linked mentions on the right](assets/screenshots/editor.png)
 
-## Build
+Tephra opens your existing Obsidian vaults in place. It is a native app (Rust and
+[GPUI](https://gpui.rs), no Electron) that starts in about half a second and uses about a quarter of
+Obsidian's memory on a math-heavy note ([measurements](docs/performance.md)).
 
-Requirements:
+- **Live preview** that shows the Markdown source only where the caret is, plus reading and source
+  views, tabs and split panes.
+- **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots and charts.
+- **Links and discovery:** backlinks, graph, outline, tags, bookmarks, and full-text search with
+  Obsidian's query syntax.
+- **Everyday tools:** daily notes, templates, spell check, file recovery and PDF export.
+- **Your vault stays yours:** `.obsidian/` is only read, notes stay plain Markdown, and a file that
+  changed on disk is never overwritten.
 
-- Rust (pinned by `rust-toolchain.toml`, installed via rustup)
-- Node.js + npm — only once, to build the embedded JS bundles (`make bundles`)
+Each feature is a plugin that you can turn off in Settings → Plugins; the
+[full list](docs/plugins.md#bundled-plugins) says what each one does. Obsidian's community plugins
+don't run in Tephra, and other external plugins can't be loaded yet.
 
-```sh
-make build          # release build of `tephra` (+ winshot, the UI tests' screenshot tool)
-target/release/tephra <vault-folder | note.md>
-```
-
-Opening a single file works like in Obsidian: `tephra path/to/note.md` opens the vault that
-contains the note, with the note on top of its saved workspace. A file that is in no vault opens
-on top of the last vault, editable even though it lies outside it (when no vault was opened
-before, the folder containing the file opens instead).
-
-`make build` builds the JS bundles first if they are missing (they are gitignored). Plain
-`cargo build --release -p tephra` works too once the bundles exist. `make help` lists all
-targets.
-
-## Test
-
-```sh
-make test           # unit + fixture tests (fixture tests skip when no fixture vault is present)
-make test-all       # + PDF export of every fixture note + scripted UI tests (need a display)
-```
-
-Scripted UI tests drive the real binary with `TEPHRA_SCRIPT=<file>`; `TEPHRA_BENCH=1` runs the
-typing benchmark.
-
-## Packaging
-
-One command per platform, output in `dist/` (see `packaging/README.md`):
-
-| Command | Output |
+| | |
 |---|---|
-| `make arch` | `dist/tephra-<ver>-<rel>-x86_64.pkg.tar.zst` (native makepkg) |
-| `make deb` | `dist/tephra_<ver>-1_amd64.deb` (Debian 12 container) |
-| `make windows` | `dist/tephra-<ver>-windows-x86_64.zip` (cross-compiled in a container; natively on Windows) |
-| `make dist` | all three |
+| ![Numbered definition and theorem callouts above a function plot](assets/screenshots/maths.png) | ![The formatting popup under selected text, in the light Tidepool theme](assets/screenshots/formatting.png) |
+| Theorems, proofs and plots | Formatting popup, in the light Tidepool theme |
 
-## Plugins
+## Install
 
-Every feature — including the "core" ones like search, backlinks and the outline — is a
-bundled plugin built on one API (`crates/app/src/plugins/api.rs`). Plugins are toggled in
-Settings → Plugins and apply without a restart; their settings live in
-`<vault>/.tephra/plugins/<id>.json`. Loading third-party plugins is a planned direction, not
-available yet — for now all plugins are first-party and in-process.
+Download the package for your system from the
+[latest release](https://github.com/KarmaAlex/tephra/releases/latest):
 
-See [docs/plugins.md](docs/plugins.md) for the bundled plugin list and how the plugin system
-works (registration points, settings, how to add a plugin).
+| System | Install |
+|---|---|
+| Arch Linux | `sudo pacman -U tephra-*-x86_64.pkg.tar.zst` |
+| Debian 12+, Ubuntu 22.04+ | `sudo apt install ./tephra_*_amd64.deb` |
+| Windows 10 (1903) or later | Unpack the zip and run `tephra.exe` |
+
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md#get-it-running).
+
+## Use
+
+Start Tephra from the application menu and choose a vault, or give it a folder or a note:
+
+```sh
+tephra path/to/vault
+```
+
+```sh
+tephra path/to/note.md
+```
+
+A note opens in the vault that contains it, on top of the tabs you had open. A file that is in no
+vault opens on top of the last vault; if there is none, its folder opens as a vault.
+
+`Ctrl+O` opens a note by name and `Ctrl+P` runs any command. Shortcuts can be changed in
+Settings → Shortcuts.
 
 ## Themes
 
-The default look follows Obsidian's own light/dark variables. One built-in theme ships with
-the app as a secondary choice (Settings → Appearance): **Tephra**, a volcanic-ash palette —
-one theme with two variants, dark and light, picked by the base color scheme setting
-(system/light/dark).
+Four themes are included beside the default look, each in dark and light: **Tephra**,
+**Catppuccin Macchiato**, **Tidepool** and **Heather**. Obsidian themes and CSS snippets work too, but
+only their CSS variables (colours, sizes) apply. Themes installed in the vault are offered in
+Settings → Appearance, and so are those in the `themes/` folder described below.
+[docs/themes.md](docs/themes.md) explains what a theme can change and how to write one.
 
-Themes are installed per user: any Obsidian theme in `<config dir>/themes/`
-(`~/.config/tephra/themes`, `%APPDATA%\tephra\themes` on Windows) as `<name>/theme.css` (or
-`<name>.css`) is offered in Settings → Appearance for every vault. Themes Obsidian installed in a
-vault's `.obsidian/themes` are offered in that vault too, so a vault opens with the theme chosen
-in Obsidian; a per-user theme of the same name wins. Only a theme's
-CSS variables apply (colours, fonts, sizes); CSS snippets still come from the vault
-(`.obsidian/snippets`), and only their variables apply there too.
+## Settings and files
 
-See [docs/themes.md](docs/themes.md) for what a theme can set, where themes are loaded from,
-and how to install or write one.
+| Where | What |
+|---|---|
+| `<vault>/.tephra/` | The vault's settings, plugin settings, shortcuts and open tabs |
+| `~/.config/tephra/` (Windows: `%APPDATA%\tephra\`) | The list of vaults, `themes/` and `logs/` |
 
-## Layout
-
-```
-crates/core    tephra-core — platform-agnostic core: document buffer, file I/O, Markdown parser
-crates/app     tephra      — the GPUI app: editor, plugins, themes, vault UI
-tools/winshot              — KWin screenshot tool used by the UI tests
-tools/js-bundles           — builds the embedded MathJax/CM6 bundles (Node.js)
-themes/                    — the bundled themes (dark & light variants in one file each)
-assets/                    — logo (SVG) and banner
-docs/                      — plugin system, themes, UI conventions and GPUI workarounds documentation
-packaging/                 — Arch / Debian / Windows packages
-tests/ui/                  — scripted UI tests
-```
-
-## Configuration
-
-Per vault: `<vault>/.tephra/` (`app.json` app settings, e.g. where pasted images go —
-`attachmentFolderPath` in Obsidian's syntax, which falls back to `.obsidian/app.json`; `plugins.json` + `plugins/<id>.json`
-plugin state, `hotkeys.json`, `workspace.json` layout). Per user:
-`~/.config/tephra/` (`%APPDATA%\tephra` on Windows): the vault list (`vaults.json`),
-`themes/`, and `logs/` with its settings (`settings.json`). Environment: `TEPHRA_CONFIG_DIR`, `TEPHRA_DATA_DIR`, `TEPHRA_LOG`,
-`TEPHRA_LOG_LEVEL`, `TEPHRA_SCRIPT`, `TEPHRA_BENCH`, `TEPHRA_TIMING`.
+Where Tephra has no setting of its own yet, it starts from the one in `.obsidian/`: the theme, for
+example, or the folder for pasted images.
 
 ### Logs
 
@@ -114,15 +84,6 @@ after the time they began (`2026-12-15_14-36-01.log`). Settings → Advanced set
 (errors, warnings, info or debug; info by default) and how many past logs are kept (5 by
 default). `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run, and
 `TEPHRA_LOG=<file>` logs to another file. Logs contain file names and paths, never note text.
-
-## Documentation
-
-- [docs/plugins.md](docs/plugins.md) — the plugin system: API, bundled plugins, adding one
-- [docs/themes.md](docs/themes.md) — themes and CSS snippets: what applies, where from, how to write one
-- [docs/ui-conventions.md](docs/ui-conventions.md) — how the interface is laid out, worded and drawn
-- [docs/gpui-workarounds.md](docs/gpui-workarounds.md) — code to remove as GPUI and gpui-kit improve
-- [packaging/README.md](packaging/README.md) — building the Arch / Debian / Windows packages
-- [AGENTS.md](AGENTS.md) — contributor guide: mission, architecture, working on the repo, performance targets
 
 ## Reporting issues
 
@@ -134,8 +95,8 @@ private note content.
 
 ## Contributing
 
-See [AGENTS.md](AGENTS.md) for the project mission, the architecture, guidelines for working
-on the repo, and the performance targets with the current measured numbers.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, the rules of the
+project and how to send a change, and links to the rest of the developer documentation.
 
 ## Attributions
 
