@@ -45,5 +45,3 @@ Gaps rather than bugs. Each could be simplified if GPUI gains the feature.
   had no baseline shift. gpui-kit's text highlights have a `baseline_shift_em` that may
   replace them; this hasn't been tried.
 - `justify` alignment is left as written (`editor/mod.rs`): GPUI has no justified text.
-- The Windows cross-build compiles GPUI's Direct3D shaders with vkd3d (`packaging/windows/build.sh`),
-  because `gpui_renderer_d3d11` only runs `fxc.exe` on a Windows host.

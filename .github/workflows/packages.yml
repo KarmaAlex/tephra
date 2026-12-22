@@ -1,0 +1,76 @@
+name: Packages
+
+# Builds every package on the system it is for. Runs for a release, and for pull requests that
+# change how packages are built.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag or commit to build
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - packaging/**
+      - Makefile
+      - rust-toolchain.toml
+      - .github/workflows/packages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm git nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      # makepkg refuses to run as root
+      - run: |
+          useradd -m builder
+          chown -R builder .
+          su builder -c 'rustup toolchain install && make arch'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  # Debian 12's glibc is old enough for the package to install on Ubuntu 22.04 as well.
+  debian:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git make build-essential pkg-config dpkg-dev nodejs npm \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: rustup toolchain install
+      - run: make deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian
+          path: dist/*.deb
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error

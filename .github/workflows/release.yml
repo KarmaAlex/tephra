@@ -44,56 +44,24 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  package-deb:
+  packages:
     needs: release
     if: needs.release.outputs.created == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: make deb
-      - run: gh release upload "$TAG" dist/*.deb --clobber --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.release.outputs.tag }}
+    uses: ./.github/workflows/packages.yml
+    with:
+      ref: ${{ needs.release.outputs.tag }}
 
-  package-windows:
-    needs: release
-    if: needs.release.outputs.created == 'true'
+  # Attaches the packages that were built, even if one of the builds failed.
+  upload:
+    needs: [release, packages]
+    if: ${{ !cancelled() && needs.release.outputs.created == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.release.outputs.tag }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: make windows
-      - run: gh release upload "$TAG" dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.release.outputs.tag }}
-
-  # makepkg refuses to run as root, so the build runs as an unprivileged user inside an Arch container.
-  package-arch:
-    needs: release
-    if: needs.release.outputs.created == 'true'
-    runs-on: ubuntu-latest
-    container: archlinux:base-devel
-    steps:
-      - run: pacman -Syu --noconfirm git nodejs npm rustup github-cli libxcb libxkbcommon-x11 wayland fontconfig
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-      - run: |
-          useradd -m builder
-          chown -R builder .
-          su builder -c 'rustup default stable && make arch'
-      - run: gh release upload "$TAG" dist/*.pkg.tar.zst --clobber --repo "$GITHUB_REPOSITORY"
+          path: dist
+          merge-multiple: true
+      - run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release.outputs.tag }}
