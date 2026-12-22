@@ -63,21 +63,6 @@ pub fn callout_style_for(kind: &str, meta: &str, dark: bool, cx: &App) -> Callou
     s
 }
 
-/// Fixes C++ highlighting: gpui-kit registers tree-sitter-cpp with only its own highlight
-/// rules, which extend C's (the grammar inherits C's), so types, `return`, strings and
-/// comments got no colour. C++ gets C's rules followed by its own, as editors combine them.
-pub fn register_languages() {
-    use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
-    let reg = LanguageRegistry::singleton();
-    let (Some(c), Some(cpp)) = (reg.language("c"), reg.language("cpp")) else { return };
-    if cpp.highlights.contains(c.highlights.as_ref()) {
-        return; // already combined (a newer gpui-kit)
-    }
-    let highlights = format!("{}\n{}", c.highlights, cpp.highlights);
-    let fixed = GrammarConfig { highlights: highlights.into(), ..cpp.clone() };
-    reg.register(cpp.name.as_ref(), &fixed);
-}
-
 /// Text colour readable on a filled `bg`: near-black on light colours (the dark palettes'
 /// pastel badges), white on dark ones (WCAG relative luminance).
 pub fn on_color(bg: Hsla) -> Hsla {
@@ -427,7 +412,6 @@ mod highlight_tests {
 
     #[test]
     fn cpp_gets_cs_highlight_rules_too() {
-        super::register_languages();
         let code = "int main() { return 0; }";
         let mut h = SyntaxHighlighter::new("cpp");
         h.update(None, &Rope::from_str(code), None);

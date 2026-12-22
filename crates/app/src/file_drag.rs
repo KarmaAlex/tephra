@@ -10,7 +10,7 @@ pub struct TreeDrag {
 }
 
 /// Whether a file-list row is a folder: `rebuild_tree` gives every directory row the `dir:` id
-/// prefix. (The tree's own `is_folder()` means "has children", so it misses empty folders.)
+/// prefix.
 pub fn is_dir_row(row: &str) -> bool {
     row.starts_with("dir:")
 }

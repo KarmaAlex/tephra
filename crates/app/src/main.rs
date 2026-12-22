@@ -77,7 +77,6 @@ fn main() {
         // in the tooltip while it shrinks to a shorter text.
         gpui_kit::component::tooltip::TooltipDefaults::new().with_move_transition(false).install(cx);
         fonts::load(cx);
-        editor::render::register_languages();
         editor::bind_keys(cx);
         workspace::bind_keys(cx);
         cx.on_app_quit(|cx| {

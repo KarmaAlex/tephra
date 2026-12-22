@@ -680,7 +680,7 @@ impl Workspace {
                 let sub = &d.dirs[&name];
                 let id = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
                 shown.push(format!("{id}/"));
-                out.push(TreeItem::new(format!("dir:{id}"), name.clone()).expanded(expanded.contains(&format!("dir:{id}"))).children(items(sub, &id, expanded, order, vroot, shown)));
+                out.push(TreeItem::new(format!("dir:{id}"), name.clone()).folder(true).expanded(expanded.contains(&format!("dir:{id}"))).children(items(sub, &id, expanded, order, vroot, shown)));
             }
             for f in files {
                 shown.push(f.clone());
@@ -730,15 +730,6 @@ impl Workspace {
         crate::app_settings::AppSettings::set(cx, "fileSortOrder", serde_json::Value::from(order.id()));
         self.rebuild_tree(cx);
         cx.notify();
-    }
-
-    /// Expands or collapses a folder row (`dir:<path>`). The tree's own click toggle only
-    /// fires for folders with children (`TreeItem::is_folder`), so empty folders toggle here.
-    fn toggle_dir(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.expanded.remove(id) {
-            self.expanded.insert(id.to_string());
-        }
-        self.rebuild_tree(cx);
     }
 
     /// The file tree's row id for the active tab, if the tab shows a file.
@@ -2091,8 +2082,7 @@ impl Workspace {
                     tree(&self.tree, move |ix, entry, _selected, _w, cx| {
                         let item = entry.item();
                         let id = item.id.to_string();
-                        // not `entry.is_folder()`: that means "has children" (empty folders)
-                        let folder = file_drag::is_dir_row(&id);
+                        let folder = entry.is_folder();
                         let conflict = !folder && is_sync_conflict(&id);
                         let icon = if folder {
                             if entry.is_expanded() { IconName::FolderOpen } else { IconName::Folder }
@@ -2111,8 +2101,6 @@ impl Workspace {
                         let highlighted = dest.as_deref().is_some_and(|d| file_drag::in_dest(&id, d));
                         let rows = rows.clone();
                         let row_id = id.clone();
-                        let toggle_weak = weak.clone();
-                        let toggle_id = id.clone();
                         let row = h_flex()
                             .gap_1p5()
                             .text_size(crate::ui::r(13.))
@@ -2166,17 +2154,10 @@ impl Workspace {
                                     });
                                 })
                             })
-                            // the tree expands/collapses folders with children on click by
-                            // itself; an empty folder has none, so toggle it here
-                            .when(folder && !entry.is_folder(), |li| {
-                                li.on_click(move |_, _, cx| {
-                                    let _ = toggle_weak.update(cx, |ws, cx| ws.toggle_dir(&toggle_id, cx));
-                                })
-                            })
                     })
                     .context_menu(move |_ix, entry, menu, _w, cx| {
                         let id = entry.item().id.to_string();
-                        let folder = file_drag::is_dir_row(&id);
+                        let folder = entry.is_folder();
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
                         *target.borrow_mut() = Some((rel.clone(), folder));
                         let mut menu = menu

@@ -4,15 +4,7 @@ Code in Tephra that exists because of a bug or a gap in GPUI or gpui-kit. Go thr
 when upgrading either one: check the "Remove when" condition, delete the code, and run the test
 named with it. Add an entry with every new workaround, and drop the entry with the code.
 
-Checked against gpui-kit 0.13.0 (gpui-pre 0.3.16), GPUI `main` at 204a8c36 and gpui-kit `main`
-at bb798f4, in December 2026.
-
-## Ready to remove
-
-| Workaround | Why it exists | Remove when |
-|---|---|---|
-| `register_languages` in `editor/render.rs`, called from `main.rs` | gpui-kit registered C++ with only the C++-specific highlight rules, so types, strings and comments had no colour | Now: gpui-kit 0.13 combines the C and C++ rules itself ([gpui-kit#4367](https://github.com/longbridge/gpui-kit/pull/4367)) and the function returns early. Keep the unit test in `render.rs` |
-| The `dir:` checks that replace `TreeItem::is_folder` (`is_dir_row` in `file_drag.rs`, `toggle_dir` in `workspace.rs`) | `is_folder` means "has children", so empty folders behaved like notes | gpui-kit is at 1.0 or later, which has `TreeItem::folder` ([gpui-kit#4734](https://github.com/longbridge/gpui-kit/pull/4734)). The `dir:` prefix itself stays, as row ids need it. Test: `emptyfolder.sh` |
+Checked against gpui-kit 1.1.0 and GPUI 0.3.0, in December 2026.
 
 ## Painting and layout
 
@@ -34,8 +26,8 @@ at bb798f4, in December 2026.
 Gaps rather than bugs. Each could be simplified if GPUI gains the feature.
 
 - Superscript and subscript are inline objects (`SupSubPlugin` in `atoms.rs`), because GPUI text
-  had no baseline shift. gpui-kit 0.13's text highlights have a `baseline_shift_em` that may
+  had no baseline shift. gpui-kit's text highlights have a `baseline_shift_em` that may
   replace them; this hasn't been tried.
 - `justify` alignment is left as written (`editor/mod.rs`): GPUI has no justified text.
 - The Windows cross-build compiles GPUI's Direct3D shaders with vkd3d (`packaging/windows/build.sh`),
-  because `gpui-pre-d3d11` only runs `fxc.exe` on a Windows host.
+  because `gpui_renderer_d3d11` only runs `fxc.exe` on a Windows host.
