@@ -3,10 +3,12 @@
 //! snippet's trigger matched (or for a regex the Rust engine cannot compile).
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use rquickjs::{CatchResultExt as _, Context, Function, Object, Runtime, Value};
 use serde_json::Value as Json;
+use tephra_core::markdown::{parse_blocks, BlockKind};
 
 static SHIM: &str = include_str!("shim.js");
 static CM6_BUNDLE: &str = include_str!("../../../assets/cm6-headless.js");
@@ -34,6 +36,23 @@ fn as_script(src: &str, global: &str) -> String {
         Some(i) => format!("{}globalThis.{global} = {}", &src[..i], &src[i + "export default".len()..]),
         None => src.to_string(),
     }
+}
+
+/// The lines around byte offset `pos` that decide its Markdown syntax: from the paragraph, quote
+/// or whole list it is in to the next blank line. Parsing a long note in QuickJS takes tens of
+/// milliseconds, so function snippets get a syntax tree of this part only.
+pub fn syntax_region(text: &str, pos: usize) -> Range<usize> {
+    let blocks = parse_blocks(text);
+    let Some(at) = blocks.iter().position(|b| b.range.start <= pos && pos <= b.range.end) else { return 0..text.len() };
+    let blank = |i: usize| blocks[i].kind == BlockKind::Blank;
+    // an indented block or a list item may belong to a list that starts further up
+    let starts = |i: usize| {
+        let b = &blocks[i];
+        !blank(i) && (i == 0 || blank(i - 1)) && !matches!(b.kind, BlockKind::ListItem { .. }) && !text[b.range.clone()].starts_with([' ', '\t'])
+    };
+    let first = (0..=at).rev().find(|&i| starts(i)).unwrap_or(0);
+    let last = (at..blocks.len()).find(|&i| blank(i)).unwrap_or(blocks.len() - 1);
+    blocks[first].range.start..blocks[last].range.end.max(pos)
 }
 
 impl Js {
@@ -86,9 +105,11 @@ impl Js {
         Ok(())
     }
 
-    /// Runs function snippet `i`. `from`/`to` are UTF-16 offsets into `doc`. Ok(None) = the
-    /// function declined (returned false).
-    pub fn call(&self, i: usize, arg: CallArg, from: usize, to: usize, doc: Rc<String>, needs_state: bool) -> Result<Option<String>, String> {
+    /// Runs function snippet `i`. `from`/`to` are UTF-16 offsets into `doc`, `region` the part of
+    /// it the syntax tree covers (see [`syntax_region`]). Ok(None) = the function declined
+    /// (returned false).
+    #[allow(clippy::too_many_arguments)]
+    pub fn call(&self, i: usize, arg: CallArg, from: usize, to: usize, doc: Rc<String>, region: Range<usize>, needs_state: bool) -> Result<Option<String>, String> {
         if needs_state {
             self.ensure_cm6()?;
         }
@@ -126,6 +147,8 @@ impl Js {
             }
             set("from", Value::new_int(ctx.clone(), from as i32))?;
             set("to", Value::new_int(ctx.clone(), to as i32))?;
+            set("regionFrom", Value::new_int(ctx.clone(), region.start as i32))?;
+            set("regionTo", Value::new_int(ctx.clone(), region.end as i32))?;
             let doc_fn = Function::new(ctx.clone(), move || doc.as_str().to_string()).map_err(|e| e.to_string())?;
             set("doc", doc_fn.into_value())?;
             let call: Function = ctx.globals().get("__lsCall").map_err(|e| e.to_string())?;
@@ -172,16 +195,46 @@ mod tests {
         assert_eq!(s[1]["regex"], "iden(\\d)");
         assert_eq!(s[1]["fn"], true);
         let g = [Some("iden3".to_string()), Some("3".to_string())];
-        let r = js.call(1, CallArg::Regex { groups: &g, index: 0, input: "iden3" }, 0, 5, Rc::new(String::new()), false).unwrap();
+        let r = js.call(1, CallArg::Regex { groups: &g, index: 0, input: "iden3" }, 0, 5, Rc::new(String::new()), 0..0, false).unwrap();
         assert_eq!(r.as_deref(), Some("I_3!"));
         let g = [Some("\\alph".to_string())];
-        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), false).unwrap(), None);
+        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), 0..0, false).unwrap(), None);
         let g = [Some("\\alpha".to_string())];
-        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), false).unwrap().as_deref(), Some("\\alpha"));
+        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), 0..0, false).unwrap().as_deref(), Some("\\alpha"));
         let doc = Rc::new("# T\n\nsome text li".to_string());
-        let r = js.call(3, CallArg::Str("lin"), 15, 17, doc, true).unwrap();
+        let r = js.call(3, CallArg::Str("lin"), 15, 17, doc, 0..17, true).unwrap();
         assert_eq!(r.as_deref(), Some("some text li|Paragraph"));
         assert_eq!(js.exec("a(b)?", "", "xxab"), Some((2, vec![Some("ab".into()), Some("b".into())])));
+    }
+
+    #[test]
+    fn syntax_region_is_the_surrounding_block_or_list() {
+        let region = |t: &str| {
+            let pos = t.find('|').unwrap();
+            let t = t.replacen('|', "", 1);
+            t[syntax_region(&t, pos)].to_string()
+        };
+        assert_eq!(region("# T\n\nold\n\n> q\n> x|\n\nafter"), "> q\n> x\n");
+        assert_eq!(region("a\n\n- one\n\n  dm|\n- two\n\nz"), "a\n\n- one\n\n  dm\n- two\n");
+        assert_eq!(region("|"), "");
+    }
+
+    #[test]
+    fn syntax_tree_keeps_document_positions() {
+        let js = Js::new().unwrap();
+        let src = r#"export default [{trigger: "x", options: "tA", replacement: (m, {view, range}) => {
+            const n = require("latex-suite").modifiedSyntaxTree(view.state).resolveInner(range.to, -1);
+            return [n.name, n.from, n.to, view.state.doc.lineAt(range.to).number].join();
+        }}]"#;
+        js.load_snippets(src).unwrap();
+        let text = "# Tè\n\nold\n\nsome text\n\nafter";
+        let at = text.find("text").unwrap();
+        let utf16 = |b| text[..b].encode_utf16().count();
+        let r = syntax_region(text, at);
+        let part = js.call(0, CallArg::Str("x"), utf16(at), utf16(at), Rc::new(text.into()), utf16(r.start)..utf16(r.end), true).unwrap();
+        let whole = js.call(0, CallArg::Str("x"), utf16(at), utf16(at), Rc::new(text.into()), 0..utf16(text.len()), true).unwrap();
+        assert_eq!(part.as_deref(), Some("Paragraph,11,20,5"));
+        assert_eq!(part, whole);
     }
 
     #[test]

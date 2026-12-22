@@ -7,6 +7,7 @@
   var noop = function () {};
   g.console = { log: noop, warn: noop, error: noop, info: noop, debug: noop };
   g.window = g;
+  var tree = null; // set while a function snippet runs
   var ls = { snippetVariables: {}, ALL_MACROS: [] };
   var api = {
     get snippetVariables() {
@@ -16,7 +17,7 @@
       return ls.ALL_MACROS;
     },
     modifiedSyntaxTree: function (state) {
-      return g.__cm6.tree(state);
+      return tree ? tree(state) : g.__cm6.tree(state);
     },
     addRawConcealMaps: noop,
     addMathlessMacros: noop,
@@ -76,8 +77,9 @@
     );
   };
 
-  // Runs function snippet `i`. `a`: {kind, match, index, input, from, to, doc}; positions in
-  // UTF-16 units. Returns the replacement string, or null for "no expansion".
+  // Runs function snippet `i`. `a`: {kind, match, index, input, from, to, doc, regionFrom, regionTo}; positions in
+  // UTF-16 units. The syntax tree covers regionFrom..regionTo only; the text before it is parsed
+  // as one blank line, so positions stay those of the whole document. Returns the replacement string, or null for "no expansion".
   g.__lsCall = function (a) {
     var state = null;
     var view = {
@@ -91,6 +93,15 @@
       arg.index = a.index;
       arg.input = a.input;
     }
+    var parsed = null;
+    tree = function (s) {
+      if (s !== state) return g.__cm6.tree(s);
+      if (!parsed) {
+        var pad = a.regionFrom > 0 ? " ".repeat(a.regionFrom - 1) + "\n" : "";
+        parsed = g.__cm6.tree(g.__cm6.state(pad + s.doc.sliceString(a.regionFrom, a.regionTo)));
+      }
+      return parsed;
+    };
     var captures = { match: a.kind === "regex" ? a.match.slice(1) : [a.match], groups: {} };
     var r = g.__lsFns[a.i](arg, { view: view, options: { captures: captures }, range: { from: a.from, to: a.to } });
     if (typeof r === "string") return r;

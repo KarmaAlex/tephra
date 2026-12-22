@@ -282,7 +282,9 @@ impl Engine {
                             _ => "",
                         })
                     };
-                    match js.call(*index, arg, from16, to16, doc, *needs_state) {
+                    let region = if *needs_state { js::syntax_region(&text, sel.end) } else { 0..0 };
+                    let region = snippets::byte_to_utf16(&text, region.start)..snippets::byte_to_utf16(&text, region.end);
+                    match js.call(*index, arg, from16, to16, doc, region, *needs_state) {
                         Ok(Some(r)) => snippets::expand_tabstops(&r),
                         Ok(None) => continue,
                         Err(err) => {
