@@ -1,8 +1,8 @@
 //! What external plugins say about a note's callouts, formulas and references. The app finds these
 //! (`note_items.rs`) and draws them; the plugin names them and gives the rules.
 //!
-//! Typing asks a plugin nothing: labels are asked for again only when the items of a note change,
-//! such as when a callout is added or a heading changes its level.
+//! Typing rarely asks a plugin anything: labels are asked for again only when the items of a note
+//! change, such as when a callout is added, and a callout's body only when its own text does.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
