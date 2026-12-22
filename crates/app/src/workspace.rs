@@ -2245,7 +2245,7 @@ impl Workspace {
                 d.child(
                     TabBar::new(("tabs", id))
                         .suffix(
-                            crate::ui::icon_button(SharedString::from(format!("split-{id}")), IconName::PanelRight).tooltip("Split right").on_click(cx.listener(move |ws, ev: &ClickEvent, w, cx| {
+                            crate::ui::icon_button(SharedString::from(format!("split-{id}")), gpui_kit::assets::IconName::SeparatorVertical).tooltip("Split right").on_click(cx.listener(move |ws, ev: &ClickEvent, w, cx| {
                                 ws.focus_pane(id, w, cx);
                                 // Shift+click splits down
                                 ws.split(if ev.modifiers().shift { Axis::Vertical } else { Axis::Horizontal }, w, cx)
