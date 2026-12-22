@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/KarmaAlex/tephra/compare/v0.4.0...v0.4.1) - 2026-12-22
+
+### Fixed
+
+- make hovered and toggled buttons and list rows easier to see
+- switch tooltips instantly between all buttons
+- quote only the delimiters of display math inserted in a quote
+- show a list item's marker while the caret is on it
+- picking a toolbar colour no longer edits the text
+- give Split right its own icon
+- keep collapsed folders collapsed when the file list refreshes
+
+### Other
+
+- parse only the text around the caret for function snippets
+
 ## [0.4.0](https://github.com/KarmaAlex/tephra/compare/v0.3.1...v0.4.0) - 2026-12-15
 
 ### Added
