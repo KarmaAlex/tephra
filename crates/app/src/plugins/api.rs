@@ -23,6 +23,10 @@ pub type PluginId = &'static str;
 pub enum SettingKind {
     Toggle,
     Text,
+    /// A date or time format (moment.js tokens); the row shows what it gives today.
+    Format,
+    /// The vault path of a note, picked from a list. Empty: none.
+    Note,
     Number,
     /// (value, label) pairs.
     Choice(Vec<(&'static str, &'static str)>),
@@ -39,11 +43,31 @@ pub struct SettingSpec {
     pub default: Value,
 }
 
+/// The heading a plugin is listed under in Settings → Plugins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginGroup {
+    Finding,
+    Writing,
+    Study,
+    Export,
+}
+
+impl PluginGroup {
+    /// In the order they are listed.
+    pub const ALL: [(PluginGroup, &'static str); 4] = [
+        (Self::Finding, "Finding notes"),
+        (Self::Writing, "Writing"),
+        (Self::Study, "Maths and study"),
+        (Self::Export, "Export and safety"),
+    ];
+}
+
 #[derive(Clone, Debug)]
 pub struct PluginManifest {
     pub id: PluginId,
     pub name: &'static str,
     pub version: &'static str,
+    pub group: PluginGroup,
     pub description: &'static str,
     pub enabled_by_default: bool,
     /// Drives the generated settings tab; values live in `.tephra/plugins/<id>.json`.
@@ -231,7 +255,7 @@ pub struct MenuEntry {
 /// word under the caret).
 pub type EditorMenuProvider = Rc<dyn Fn(&Editor, &App) -> Vec<MenuEntry>>;
 
-/// What a command, ribbon or menu action can reach.
+/// What a command, sidebar place or menu action can reach.
 pub struct ActionCtx<'a> {
     pub window: &'a mut Window,
     pub cx: &'a mut App,
@@ -373,6 +397,8 @@ pub struct ViewCtx {
     pub active_note: Option<String>,
     /// Handed over by [`WorkspaceHandle::show_view`]; given to one render only.
     pub arg: Option<String>,
+    /// How wide the view may be, in pixels at 100% interface scale.
+    pub width: f32,
 }
 
 /// Reacts to files moving or disappearing (bookmarks keep pointing at renamed notes).
@@ -399,15 +425,16 @@ pub struct Command {
     pub run: Action,
 }
 
+/// A place to go, listed with its name at the bottom of the left sidebar (today's note, the graph).
 #[derive(Clone)]
-pub struct RibbonItem {
+pub struct NavItem {
     pub id: String,
     pub icon: IconName,
-    pub tooltip: String,
+    pub label: String,
     pub run: Action,
 }
 
-/// A status bar entry; `text` is recomputed on every render from the active editor.
+/// A status line entry; `text` is recomputed on every render from the active editor.
 #[derive(Clone)]
 pub struct StatusItem {
     pub id: String,
@@ -416,9 +443,9 @@ pub struct StatusItem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
-    /// With Files (Obsidian: Search, Bookmarks).
+    /// With Files: ways to find a note (Search, Bookmarks, Tags).
     Left,
-    /// Obsidian: Backlinks, Outgoing links, Outline, Tags.
+    /// Views of the open note (Outline, Links, Local graph).
     Right,
 }
 
@@ -429,6 +456,14 @@ pub struct SidebarView {
     pub title: String,
     pub icon: IconName,
     pub side: Side,
+    /// The sidebar tab that shows it: one short word. Views naming the same tab are stacked in it.
+    /// None: no tab; `show_view` opens it over the tabs, with a button to go back.
+    pub tab: Option<&'static str>,
+    /// A number beside the tab's name. Called whenever the sidebar is drawn, so keep it as cheap
+    /// as `render`.
+    pub count: Option<Rc<dyn Fn(&ViewCtx, &App) -> usize>>,
+    /// Only shown under the other views of its tab: it makes no tab and has no command.
+    pub extra: bool,
     /// Called on every render of the window: keep it cheap (cache by document version or
     /// index generation), or keep state in an entity created on first use.
     pub render: Rc<dyn Fn(&ViewCtx, &mut Window, &mut App) -> AnyElement>,
@@ -437,9 +472,13 @@ pub struct SidebarView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuTarget {
     /// File tree entries (the vault path is passed to the action via `MenuCtx`).
+    ///
+    /// Also in the menu of an open note's header, with that note's path.
     File,
     /// The editor's right-click menu.
     Editor,
+    /// Only the menu in an open note's header (the note's vault path is passed).
+    Note,
 }
 
 #[derive(Clone)]
@@ -466,7 +505,31 @@ pub struct TabViewType {
 #[derive(Clone)]
 pub struct ToolbarSlot {
     pub id: String,
+    /// Whether it is drawn. The note header has a button for it either way, which runs `toggle`.
+    pub shown: bool,
+    pub toggle: Action,
     pub render: Rc<dyn Fn(&ViewCtx, &mut Window, &mut App) -> AnyElement>,
+}
+
+/// Where an [`EditorBar`] floats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarPlace {
+    /// Beside the selected text, once the selection is made. It closes on Esc, on typing and with
+    /// the selection.
+    Selection,
+    /// Left of the caret while it is on an empty line between blocks.
+    EmptyLine,
+}
+
+/// Controls that float over the text of the editor with the keyboard focus, in live preview and
+/// source mode.
+#[derive(Clone)]
+pub struct EditorBar {
+    pub id: String,
+    pub place: BarPlace,
+    /// Gets the editor and the width there is; returns the width the controls take (both in pixels
+    /// at 100% interface scale) and the controls, or None to show nothing.
+    pub render: Rc<dyn Fn(&Editor, f32, &mut Window, &mut App) -> Option<(f32, AnyElement)>>,
 }
 
 /// A custom settings section, shown under the plugin's generated settings.
@@ -487,7 +550,7 @@ pub struct Registry {
     pub code_block_renderers: Vec<(PluginId, String, Rc<dyn CodeBlockRenderer>)>,
     pub editor_hooks: Vec<(PluginId, Rc<dyn EditorHook>)>,
     pub commands: Vec<(PluginId, Command)>,
-    pub ribbon: Vec<(PluginId, RibbonItem)>,
+    pub nav: Vec<(PluginId, NavItem)>,
     pub status: Vec<(PluginId, StatusItem)>,
     pub sidebar_views: Vec<(PluginId, SidebarView)>,
     pub menu_items: Vec<(PluginId, MenuItem)>,
@@ -497,6 +560,7 @@ pub struct Registry {
     pub editor_menus: Vec<(PluginId, EditorMenuProvider)>,
     pub vault_listeners: Vec<(PluginId, Rc<dyn VaultListener>)>,
     pub toolbars: Vec<(PluginId, ToolbarSlot)>,
+    pub editor_bars: Vec<(PluginId, EditorBar)>,
     pub hover_policies: Vec<(PluginId, Rc<dyn HoverPolicy>)>,
     pub tab_views: Vec<(PluginId, TabViewType)>,
     pub caret_popups: Vec<(PluginId, Rc<dyn CaretPopupProvider>)>,
@@ -508,7 +572,7 @@ impl Registry {
         self.code_block_renderers.retain(|(p, _, _)| *p != id);
         self.editor_hooks.retain(|(p, _)| *p != id);
         self.commands.retain(|(p, _)| *p != id);
-        self.ribbon.retain(|(p, _)| *p != id);
+        self.nav.retain(|(p, _)| *p != id);
         self.status.retain(|(p, _)| *p != id);
         self.sidebar_views.retain(|(p, _)| *p != id);
         self.menu_items.retain(|(p, _)| *p != id);
@@ -518,6 +582,7 @@ impl Registry {
         self.editor_menus.retain(|(p, _)| *p != id);
         self.vault_listeners.retain(|(p, _)| *p != id);
         self.toolbars.retain(|(p, _)| *p != id);
+        self.editor_bars.retain(|(p, _)| *p != id);
         self.hover_policies.retain(|(p, _)| *p != id);
         self.tab_views.retain(|(p, _)| *p != id);
         self.caret_popups.retain(|(p, _)| *p != id);
@@ -529,7 +594,7 @@ impl Registry {
             + self.code_block_renderers.iter().filter(|(p, _, _)| *p == id).count()
             + self.editor_hooks.iter().filter(|(p, _)| *p == id).count()
             + self.commands.iter().filter(|(p, _)| *p == id).count()
-            + self.ribbon.iter().filter(|(p, _)| *p == id).count()
+            + self.nav.iter().filter(|(p, _)| *p == id).count()
             + self.status.iter().filter(|(p, _)| *p == id).count()
             + self.sidebar_views.iter().filter(|(p, _)| *p == id).count()
             + self.menu_items.iter().filter(|(p, _)| *p == id).count()
@@ -539,6 +604,7 @@ impl Registry {
             + self.editor_menus.iter().filter(|(p, _)| *p == id).count()
             + self.vault_listeners.iter().filter(|(p, _)| *p == id).count()
             + self.toolbars.iter().filter(|(p, _)| *p == id).count()
+            + self.editor_bars.iter().filter(|(p, _)| *p == id).count()
             + self.hover_policies.iter().filter(|(p, _)| *p == id).count()
             + self.tab_views.iter().filter(|(p, _)| *p == id).count()
             + self.caret_popups.iter().filter(|(p, _)| *p == id).count()
@@ -584,8 +650,8 @@ impl Registrar<'_> {
         c.id = format!("{}:{}", self.plugin, c.id);
         self.reg.commands.push((self.plugin, c));
     }
-    pub fn ribbon(&mut self, r: RibbonItem) {
-        self.reg.ribbon.push((self.plugin, r));
+    pub fn nav_item(&mut self, n: NavItem) {
+        self.reg.nav.push((self.plugin, n));
     }
     pub fn status_item(&mut self, s: StatusItem) {
         self.reg.status.push((self.plugin, s));
@@ -611,6 +677,9 @@ impl Registrar<'_> {
     }
     pub fn toolbar(&mut self, t: ToolbarSlot) {
         self.reg.toolbars.push((self.plugin, t));
+    }
+    pub fn editor_bar(&mut self, b: EditorBar) {
+        self.reg.editor_bars.push((self.plugin, b));
     }
     pub fn vault_listener(&mut self, l: Rc<dyn VaultListener>) {
         self.reg.vault_listeners.push((self.plugin, l));

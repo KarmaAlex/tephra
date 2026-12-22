@@ -29,7 +29,7 @@ key up
 key end
 key shift-home
 key ctrl-p
-type clear text formatting
+type clear formatting
 key enter
 wait 1500
 quit

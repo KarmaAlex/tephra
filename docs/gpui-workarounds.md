@@ -35,6 +35,7 @@ a compositor that can fake one.
 |---|---|---|
 | `with_move_transition(false)` in `main.rs` | Tooltips slid only between buttons in one row, and left a gap while shrinking to a shorter text | Both are fixed in gpui-kit. The option itself is supported API ([gpui-kit#4330](https://github.com/longbridge/gpui-kit/pull/4330)), so keeping it is fine |
 | The doubled strength for dark mode in `button_hover` (`theme.rs`) | gpui-kit paints hovered ghost buttons at half the `accent` opacity in dark mode | gpui-kit uses the full colour. Then use 1.5 in both modes, or hovered buttons become too bright |
+| `workspace/file_tree.rs`, instead of gpui-kit's styled `Tree` | The styled tree has no setting for space after its last row, and its handling of Shift+F10 is private, so the key is replayed as a right-click on the selected row | The styled tree takes a list style or bottom padding |
 
 ## Missing features
 

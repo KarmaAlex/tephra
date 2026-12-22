@@ -105,6 +105,9 @@ fn main() {
     });
 }
 
+/// Below this the note's header and the dialogs no longer fit.
+pub const MIN_WINDOW: Size<Pixels> = size(px(640.), px(480.));
+
 /// Opens the main window on a vault folder; `note` (a file named on the command line) opens on
 /// top of the remembered tabs, editable even when it lies outside the vault.
 /// Opens `root` in a new window; `replaces` (the welcome window) closes once it is up.
@@ -129,6 +132,7 @@ pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: O
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(860.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(title), ..Default::default() }),
         app_id: Some("tephra".into()),
+        window_min_size: Some(MIN_WINDOW),
         ..Default::default()
     };
     let result = gpui_kit::open_window(opts, cx, move |window, cx| {

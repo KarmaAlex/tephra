@@ -7,6 +7,8 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 pub type Heights = Rc<RefCell<HashMap<u64, f32>>>;
+/// Blocks in the layout of the current frame, in order.
+pub type LaidOut = Rc<RefCell<Vec<LayoutId>>>;
 
 pub struct Measured {
     hash: u64,
@@ -15,12 +17,13 @@ pub struct Measured {
     id: u64,
     heights: Heights,
     id_heights: Heights,
+    laid_out: LaidOut,
     child: Option<AnyElement>,
 }
 
 impl Measured {
-    pub fn new(hash: u64, id: u64, heights: Heights, id_heights: Heights, child: AnyElement) -> Self {
-        Self { hash, id, heights, id_heights, child: Some(child) }
+    pub fn new(hash: u64, id: u64, heights: Heights, id_heights: Heights, laid_out: LaidOut, child: AnyElement) -> Self {
+        Self { hash, id, heights, id_heights, laid_out, child: Some(child) }
     }
 }
 
@@ -37,6 +40,7 @@ impl Element for Measured {
         let mut child = self.child.take().expect("child");
         let id = child.request_layout(window, cx);
         let layout = window.request_layout(Style { size: Size { width: relative(1.).into(), height: Length::Auto }, ..Default::default() }, [id], cx);
+        self.laid_out.borrow_mut().push(layout);
         (layout, child)
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, child: &mut AnyElement, window: &mut Window, cx: &mut App) {

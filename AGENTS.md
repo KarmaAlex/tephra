@@ -49,7 +49,14 @@ crates/app     tephra — the GPUI app
                             maps document+selection to a BlockNode tree whose text leaves
                             hold Text / Hidden / Atom segments; constructs intersecting the
                             caret reveal their source; blocks are cached by (text, reveal),
-                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar
+                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar,
+                            bars.rs places the popup at the selection and the + on empty lines
+               workspace.rs the window: panes and tabs, file operations, the watcher
+               workspace/   chrome.rs: sidebars, tab row, note header, status line;
+                            history.rs: Back and Forward per tab; widths.rs: resizing the sidebars;
+                            file_tree.rs: the file list
+               settings_ui.rs  the settings window: its pages and search; settings_row.rs: the
+                            rows every page and plugin is built from
                math.rs      RaTeX (native KaTeX port) rasterised at device scale, cached
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
@@ -62,7 +69,7 @@ crates/app     tephra — the GPUI app
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
                logging.rs   levelled log, one file per session in `logs/` of the per-user config
-                            folder, past ones rotated; level and count in Settings → Logging
+                            folder, past ones rotated; level and count in Settings → Advanced
                touch.rs     touchscreens: feeds GPUI's gesture recogniser from `wl_touch` (its
                             Linux backend has none) and adds two-finger pinch; helpers for
                             elements that handle drags or long presses themselves
@@ -75,7 +82,8 @@ tools/perf         `make perf` harness: proctree.py (process-tree memory), run_p
 tools/winshot      KWin screenshot tool used by the scripted UI tests
 tests/ui/          scripted UI tests: they drive the real binary with TEPHRA_SCRIPT=<file>
 packaging/         Arch / Debian / Windows packages (see packaging/README.md)
-themes/            the bundled Tephra theme (dark/light variants follow the base scheme)
+themes/            the default look's adjustments and the bundled themes (dark/light variants follow
+                   the base scheme)
 ```
 
 **Plugin system.** Every feature — including the "core" ones like search, backlinks and the
@@ -85,7 +93,7 @@ with `on_load`/`on_unload`, a `Registrar` that records every registration so unl
 total, and registration points for markdown post-processors, code-block renderers (with
 nested Markdown rendering and a Typst export hook), callout renderers, editor hooks,
 commands/hotkeys, sidebar and tab views, caret popups, context menus, settings tabs and
-status-bar items. Toggling a plugin applies without a restart. Plugins get read-only access
+status-line items, places in the left sidebar. Toggling a plugin applies without a restart. Plugins get read-only access
 to the index and vault APIs; all writes go through the core. Settings live in
 `.tephra/plugins/<id>.json`. Design for third-party plugins later; sandboxing is out of
 scope.
@@ -120,6 +128,9 @@ on every machine.
   applies, where themes are loaded from, how to write one — reference
   `crates/app/src/theme.rs`). Keep both docs current when the plugin API or the theming
   rules change.
+- **Interface:** anything a user can see follows [docs/ui-conventions.md](docs/ui-conventions.md):
+  layout, controls, sizes, colour roles and contrast, wording, narrow windows. It ends with a list
+  of where the code differs; remove a line when you close that gap.
 - **GPUI workarounds:** code that works around a bug or gap in GPUI or gpui-kit is listed in
   [docs/gpui-workarounds.md](docs/gpui-workarounds.md) with the condition for removing it. Add an
   entry with each new one, and go through the list when upgrading either crate.

@@ -196,7 +196,8 @@ impl Bookmarks {
                 id: "bookmarks",
                 name: "Bookmarks",
                 version: "0.1.0",
-                description: "Bookmark notes, folders, headings and searches (left sidebar).",
+                description: "Notes, folders, headings and searches.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -263,6 +264,9 @@ impl Plugin for Bookmarks {
             title: "Bookmarks".into(),
             icon: gpui_kit::assets::IconName::Bookmark,
             side: Side::Left,
+            tab: Some("Bookmarks"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let rows = flatten(&s.borrow().data);
                 let theme = cx.theme().clone();
@@ -270,7 +274,7 @@ impl Plugin for Bookmarks {
                     return div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("No bookmarks yet. Right-click a file and choose Bookmark, or run \"Bookmark current file\" from the command palette (Ctrl+P).")
+                        .child("No bookmarks yet. To add one, open a note and choose Bookmark from the menu in its header.")
                         .into_any_element();
                 }
                 let root = v.vault.borrow().root.clone();

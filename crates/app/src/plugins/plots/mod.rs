@@ -444,7 +444,8 @@ impl Plots {
                 id: "plots",
                 name: "Plots",
                 version: "0.1.0",
-                description: "Draws ```desmos-graph blocks (the Desmos plugin's syntax): functions, implicit curves, shaded inequalities and points, also in PDF export.",
+                description: "Draws desmos-graph blocks.",
+                group: PluginGroup::Study,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec {

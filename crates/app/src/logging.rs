@@ -6,7 +6,7 @@
 //!
 //! The level and the number of past logs are per user, not per vault: logging starts before a
 //! vault is open. They are saved in `settings.json` next to `logs/` and changed in
-//! Settings → Logging. `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run;
+//! Settings → Advanced. `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run;
 //! `TEPHRA_LOG=<file>` writes to that file instead, without rotation. Scripted runs and the
 //! benchmark write no log file unless one of `TEPHRA_LOG` and `TEPHRA_CONFIG_DIR` is set.
 //!

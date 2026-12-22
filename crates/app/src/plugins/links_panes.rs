@@ -14,14 +14,14 @@ use std::rc::Rc;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tephra_core::index::{is_note, parse_note, VaultIndex};
+use tephra_core::index::{is_note, parse_note, LinkRef, VaultIndex};
 use tephra_core::links::link_path;
 use tephra_core::search::{fold, Expr, Term};
 use serde_json::{Map, Value};
 
 use super::api::*;
 use super::page_preview::PreviewOnHover as _;
-use super::search::{highlighted, snippet};
+use super::search::snippet;
 
 /// One line to show under a note: where clicking goes, the text, what to highlight.
 #[derive(Clone, Debug)]
@@ -43,6 +43,52 @@ fn mention(text: &str, range: Range<usize>) -> Mention {
     Mention { offset: range.start, text: t, hl }
 }
 
+/// A link as it reads in the note: its alias or the note's name.
+fn link_text(source: &str, l: &LinkRef) -> String {
+    let alias = if l.markdown { source.split_once("](").map(|(t, _)| t.trim_start_matches(['!', '['])) } else { source.trim_end_matches("]]").split_once('|').map(|(_, t)| t) };
+    match alias.map(str::trim) {
+        Some(t) if !t.is_empty() => t.to_string(),
+        _ => match l.target.split_once('#') {
+            Some((note, sub)) if !note.is_empty() && !sub.starts_with('^') => format!("{} > {sub}", display_name(note)),
+            Some((note, _)) if !note.is_empty() => display_name(note),
+            _ => display_name(&l.target),
+        },
+    }
+}
+
+/// The line of link `at` of a note: its links as they read, without the marks of a list item,
+/// task, quote or heading.
+fn link_mention(text: &str, links: &[LinkRef], at: usize) -> Mention {
+    let l = &links[at];
+    let start = line_start(text, l.range.start);
+    let end = text[l.range.end..].find('\n').map_or(text.len(), |i| l.range.end + i);
+    let mut from = start;
+    while let Some(mark) = ["- [ ] ", "- [x] ", "- ", "* ", "+ ", "> ", "#", " ", "\t"].iter().find(|m| text[from..l.range.start].starts_with(**m)) {
+        from += mark.len();
+    }
+    let (mut line, mut hl) = (String::new(), 0..0);
+    for (i, k) in links.iter().enumerate() {
+        // not on this line, or inside the link before it
+        if k.range.start < from || k.range.end > end {
+            continue;
+        }
+        line.push_str(&text[from..k.range.start]);
+        let shown = link_text(&text[k.range.clone()], k);
+        if i == at {
+            hl = line.len()..line.len() + shown.len();
+        }
+        line.push_str(&shown);
+        from = k.range.end;
+    }
+    line.push_str(&text[from..end]);
+    // short lines whole, long ones around the link
+    if hl.start > 80 || line.len() > 200 {
+        let (t, hl) = snippet(&line, 0, std::slice::from_ref(&hl));
+        return Mention { offset: l.range.start, text: t, hl };
+    }
+    Mention { offset: l.range.start, text: line.trim_end().to_string(), hl: vec![hl] }
+}
+
 fn sort_by_name(g: &mut Grouped) {
     let key = |p: &str| fold(p.rsplit('/').next().unwrap_or(p));
     g.sort_by(|a, b| key(&a.0).cmp(&key(&b.0)).then(a.0.cmp(&b.0)));
@@ -56,8 +102,10 @@ pub fn linked(idx: &VaultIndex, rel: &str) -> Grouped {
             continue; // links within the note itself
         }
         let (Some(meta), Some(text)) = (idx.note(&b.source), idx.text(&b.source)) else { continue };
-        let Some(l) = meta.links.get(b.link) else { continue };
-        let m = mention(text, l.range.clone());
+        if b.link >= meta.links.len() {
+            continue;
+        }
+        let m = link_mention(text, &meta.links, b.link);
         match out.iter_mut().find(|(s, _)| *s == b.source) {
             Some((_, v)) => v.push(m),
             None => out.push((b.source.clone(), vec![m])),
@@ -138,9 +186,11 @@ fn section_header(id: impl Into<ElementId>, title: String, open: bool, cx: &App)
     let muted = cx.theme().muted_foreground;
     h_flex()
         .id(id)
+        .flex_none()
         .gap_1()
+        .px(crate::ui::r(4.))
         .py_1()
-        .text_xs()
+        .text_size(crate::ui::r(13.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(muted)
         .cursor_pointer()
@@ -158,50 +208,86 @@ impl XSmall for gpui_kit::component::Icon {
     }
 }
 
-/// Mentions grouped by note: the note's name (opens it), then each line (opens it there).
+/// Mentions grouped by note, a card each: the note's name (opens it), then each line (opens it
+/// there).
 fn render_grouped(prefix: &'static str, g: &Grouped, ws: &WorkspaceHandle, cx: &App) -> Vec<AnyElement> {
+    use crate::ui::{p, r};
     let theme = cx.theme();
-    let (fg, muted, mark) = (theme.foreground, theme.muted_foreground, theme.warning.opacity(0.35));
-    let mut rows = Vec::new();
+    let (muted, link) = (theme.muted_foreground, theme.link);
+    let as_link = HighlightStyle { color: Some(link), underline: Some(UnderlineStyle { thickness: px(1.), color: Some(link.opacity(0.45)), wavy: false }), ..Default::default() };
+    let mut cards = Vec::new();
     for (i, (path, ms)) in g.iter().enumerate() {
         let (ws1, p1) = (ws.clone(), path.clone());
-        rows.push(
-            h_flex()
-                .id((prefix, i * 1000))
-                .gap_2()
-                .pt_1()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(fg)
-                .cursor_pointer()
-                .child(div().truncate().child(display_name(path)))
-                .child(div().text_xs().text_color(muted).child(ms.len().to_string()))
-                .preview_on_hover(ws, path, "")
-                .on_click(move |ev, w, cx| ws1.open(&p1, OpenAt::Keep, ev.modifiers().secondary(cx), w, cx))
-                .into_any_element(),
-        );
-        for (j, m) in ms.iter().enumerate().take(50) {
+        let name = h_flex()
+            .id((prefix, i * 1000))
+            .gap(r(6.))
+            .px(r(12.))
+            .pb(r(1.))
+            .text_size(r(13.5))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .child(div().min_w_0().truncate().child(display_name(path)))
+            .when(ms.len() > 1, |d| d.child(div().text_size(r(12.)).font_weight(FontWeight::NORMAL).text_color(muted).child(ms.len().to_string())))
+            .preview_on_hover(ws, path, "")
+            .on_click(move |ev, w, cx| ws1.open(&p1, OpenAt::Keep, ev.modifiers().secondary(cx), w, cx));
+        let lines = ms.iter().enumerate().take(50).map(|(j, m)| {
             let (ws2, p2, off) = (ws.clone(), path.clone(), m.offset);
-            rows.push(
-                div()
-                    .id((prefix, i * 1000 + j + 1))
-                    .pl_3()
-                    .py_0p5()
-                    .text_xs()
-                    .text_color(fg)
-                    .cursor_pointer()
-                    .rounded_sm()
-                    .hover(|s| s.bg(theme.list_hover))
-                    .child(highlighted(m.text.clone(), &m.hl, mark))
-                    .on_click(move |ev, w, cx| ws2.open(&p2, OpenAt::Offset(off), ev.modifiers().secondary(cx), w, cx))
-                    .into_any_element(),
-            );
-        }
+            let text = StyledText::new(m.text.clone()).with_highlights(m.hl.iter().map(|h| (h.clone(), as_link)));
+            div()
+                .id((prefix, i * 1000 + j + 1))
+                .px(r(12.))
+                .py(r(1.))
+                .text_size(r(13.))
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.list_hover))
+                .child(text)
+                .on_click(move |ev, w, cx| ws2.open(&p2, OpenAt::Offset(off), ev.modifiers().secondary(cx), w, cx))
+        });
+        cards.push(v_flex().flex_none().w_full().py(r(10.)).border_1().border_color(theme.border).rounded(p(cx, 10.)).overflow_hidden().child(name).children(lines).into_any_element());
     }
-    rows
+    cards
+}
+
+fn none(cx: &App) -> Div {
+    div().px(crate::ui::r(8.)).text_size(crate::ui::r(13.)).text_color(cx.theme().muted_foreground).child("No note links here yet.")
 }
 
 type CacheKey = (String, u64, u64);
+
+/// The mentions of the note on screen, looked up once per note and index generation.
+#[derive(Default)]
+struct Mentions(RefCell<Option<Found>>);
+
+struct Found {
+    note: String,
+    generation: u64,
+    linked: Rc<Grouped>,
+    /// Looked up only when asked for.
+    unlinked: Option<Rc<Grouped>>,
+}
+
+impl Mentions {
+    fn with<T>(&self, v: &ViewCtx, rel: &str, f: impl FnOnce(&mut Found, &VaultIndex) -> T) -> T {
+        let vault = v.vault.borrow();
+        let idx = &vault.index;
+        let mut found = self.0.borrow_mut();
+        if found.as_ref().is_none_or(|f| f.note != rel || f.generation != idx.generation()) {
+            let g = linked(idx, rel);
+            if std::env::var_os("TEPHRA_SCRIPT").is_some() {
+                println!("BACKLINKS {rel} linked={:?}", g.iter().map(|(p, m)| (p.as_str(), m.len())).collect::<Vec<_>>());
+            }
+            *found = Some(Found { note: rel.to_string(), generation: idx.generation(), linked: Rc::new(g), unlinked: None });
+        }
+        f(found.as_mut().expect("just filled"), idx)
+    }
+    fn linked(&self, v: &ViewCtx, rel: &str) -> Rc<Grouped> {
+        self.with(v, rel, |f, _| f.linked.clone())
+    }
+    fn unlinked(&self, v: &ViewCtx, rel: &str) -> Rc<Grouped> {
+        self.with(v, rel, |f, idx| f.unlinked.get_or_insert_with(|| Rc::new(unlinked(idx, rel))).clone())
+    }
+}
 
 pub struct Backlinks {
     manifest: PluginManifest,
@@ -214,7 +300,8 @@ impl Backlinks {
                 id: "backlinks",
                 name: "Backlinks",
                 version: "0.1.0",
-                description: "Notes that link to the active note, and unlinked mentions of its name (right sidebar).",
+                description: "Notes that link here, and mentions of the name.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -228,37 +315,24 @@ impl Plugin for Backlinks {
         &self.manifest
     }
     fn on_load(&mut self, _: &Map<String, Value>, reg: &mut Registrar) {
-        let cache: Rc<RefCell<Option<(CacheKey, Rc<Grouped>, Option<Rc<Grouped>>)>>> = Rc::default();
+        let found: Rc<Mentions> = Rc::default();
         let show_unlinked = Rc::new(Cell::new(false));
+        let (counted, below) = (found.clone(), found.clone());
         reg.sidebar_view(SidebarView {
             id: "backlinks".into(),
             title: "Backlinks".into(),
             icon: gpui_kit::assets::IconName::ArrowDownLeft,
             side: Side::Right,
+            tab: Some("Links"),
+            count: Some(Rc::new(move |v, _| v.active_note.as_ref().map_or(0, |rel| counted.linked(v, rel).iter().map(|(_, m)| m.len()).sum()))),
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
-                let (Some(rel), vault) = (v.active_note.clone(), v.vault.clone()) else {
+                let Some(rel) = v.active_note.clone() else {
                     return div().text_sm().child("No note open").into_any_element();
                 };
-                let generation = vault.borrow().index.generation();
-                let key = (rel.clone(), generation, 0);
                 let want_unlinked = show_unlinked.get();
-                let (linked_g, unlinked_g) = {
-                    let mut c = cache.borrow_mut();
-                    let stale = c.as_ref().is_none_or(|(k, _, _)| *k != key);
-                    if stale {
-                        let idx = &vault.borrow().index;
-                        let g = linked(idx, &rel);
-                        if std::env::var_os("TEPHRA_SCRIPT").is_some() {
-                            println!("BACKLINKS {rel} linked={:?}", g.iter().map(|(p, m)| (p.as_str(), m.len())).collect::<Vec<_>>());
-                        }
-                        *c = Some((key.clone(), Rc::new(g), None));
-                    }
-                    let entry = c.as_mut().unwrap();
-                    if want_unlinked && entry.2.is_none() {
-                        entry.2 = Some(Rc::new(unlinked(&vault.borrow().index, &rel)));
-                    }
-                    (entry.1.clone(), entry.2.clone().filter(|_| want_unlinked))
-                };
+                let linked_g = found.linked(v, &rel);
+                let unlinked_g = want_unlinked.then(|| found.unlinked(v, &rel));
                 let count = |g: &Grouped| g.iter().map(|(_, m)| m.len()).sum::<usize>();
                 let toggle = show_unlinked.clone();
                 let mut col = v_flex()
@@ -266,16 +340,15 @@ impl Plugin for Backlinks {
                     .size_full()
                     .overflow_y_scroll()
                     .restrict_scroll_to_axis()
-                    .gap_0p5()
-                    .child(section_header("bl-linked", format!("Linked mentions ({})", count(&linked_g)), true, cx))
+                    .gap(crate::ui::r(8.))
+                    .child(div().flex_none().px(crate::ui::r(8.)).pt(crate::ui::r(4.)).text_size(crate::ui::r(13.)).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground).child("Linked mentions"))
                     .children(render_grouped("bl-l", &linked_g, &v.workspace, cx))
-                    .when(linked_g.is_empty(), |d| d.child(div().pl_3().text_xs().text_color(cx.theme().muted_foreground).child("No backlinks found.")));
+                    .when(linked_g.is_empty(), |d| d.child(none(cx)));
                 col = col.child(
                     section_header("bl-unlinked", match &unlinked_g {
                         Some(g) => format!("Unlinked mentions ({})", count(g)),
                         None => "Unlinked mentions".into(),
                     }, want_unlinked, cx)
-                    .mt_2()
                     .on_click(move |_, _, cx| {
                         toggle.set(!toggle.get());
                         cx.refresh_windows();
@@ -285,6 +358,20 @@ impl Plugin for Backlinks {
                     col = col.children(render_grouped("bl-u", g, &v.workspace, cx));
                 }
                 col.into_any_element()
+            }),
+        });
+        reg.sidebar_view(SidebarView {
+            id: "mentions".into(),
+            title: "Linked mentions".into(),
+            icon: gpui_kit::assets::IconName::ArrowDownLeft,
+            side: Side::Right,
+            tab: Some("Outline"),
+            count: None,
+            extra: true,
+            render: Rc::new(move |v: &ViewCtx, _, cx| {
+                let Some(rel) = &v.active_note else { return div().into_any_element() };
+                let g = below.linked(v, rel);
+                v_flex().gap(crate::ui::r(8.)).children(render_grouped("mentions", &g, &v.workspace, cx)).when(g.is_empty(), |d| d.child(none(cx))).into_any_element()
             }),
         });
     }
@@ -301,7 +388,8 @@ impl OutgoingLinks {
                 id: "outgoing-links",
                 name: "Outgoing links",
                 version: "0.1.0",
-                description: "Notes and files the active note links to or embeds (right sidebar).",
+                description: "Where this note leads.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -322,6 +410,9 @@ impl Plugin for OutgoingLinks {
             title: "Outgoing links".into(),
             icon: gpui_kit::assets::IconName::ArrowUpRight,
             side: Side::Right,
+            tab: Some("Links"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let (Some(rel), vault, Some(ed)) = (v.active_note.clone(), v.vault.clone(), v.editor.clone()) else {
                     return div().text_sm().child("No note open").into_any_element();
@@ -343,14 +434,7 @@ impl Plugin for OutgoingLinks {
                 let rows = links.iter().enumerate().map(|(i, (target, ok, embed, n))| {
                     let (ws, t, ok) = (v.workspace.clone(), target.clone(), *ok);
                     let label = if ok && is_note(target) { display_name(target) } else { target.rsplit('/').next().unwrap_or(target).to_string() };
-                    h_flex()
-                        .id(("out", i))
-                        .gap_2()
-                        .py_0p5()
-                        .text_sm()
-                        .cursor_pointer()
-                        .rounded_sm()
-                        .hover(|s| s.bg(theme.list_hover))
+                    crate::ui::list_row(("out", i), 0, false, cx)
                         .text_color(if ok { theme.foreground } else { theme.muted_foreground })
                         .child(gpui_kit::component::Icon::new(if *embed { gpui_kit::assets::IconName::Image } else { gpui_kit::assets::IconName::Link }).xsmall_icon().text_color(theme.muted_foreground))
                         .child(div().flex_1().min_w_0().truncate().child(label))
@@ -372,7 +456,7 @@ impl Plugin for OutgoingLinks {
                     .size_full()
                     .overflow_y_scroll()
                     .restrict_scroll_to_axis()
-                    .child(div().pb_1().text_xs().text_color(theme.muted_foreground).child(if links.is_empty() {
+                    .child(div().px(crate::ui::r(8.)).pb_1().text_size(crate::ui::r(13.)).text_color(theme.muted_foreground).child(if links.is_empty() {
                         "No outgoing links.".to_string()
                     } else if unresolved > 0 {
                         format!("{} links, {} not created yet", links.len(), unresolved)
@@ -404,6 +488,15 @@ mod tests {
     }
 
     #[test]
+    fn mentions_read_like_the_note() {
+        let (root, idx) = vault(&[("A.md", "a"), ("C.md", "- [ ] Compare [[A|this]] with [[B#Part]]\n> ## See [the note](A.md)")]);
+        let l = linked(&idx, "A.md");
+        let texts: Vec<(&str, &str)> = l[0].1.iter().map(|m| (m.text.as_str(), &m.text[m.hl[0].clone()])).collect();
+        assert_eq!(texts, vec![("Compare this with B > Part", "this"), ("See the note", "the note")]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn linked_unlinked_and_outgoing() {
         let (root, idx) = vault(&[
             ("Grafi.md", "# Grafi\n[[#Sez]] e [[Alberi]]"),
@@ -413,7 +506,8 @@ mod tests {
         let l = linked(&idx, "Grafi.md");
         let summary: Vec<(&str, usize)> = l.iter().map(|(p, m)| (p.as_str(), m.len())).collect();
         assert_eq!(summary, vec![("A/Alberi.md", 2), ("B.md", 1)]);
-        assert_eq!(&l[0].1[0].text[l[0].1[0].hl[0].clone()], "[[Grafi#^b1]]");
+        assert_eq!(&l[0].1[0].text[l[0].1[0].hl[0].clone()], "Grafi");
+        assert_eq!((l[0].1[0].text.as_str(), l[1].1[0].text.as_str()), ("Vedi Grafi.", "Parlo di grafi, non di altro."));
         let u = unlinked(&idx, "Grafi.md");
         let summary: Vec<(&str, usize)> = u.iter().map(|(p, m)| (p.as_str(), m.len())).collect();
         assert_eq!(summary, vec![("A/Alberi.md", 2), ("B.md", 1)], "whole words, links excluded, 'grafico' excluded");

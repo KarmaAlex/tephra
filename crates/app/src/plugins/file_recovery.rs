@@ -198,7 +198,8 @@ impl FileRecovery {
                 id: "file-recovery",
                 name: "File recovery",
                 version: "0.1.0",
-                description: "Local snapshots of your notes (kept on this computer, not synced), to recover lost text.",
+                description: "Local snapshots of your notes.",
+                group: PluginGroup::Export,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "intervalMinutes", label: "Snapshot interval", description: "Minutes between two snapshots of a note while you edit it.", kind: SettingKind::Number, default: Value::from(5) },

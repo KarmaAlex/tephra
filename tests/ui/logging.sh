@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Logging: every session writes logs/latest.log in the per-user folder, the previous one is renamed
 # after the time it began, and only the configured number of past logs is kept. The level and the
-# number are changed in Settings → Logging. No log ever contains note text.
+# number are changed in Settings → Advanced. No log ever contains note text.
 # SHOT=<dir> saves a screenshot.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -25,21 +25,17 @@ key ctrl-s
 wait 400
 key ctrl-,
 wait 1500
-click 300 159
-wait 300
-type logging
-wait 1200
-bounds settings:logging-level:field
+clickk settings-page:advanced
+wait 600
+bounds settings:detail:field
 bounds settings:past-logs-to-keep:field
 ${SHOT:+shot $SHOT/logging.png}
 clickk settings:past-logs-to-keep:field
-key ctrl-a
-type 99
-wait 300
-key ctrl-a
-type 2
-wait 300
-clickk settings:logging-level:field
+wait 400
+key down 2
+key enter
+wait 400
+clickk settings:detail:field
 wait 400
 key down 4
 key enter
@@ -51,7 +47,7 @@ wait 500
 quit
 SCRIPT
 OUT=$(run); echo "$OUT"
-grep -q 'field none' <<<"$OUT" && fail "the Logging page was not drawn"
+grep -q 'field none' <<<"$OUT" && fail "the Advanced page was not drawn"
 has 'INFO  tephra: Tephra [0-9]+\.[0-9]+'
 has 'INFO  tephra: system: '
 has "INFO .*opening vault: $V"

@@ -8,8 +8,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{v_flex, ActiveTheme as _};
 use gpui_kit::*;
 use tephra_core::markdown::{parse_blocks, BlockKind};
 use tephra_core::Selection;
@@ -44,7 +43,8 @@ impl Outline {
                 id: "outline",
                 name: "Outline",
                 version: "0.1.0",
-                description: "Headings of the active note; click one to jump to it (right sidebar).",
+                description: "The headings of the note.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -65,6 +65,9 @@ impl Plugin for Outline {
             title: "Outline".into(),
             icon: gpui_kit::assets::IconName::ListTree,
             side: Side::Right,
+            tab: Some("Outline"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let Some(editor) = v.editor.clone() else { return div().text_sm().child("No note open").into_any_element() };
                 let (key, caret) = {
@@ -86,17 +89,8 @@ impl Plugin for Outline {
                 let cur = current(&hs, caret);
                 let rows = hs.iter().enumerate().map(|(i, (level, text, off))| {
                     let (editor, off) = (editor.clone(), *off);
-                    div()
-                        .id(("outline", i))
-                        .pl(crate::ui::r(14. * (level - top) as f32 + 4.))
-                        .py_0p5()
-                        .text_sm()
-                        .truncate()
-                        .cursor_pointer()
-                        .rounded_sm()
-                        .when(cur != Some(i), |d| d.hover(|s| s.bg(theme.list_hover)))
-                        .when(cur == Some(i), |d| d.bg(theme.primary.opacity(0.25)))
-                        .child(text.clone())
+                    crate::ui::list_row(("outline", i), (level - top) as usize, cur == Some(i), cx)
+                        .child(div().min_w_0().truncate().child(text.clone()))
                         .on_click(move |_, window, cx| {
                             editor.update(cx, |e, cx| {
                                 window.focus(&e.focus, cx);
@@ -104,7 +98,7 @@ impl Plugin for Outline {
                             });
                         })
                 });
-                v_flex().id("outline").size_full().overflow_y_scroll().restrict_scroll_to_axis().children(rows).into_any_element()
+                v_flex().id("outline").size_full().gap(px(1.)).overflow_y_scroll().restrict_scroll_to_axis().children(rows).into_any_element()
             }),
         });
     }
@@ -160,7 +154,8 @@ impl TagPane {
                 id: "tag-pane",
                 name: "Tags",
                 version: "0.1.0",
-                description: "All tags in the vault with their counts; click one to search for it (right sidebar).",
+                description: "All tags with their counts.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![SettingSpec {
                     key: "sortByCount",
@@ -187,7 +182,10 @@ impl Plugin for TagPane {
             id: "tags".into(),
             title: "Tags".into(),
             icon: gpui_kit::assets::IconName::Tags,
-            side: Side::Right,
+            side: Side::Left,
+            tab: Some("Tags"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let vault = v.vault.clone();
                 let generation = vault.borrow().index.generation();
@@ -204,21 +202,12 @@ impl Plugin for TagPane {
                 }
                 let items = rows.iter().enumerate().map(|(i, (depth, full, name, count))| {
                     let (ws, q) = (v.workspace.clone(), format!("tag:#{full}"));
-                    h_flex()
-                        .id(("tag", i))
-                        .pl(crate::ui::r(14. * *depth as f32 + 4.))
-                        .pr_1()
-                        .py_0p5()
-                        .gap_2()
-                        .text_sm()
-                        .cursor_pointer()
-                        .rounded_sm()
-                        .hover(|s| s.bg(theme.list_hover))
+                    crate::ui::list_row(("tag", i), *depth, false, cx)
                         .child(div().flex_1().min_w_0().truncate().child(format!("#{name}")))
                         .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string()))
                         .on_click(move |_, _, cx| ws.show_view(super::search::VIEW, Some(q.clone()), cx))
                 });
-                v_flex().id("tags").size_full().overflow_y_scroll().restrict_scroll_to_axis().children(items).into_any_element()
+                v_flex().id("tags").size_full().gap(px(1.)).overflow_y_scroll().restrict_scroll_to_axis().children(items).into_any_element()
             }),
         });
     }

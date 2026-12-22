@@ -13,7 +13,7 @@ use super::PluginHost;
 use crate::fuzzy;
 
 /// (command id, shown name "Plugin: Command", hotkey) of every registered command.
-fn all_commands(cx: &App) -> Vec<(String, String, Option<String>, Action)> {
+pub fn all_commands(cx: &App) -> Vec<(String, String, Option<String>, Action)> {
     let Some(h) = cx.try_global::<PluginHost>() else { return Vec::new() };
     let mut out: Vec<(String, String, Option<String>, Action)> = h
         .reg
@@ -24,11 +24,11 @@ fn all_commands(cx: &App) -> Vec<(String, String, Option<String>, Action)> {
                 Some(pn) => format!("{pn}: {}", c.name),
                 None => c.name.clone(),
             };
-            (c.id.clone(), name, c.hotkey.clone(), c.run.clone())
+            (c.id.clone(), name, h.hotkeys_of(c).into_iter().next(), c.run.clone())
         })
         .collect();
     // every sidebar view can be shown from here ("Backlinks: Show backlinks")
-    for (p, v) in &h.reg.sidebar_views {
+    for (p, v) in h.reg.sidebar_views.iter().filter(|(_, v)| !v.extra) {
         let id = v.id.clone();
         let run: Action = Rc::new(move |a: &mut ActionCtx| {
             if let Some(ws) = a.workspace() {
@@ -66,7 +66,8 @@ impl CommandPalette {
                 id: "command-palette",
                 name: "Command palette",
                 version: "0.1.0",
-                description: "Run any command by name (Ctrl+P).",
+                description: "Run any command by name.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -110,8 +111,7 @@ impl Plugin for CommandPalette {
             });
             picker::open("Type a command…", items, pick, a.window, a.cx);
         });
-        reg.command(Command { id: "open".into(), name: "Open command palette".into(), hotkey: Some("ctrl-p".into()), run: open.clone() });
-        reg.ribbon(RibbonItem { id: "open".into(), icon: gpui_kit::assets::IconName::SquareTerminal, tooltip: "Command palette (Ctrl+P)".into(), run: open });
+        reg.command(Command { id: "open".into(), name: "Open command palette".into(), hotkey: Some("ctrl-p".into()), run: open });
     }
 }
 

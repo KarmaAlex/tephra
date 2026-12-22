@@ -9,8 +9,9 @@
 //!
 //! Everything else (rules that style elements directly, `@media`, `@font-face`, …) is ignored
 //! and counted, per file, for Settings → Appearance. Under it all sit built-in light and dark
-//! variables following Obsidian's default theme (the default look); the bundled Tephra theme
-//! (dark and light variants, embedded from `themes/`) is a secondary choice. Choices live in
+//! variables following Obsidian's default theme. With no theme chosen, [`DEFAULT_LOOK`] adjusts
+//! them for readability. The bundled themes ([`BUILTIN_THEMES`], each with a dark and a light
+//! variant, embedded from `themes/`) are offered next to the installed ones. Choices live in
 //! `.tephra/app.json` (`baseTheme`, `cssTheme`, `enabledCssSnippets`); the defaults come from
 //! `.obsidian/appearance.json` (read, never written).
 //!
@@ -63,6 +64,7 @@ body {
   --background-secondary: var(--color-base-20);
   --background-secondary-alt: var(--color-base-05);
   --background-modifier-border: var(--color-base-30);
+  --menu-background: var(--background-secondary);
   --background-modifier-border-hover: var(--color-base-35);
   --text-normal: var(--color-base-100);
   --text-muted: var(--color-base-70);
@@ -81,10 +83,12 @@ body {
   --blockquote-border-thickness: 2px;
   --hr-color: var(--background-modifier-border);
   --hr-thickness: 2px;
+  --checklist-done-decoration: line-through;
   --table-border-width: 1px;
   --table-border-color: var(--background-modifier-border);
   --table-header-background: transparent;
   --table-header-weight: 600;
+  --table-column-border-width: var(--table-border-width);
   --table-white-space: normal;
   --font-text-size: 16px;
   --h1-size: 1.618em; --h2-size: 1.462em; --h3-size: 1.318em; --h4-size: 1.188em; --h5-size: 1.076em; --h6-size: 1em;
@@ -93,16 +97,32 @@ body {
   --tab-background-active: var(--background-primary);
   --titlebar-background: var(--background-secondary);
   --ribbon-background: var(--background-secondary);
+  --callout-default: var(--color-blue-rgb); --callout-info: var(--color-blue-rgb); --callout-todo: var(--color-blue-rgb);
+  --callout-summary: var(--color-cyan-rgb); --callout-tip: var(--color-cyan-rgb); --callout-important: var(--color-cyan-rgb);
+  --callout-success: var(--color-green-rgb); --callout-question: var(--color-orange-rgb); --callout-warning: var(--color-orange-rgb);
+  --callout-fail: var(--color-red-rgb); --callout-error: var(--color-red-rgb); --callout-bug: var(--color-red-rgb);
+  --callout-example: var(--color-purple-rgb); --callout-quote: 158, 158, 158;
 }
 "#;
 
-/// Themes bundled with the app (name, CSS), embedded from `themes/` at the repo root. They are
-/// secondary choices, listed in Settings → Appearance next to the default (Obsidian's own light
-/// and dark variables below); an installed theme of the same name
+/// The default look: what [`BASE`] needs for text and controls to be readable. Kept apart from it
+/// because installed themes are written against Obsidian's own values, and look wrong over others.
+const DEFAULT_LOOK: &str = include_str!("../../../themes/Default/theme.css");
+
+/// Themes bundled with the app (name, CSS), embedded from `themes/` at the repo root and listed in
+/// Settings → Appearance after the default look; an installed theme of the same name
 /// (`<config dir>/themes/<name>/theme.css`) overrides the bundled one. Each bundled theme carries
 /// both variants: its `.theme-dark` rules apply when the base color scheme is dark, its
 /// `.theme-light` ones when it is light.
-pub const BUILTIN_THEMES: &[(&str, &str)] = &[("Tephra", include_str!("../../../themes/Tephra/theme.css"))];
+///
+/// "Catppuccin Macchiato" is named by its flavour because "Catppuccin" is a popular community
+/// theme, which would replace it.
+pub const BUILTIN_THEMES: &[(&str, &str)] = &[
+    ("Tephra", include_str!("../../../themes/Tephra/theme.css")),
+    ("Catppuccin Macchiato", include_str!("../../../themes/Catppuccin Macchiato/theme.css")),
+    ("Tidepool", include_str!("../../../themes/Tidepool/theme.css")),
+    ("Heather", include_str!("../../../themes/Heather/theme.css")),
+];
 
 /// Where a theme's CSS comes from.
 enum ThemeSrc {
@@ -314,14 +334,15 @@ impl ThemeCss {
     /// read from (None: only the bundled ones).
     fn load_from(themes: Option<&Path>, root: &Path, css_theme: &str, enabled: &[String], generation: u64) -> Self {
         let mut me = ThemeCss { root: root.to_path_buf(), generation, ..Default::default() };
-        let mut base = Layered::default();
-        me.add_sheet(&parse_sheet(BASE), &mut base, &mut Report::default(), true);
-        me.global.push(base);
+        me.add_layer(BASE);
+        if css_theme.is_empty() {
+            me.add_layer(DEFAULT_LOOK);
+        }
         let installed = installed_themes(themes, root);
+        // the bundled ones first, then the installed ones by name
         let mut names: Vec<String> = BUILTIN_THEMES.iter().map(|(n, _)| (*n).to_string()).collect();
         let extra: Vec<String> = installed.keys().filter(|n| !names.contains(n)).cloned().collect();
         names.extend(extra);
-        names.sort();
         me.themes = names;
         let mut files: Vec<(String, ThemeSrc, bool, bool)> = Vec::new();
         if !css_theme.is_empty() {
@@ -350,6 +371,13 @@ impl ThemeCss {
             me.reports.push(report);
         }
         me
+    }
+
+    /// Puts a built-in sheet on top of the ones already there, without a report.
+    fn add_layer(&mut self, css: &str) {
+        let mut layer = Layered::default();
+        self.add_sheet(&parse_sheet(css), &mut layer, &mut Report::default(), true);
+        self.global.push(layer);
     }
 
     fn add_sheet(&mut self, sheet: &Sheet, global: &mut Layered, report: &mut Report, enabled: bool) {
@@ -446,6 +474,84 @@ impl ThemeCss {
     }
 }
 
+// ---- previews ---------------------------------------------------------------------------
+
+/// The colours that show what a theme looks like, for Settings → Appearance.
+#[derive(Clone, Debug)]
+pub struct Swatch {
+    /// The `cssTheme` value ("" is the default look).
+    pub theme: String,
+    pub page: Hsla,
+    pub side: Hsla,
+    pub edge: Hsla,
+    pub text: Hsla,
+    pub link: Hsla,
+    pub accent: Hsla,
+}
+
+impl Swatch {
+    fn of(theme: &str, css: &str, dark: bool) -> Self {
+        let mut t = ThemeCss::default();
+        t.add_layer(BASE);
+        t.add_layer(css);
+        let c = |n: &str| t.color(n, dark, &[]).unwrap_or(gpui_kit::transparent_black());
+        Swatch {
+            theme: theme.to_string(),
+            page: c("--background-primary"),
+            side: c("--background-secondary"),
+            edge: c("--background-modifier-border"),
+            text: c("--text-normal"),
+            link: c("--link-color"),
+            accent: c("--interactive-accent"),
+        }
+    }
+}
+
+/// A theme's name where there is little room: the flavour is left out, because the light variant
+/// has another one.
+pub fn short_name(theme: &str) -> &str {
+    theme.strip_suffix(" Macchiato").unwrap_or(theme)
+}
+
+/// An installed theme file as it was read: its path, when it was modified, and the mode.
+type SwatchKey = (PathBuf, Option<std::time::SystemTime>, bool);
+
+thread_local! {
+    /// The list for a (theme generation, dark): the settings window asks for it on every frame.
+    static SWATCHES: std::cell::RefCell<Option<((u64, bool), std::rc::Rc<Vec<Swatch>>)>> = Default::default();
+    /// Installed themes can be large, so a file is parsed again only when it changed.
+    static INSTALLED_SWATCHES: std::cell::RefCell<HashMap<SwatchKey, Swatch>> = Default::default();
+}
+
+/// A preview of every theme on offer, in the light or dark colours the app shows: the default look,
+/// the bundled themes, then the installed ones.
+pub fn swatches(cx: &App) -> std::rc::Rc<Vec<Swatch>> {
+    use gpui_kit::component::ActiveTheme as _;
+    let key = (generation(cx), cx.theme().is_dark());
+    if let Some(hit) = SWATCHES.with(|s| s.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone())) {
+        return hit;
+    }
+    let dark = key.1;
+    let mut out = vec![Swatch::of("", DEFAULT_LOOK, dark)];
+    if let Some(t) = cx.try_global::<ThemeCss>() {
+        let installed = installed_themes(themes_dir().as_deref(), &t.root);
+        for name in &t.themes {
+            if let Some(path) = installed.get(name) {
+                let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                out.push(INSTALLED_SWATCHES.with(|s| {
+                    let parse = || Swatch::of(name, &std::fs::read_to_string(path).unwrap_or_default(), dark);
+                    s.borrow_mut().entry((path.clone(), modified, dark)).or_insert_with(parse).clone()
+                }));
+            } else if let Some((_, css)) = BUILTIN_THEMES.iter().find(|(n, _)| n == name) {
+                out.push(Swatch::of(name, css, dark));
+            }
+        }
+    }
+    let out = std::rc::Rc::new(out);
+    SWATCHES.with(|s| *s.borrow_mut() = Some((key, out.clone())));
+    out
+}
+
 // ---- settings and application ---------------------------------------------------------
 
 /// `system`, `light` or `dark` (ours, else Obsidian's `theme`: obsidian = dark, moonstone = light).
@@ -527,9 +633,13 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         c("--text-selection"),
         c("--link-color"),
     );
+    // outlines of text boxes, dropdowns and the like: stronger than a separator, because they are
+    // what shows that there is a control
+    let edge = c("--background-modifier-border-hover");
     let accent_hover = c("--interactive-accent-hover");
     let on_accent = c("--text-on-accent");
     let tab_active = c("--tab-background-active");
+    let menu = c("--menu-background");
     let scale = ui_scale(cx);
     Theme::update(cx, |th| {
         // the rem size: every rem-based size (text, buttons, our layout) follows the UI scale
@@ -545,7 +655,7 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         set(&mut k.foreground, fg);
         set(&mut k.muted_foreground, muted);
         set(&mut k.border, border);
-        set(&mut k.input, border);
+        set(&mut k.input, edge.or(border));
         set(&mut k.sidebar, bg2);
         set(&mut k.sidebar_foreground, fg);
         set(&mut k.sidebar_border, border);
@@ -557,7 +667,7 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         set(&mut k.tab_active, tab_active.or(bg));
         set(&mut k.tab_active_foreground, fg);
         set(&mut k.tab_foreground, muted);
-        set(&mut k.popover, bg);
+        set(&mut k.popover, menu.or(bg));
         set(&mut k.popover_foreground, fg);
         set(&mut k.primary, accent);
         set(&mut k.primary_hover, accent_hover.or(accent));
@@ -573,10 +683,17 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         // list rows paint these at full opacity in both modes, unlike ghost buttons
         let row = hover.map(|h| button_hover(h, false));
         set(&mut k.list_hover, row);
-        set(&mut k.list_active, row);
+        let chosen = accent.map(|a| a.opacity(0.18));
+        set(&mut k.list_active, chosen);
+        set(&mut k.sidebar_accent, chosen);
+        set(&mut k.sidebar_accent_foreground, fg);
         set(&mut k.muted, bg2);
         set(&mut k.secondary, bg2);
         set(&mut k.secondary_foreground, fg);
+        set(&mut k.button_foreground, fg);
+        set(&mut k.button_secondary_foreground, fg);
+        // a button whose menu is open
+        set(&mut k.secondary_active, accent.map(|a| a.opacity(0.22)));
         set(&mut k.switch, faint);
         // the slider's track and its handle's hover ring in one colour (a band of the old
         // track colour showed as a gap between handle and ring)
@@ -665,12 +782,19 @@ fn compute_text_style(cx: &App, classes: &[String]) -> (TextViewStyle, f32, Hsla
     let width = t.length("--table-border-width", dark, classes, body).unwrap_or(1.0);
     let border = if width <= 0.0 { gpui_kit::transparent_black() } else { c("--table-border-color").unwrap_or(s.border()) };
     let w: AbsoluteLength = px(width.max(0.0)).into();
+    // without lines between columns there is no frame either, only a line under each row
+    let columns = t.length("--table-column-border-width", dark, classes, body).unwrap_or(width) > 0.0;
+    let around: AbsoluteLength = if columns { w } else { px(0.).into() };
     let mut table = StyleRefinement::default();
-    table.border_widths = EdgesRefinement { top: Some(w), right: Some(w), bottom: Some(w), left: Some(w) };
+    table.background = Some(gpui_kit::transparent_black().into());
+    table.border_widths = EdgesRefinement { top: Some(around), right: Some(around), bottom: Some(w), left: Some(around) };
     table.border_color = Some(border);
+    if let Some(size) = t.length("--table-text-size", dark, classes, body) {
+        table.text.font_size = Some(px(size).into());
+    }
     s = s.with_table(table).with_border(border);
     let mut cell = StyleRefinement::default();
-    cell.border_color = Some(border);
+    cell.border_color = Some(if columns { border } else { gpui_kit::transparent_black() });
     if t.var("--table-white-space", dark, classes).as_deref() == Some("nowrap") {
         cell.text.white_space = Some(WhiteSpace::Nowrap);
     }
@@ -683,9 +807,22 @@ fn compute_text_style(cx: &App, classes: &[String]) -> (TextViewStyle, f32, Hsla
     if let Some(w) = t.var("--table-header-weight", dark, classes).and_then(|w| w.trim().parse::<f32>().ok()) {
         head.text.font_weight = Some(FontWeight(w));
     }
+    if let Some(color) = c("--table-header-color") {
+        head.text.color = Some(color);
+    }
+    if let Some(size) = t.length("--table-header-size", dark, classes, body) {
+        head.text.font_size = Some(px(size).into());
+    }
     s = s.with_table_head(head);
     let highlight = c("--text-highlight-bg").unwrap_or(cx.theme().yellow.opacity(0.35));
     (s, body, highlight)
+}
+
+/// Whether finished tasks are struck through.
+pub fn strike_done(cx: &App, classes: &[String]) -> bool {
+    use gpui_kit::component::ActiveTheme as _;
+    let decoration = cx.try_global::<ThemeCss>().and_then(|t| t.var("--checklist-done-decoration", cx.theme().is_dark(), classes));
+    decoration.is_none_or(|d| d.contains("line-through"))
 }
 
 /// Colour and thickness of `---` rules.
@@ -710,7 +847,7 @@ pub fn generation(cx: &App) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{button_hover, classify, Mode, Scope, ThemeCss};
-    use gpui_kit::Hsla;
+    use gpui_kit::{Hsla, Rgba};
 
     #[test]
     fn selectors() {
@@ -778,23 +915,25 @@ mod tests {
         // no theme chosen: the default look is still Obsidian's own variables
         let t = ThemeCss::load_from(Some(&themes), &dir, "", &[], 1);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#1e1e1e"));
-        assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(258, 88%, 66%)"));
-        // the bundled Tephra theme is listed as an extra choice
-        assert!(t.themes.iter().any(|n| n == "Tephra"));
+        // …with an accent white text can be read on
+        assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(258, 70%, 61%)"));
+        // the bundled themes are listed as extra choices
+        assert_eq!(t.themes, ["Tephra", "Catppuccin Macchiato", "Tidepool", "Heather"]);
         // one theme, both variants: dark variables in dark mode, light ones in light mode
         let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 2);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#1a1816"));
-        assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(16, 84%, 56%)"));
+        assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(16, 84%, 58%)"));
         assert_eq!(t.var("--color-base-00", false, &none).as_deref(), Some("#faf7f1"));
-        assert_eq!(t.var("--interactive-accent", false, &none).as_deref(), Some("hsl(15, 80%, 45%)"));
-        assert!(t.callout_color("warning", true).is_some());
-        assert!(t.callout_color("warning", false).is_some());
+        assert_eq!(t.var("--interactive-accent", false, &none).as_deref(), Some("hsl(15, 80%, 40%)"));
+        assert_eq!(t.var("--callout-warning", true, &none).as_deref(), Some("242, 138, 56"), "callouts follow the theme's palette");
+        assert_ne!(t.color("--callout-warning", true, &none), t.color("--callout-warning", false, &none));
         // an installed theme of the same name replaces the bundled one entirely
         std::fs::create_dir_all(themes.join("Tephra")).unwrap();
         std::fs::write(themes.join("Tephra/theme.css"), ".theme-dark { --color-base-00: #000001; }").unwrap();
         let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 3);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"));
         assert_eq!(t.var("--color-base-00", false, &none).as_deref(), Some("#ffffff"), "light falls back to the base theme");
+        assert_eq!(t.var("--text-faint", true, &none).as_deref(), Some("#666666"), "an installed theme gets Obsidian's own values");
         // a theme Obsidian installed in the vault is offered and applies (Obsidian compatibility)
         std::fs::create_dir_all(dir.join(".obsidian/themes/VaultOnly")).unwrap();
         std::fs::write(dir.join(".obsidian/themes/VaultOnly/theme.css"), ".theme-dark { --color-base-00: #000002; }").unwrap();
@@ -807,5 +946,69 @@ mod tests {
         let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 5);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"), "the per-user theme wins");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// WCAG contrast of two opaque colours.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let lum = |c: Rgba| {
+            let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        };
+        let (a, b) = (lum(a), lum(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// `top` painted over an opaque `under`, at `alpha` times its own opacity.
+    fn over(top: Rgba, alpha: f32, under: Rgba) -> Rgba {
+        let a = top.a * alpha;
+        let mix = |t: f32, u: f32| t * a + u * (1. - a);
+        Rgba { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1. }
+    }
+
+    #[test]
+    fn bundled_themes_are_readable() {
+        const CALLOUTS: &[&str] = &["default", "summary", "info", "todo", "tip", "important", "success", "question", "warning", "fail", "error", "bug", "example", "quote"];
+        let mut bad: Vec<String> = Vec::new();
+        for theme in std::iter::once("").chain(super::BUILTIN_THEMES.iter().map(|(n, _)| *n)) {
+            let t = ThemeCss::load_from(None, std::path::Path::new(""), theme, &[], 1);
+            for dark in [true, false] {
+                let c = |n: &str| Rgba::from(t.color(n, dark, &[]).unwrap_or_else(|| panic!("{theme}: {n} is not a colour")));
+                let mut need = |what: String, a: Rgba, b: Rgba, min: f32| {
+                    let ratio = contrast(a, b);
+                    if ratio < min {
+                        bad.push(format!("{} {}: {what} {ratio:.2} < {min}", if theme.is_empty() { "Default" } else { theme }, if dark { "dark" } else { "light" }));
+                    }
+                };
+                let (page, side, text) = (c("--background-primary"), c("--background-secondary"), c("--text-normal"));
+                for (name, bg) in [("page", page), ("sidebar", side)] {
+                    for v in ["--text-normal", "--text-muted", "--text-faint", "--link-color"] {
+                        need(format!("{v} on the {name}"), c(v), bg, 4.5);
+                    }
+                    need(format!("control outlines on the {name}"), c("--background-modifier-border-hover"), bg, 3.);
+                    need(format!("focus ring on the {name}"), c("--interactive-accent"), bg, 3.);
+                    // hovered and selected rows, as `apply` draws them
+                    let row = over(c("--background-modifier-hover"), 1.5, bg);
+                    need(format!("text on a hovered row of the {name}"), text, row, 4.5);
+                    let chosen = over(c("--interactive-accent"), 0.18, bg);
+                    need(format!("text on a selected row of the {name}"), text, chosen, 4.5);
+                    need(format!("a selected row's icon on the {name}"), c("--link-color"), chosen, 3.);
+                }
+                for v in ["--text-normal", "--text-muted"] {
+                    need(format!("{v} on a menu"), c(v), c("--menu-background"), 4.5);
+                }
+                need("text on code".into(), text, c("--code-background"), 4.5);
+                for v in ["--interactive-accent", "--interactive-accent-hover"] {
+                    need(format!("text on {v}"), c("--text-on-accent"), c(v), 4.5);
+                }
+                for v in ["--text-highlight-bg", "--text-selection"] {
+                    need(format!("text on {v}"), text, over(c(v), 1., page), 4.5);
+                }
+                for kind in CALLOUTS {
+                    let title = c(&format!("--callout-{kind}"));
+                    need(format!("{kind} callout title"), title, over(title, 0.12, page), 4.5);
+                }
+            }
+        }
+        assert!(bad.is_empty(), "too little contrast:\n{}", bad.join("\n"));
     }
 }

@@ -14,7 +14,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::tab::{Tab as TabButton, TabBar};
-use gpui_kit::component::tree::{tree, TreeItem, TreeState};
+use gpui_kit::component::tree::{TreeItem, TreeState};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -28,6 +28,13 @@ use crate::embeds::{SharedVault, Vault};
 use crate::plugins::api::{OpenAt, Side, ViewCtx, WorkspaceHandle};
 use crate::plugins::{run_action, MenuTarget, PluginHost};
 use crate::workspace_state::{Direction, Leaf, Node, Saved};
+
+mod chrome;
+mod file_tree;
+mod history;
+mod widths;
+
+use history::{History, Place};
 
 actions!(workspace, [CloseTab, NextTab, PrevTab, NewNote, NewFolder, OpenInNewTab, RenameItem, DeleteItem, DeleteActive, ToggleSidebar, ToggleRightSidebar, OpenSettings]);
 
@@ -60,6 +67,17 @@ impl Layout {
         match self {
             Layout::Pane(p) => out.push(*p),
             Layout::Split { children, .. } => children.iter().for_each(|c| c.panes(out)),
+        }
+    }
+
+    /// The pane in the top left corner of the window, or in the top right one.
+    fn corner(&self, right: bool) -> usize {
+        match self {
+            Layout::Pane(p) => *p,
+            Layout::Split { axis, children, .. } => {
+                let last = right && *axis == Axis::Horizontal;
+                if last { children.last() } else { children.first() }.map_or(0, |c| c.corner(right))
+            }
         }
     }
 
@@ -128,6 +146,23 @@ impl Tab {
             Tab::View(v) => v.focus.clone(),
         }
     }
+    /// Tells tabs apart for as long as they show the same thing.
+    fn key(&self) -> EntityId {
+        match self {
+            Tab::Note(e) => e.entity_id(),
+            Tab::View(v) => v.view.entity_id(),
+        }
+    }
+    /// What it shows, to come back to.
+    fn place(&self, cx: &App) -> Place {
+        match self {
+            Tab::Note(e) => {
+                let e = e.read(cx);
+                Place::File { path: e.path.clone(), mode: e.mode, caret: e.doc.selection().head, scroll: e.scroll_offset() }
+            }
+            Tab::View(v) => Place::View { kind: v.kind.clone(), arg: v.arg.clone() },
+        }
+    }
     /// (title, unsaved).
     fn label(&self, cx: &App) -> (SharedString, bool) {
         match self {
@@ -171,11 +206,21 @@ pub struct Workspace {
     /// How panes are arranged (split right / split down).
     layout: Layout,
     next_pane: usize,
+    /// Where each tab has been, by [`Tab::key`].
+    histories: HashMap<EntityId, History>,
     focus: FocusHandle,
     /// The tree entry a context menu was opened on: (vault path, is folder).
     menu_target: Rc<RefCell<Option<(String, bool)>>>,
+    /// The left sidebar is wanted. In a narrow window neither sidebar has room beside the note:
+    /// they open over it, one at a time, as `overlay`.
     sidebar: bool,
-    /// Sidebars as they were before focus mode (Some = in focus mode).
+    overlay: Option<Side>,
+    /// The sidebars' widths, and the edge being dragged to change one.
+    side_widths: widths::SideWidths,
+    side_drag: Option<widths::SideDrag>,
+    /// The window's width and each pane's, at 100% interface scale, when they were last drawn.
+    width: f32,
+    pane_widths: Rc<RefCell<HashMap<usize, f32>>>,
     /// Focus mode: (left, right sidebar as they were, fullscreen was switched on by it).
     focus_mode: Option<(bool, bool, bool)>,
     /// Left sidebar view: None = Files, else a plugin view id (`search:search`).
@@ -250,9 +295,15 @@ impl Workspace {
             parked: BTreeMap::new(),
             layout: Layout::Pane(0),
             next_pane: 1,
+            histories: HashMap::new(),
             focus: cx.focus_handle(),
             menu_target: Rc::default(),
             sidebar: true,
+            overlay: None,
+            side_widths: Default::default(),
+            side_drag: None,
+            width: f32::from(window.viewport_size().width) / crate::theme::ui_scale(cx),
+            pane_widths: Rc::default(),
             focus_mode: None,
             left_view: None,
             right_sidebar: false,
@@ -294,11 +345,6 @@ impl Workspace {
             window.focus(&this.focus, cx);
         }
         this
-    }
-
-    pub fn show_right_sidebar(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.right_sidebar = on;
-        cx.notify();
     }
 
     /// Every open editor, in every pane.
@@ -395,83 +441,6 @@ impl Workspace {
         self.tabs.get(self.active).and_then(|t| t.editor().cloned())
     }
 
-    /// The narrow strip on the far left: file tree toggle, plugin buttons, settings.
-    fn render_ribbon(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let items: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.ribbon.iter().map(|(_, r)| r.clone()).collect()).unwrap_or_default();
-        let has_views = cx.try_global::<PluginHost>().is_some_and(|h| h.reg.sidebar_views.iter().any(|(_, v)| v.side == Side::Right));
-        let weak = cx.entity().downgrade();
-        v_flex()
-            .w(crate::ui::r(crate::ui::RIBBON))
-            .h_full()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .py_2()
-            .border_r_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
-            .child(self.render_file_menu(cx))
-            .child(crate::ui::icon_button("ribbon-files", gpui_kit::assets::IconName::PanelLeft).tooltip("Left sidebar (Ctrl+Shift+B)").on_click(cx.listener(|ws, _, _, cx| {
-                ws.sidebar = !ws.sidebar;
-                ws.save_layout(cx);
-                cx.notify();
-            })))
-            .children(items.into_iter().enumerate().map(|(i, it)| {
-                let weak = weak.clone();
-                crate::ui::icon_button(("ribbon", i), it.icon).tooltip(it.tooltip.clone()).on_click(move |_, window, cx| {
-                    let editor = weak.upgrade().and_then(|ws| ws.read(cx).active_editor());
-                    run_action(&it.run, editor, window, cx);
-                })
-            }))
-            .child(div().flex_1())
-            .when(has_views, |d| {
-                d.child(crate::ui::icon_button("ribbon-right", gpui_kit::assets::IconName::PanelRight).tooltip("Right sidebar").on_click(cx.listener(|ws, _, _, cx| {
-                    ws.right_sidebar = !ws.right_sidebar;
-                    ws.save_layout(cx);
-                    cx.notify();
-                })))
-            })
-            .child(crate::ui::icon_button("ribbon-settings", gpui_kit::assets::IconName::Settings).tooltip("Settings (Ctrl+,)").on_click(|_, window, cx| crate::settings_ui::open(window, cx)))
-    }
-
-    /// The File menu (top of the ribbon): notes, vaults, settings.
-    fn render_file_menu(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        use crate::vaults::{self, OpenAs};
-        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-        let weak = cx.entity().downgrade();
-        let current = self.vault.borrow().root.clone();
-        let button = crate::ui::icon_button("ribbon-file-menu", IconName::Menu).tooltip("File");
-        let menu = button.dropdown_menu(move |menu, window, cx| {
-            let weak = weak.clone();
-            // other vaults opened recently (each opens in a new window)
-            let recent: Vec<PathBuf> = vaults::Known::load().recent.into_iter().filter(|p| *p != current && p.is_dir()).take(10).collect();
-            let mut menu = menu
-                .min_w(px(220.))
-                .item(PopupMenuItem::new("New note").on_click(move |_, window, cx| {
-                    let _ = weak.update(cx, |ws, cx| ws.new_note_in("", window, cx));
-                }))
-                .separator()
-                .item(PopupMenuItem::new("Create new vault…").on_click(|_, window, cx| vaults::create_vault_dialog(window, cx)))
-                .item(PopupMenuItem::new("Open folder as vault…").on_click(|_, window, cx| vaults::pick_and_open(OpenAs::Vault, window, cx)))
-                .item(PopupMenuItem::new("Open folder…").on_click(|_, window, cx| vaults::pick_and_open(OpenAs::Folder, window, cx)));
-            if !recent.is_empty() {
-                menu = menu.submenu("Open recent", window, cx, move |mut m, _, _| {
-                    for p in &recent {
-                        let label = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string());
-                        let p = p.clone();
-                        m = m.item(PopupMenuItem::new(label).on_click(move |_, window, cx| vaults::open(p.clone(), OpenAs::Folder, window, cx)));
-                    }
-                    m
-                });
-            }
-            menu.item(PopupMenuItem::new("Vault manager…").on_click(|_, _, cx| crate::welcome::open(cx)))
-                .separator()
-                .item(PopupMenuItem::new("Settings").on_click(|_, window, cx| crate::settings_ui::open(window, cx)))
-        });
-        div().relative().child(menu).children(crate::script::probe(|| "ribbon:file-menu".into(), cx))
-    }
-
     /// Plugin views on one side.
     fn views(cx: &App, side: Side) -> Vec<crate::plugins::SidebarView> {
         cx.try_global::<PluginHost>().map(|h| h.reg.sidebar_views.iter().filter(|(_, v)| v.side == side).map(|(_, v)| v.clone()).collect()).unwrap_or_default()
@@ -479,86 +448,23 @@ impl Workspace {
 
     /// Renders one plugin view, handing over a pending argument.
     fn render_view(&mut self, v: &crate::plugins::SidebarView, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut ctx = self.view_ctx(v.side, cx);
+        ctx.arg = self.view_args.remove(&v.id);
+        (v.render)(&ctx, window, cx)
+    }
+
+    /// What a view on `side` is given, without an argument.
+    fn view_ctx(&self, side: Side, cx: &mut Context<Self>) -> ViewCtx {
         let editor = self.active_editor();
         let active_note = editor.as_ref().and_then(|e| {
             let p = e.read(cx).path.clone();
             self.inside_vault(&p).then(|| self.rel(&p))
         });
-        let ctx = ViewCtx { editor, workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note, arg: self.view_args.remove(&v.id) };
-        (v.render)(&ctx, window, cx)
+        ViewCtx { editor, workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note, arg: None, width: self.side_width(side) }
     }
 
-    /// Plugin views on the right; a row of icons picks the view.
-    fn render_right_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let views = Self::views(cx, Side::Right);
-        if !self.right_sidebar || views.is_empty() {
-            return None;
-        }
-        let ix = self.right_view.as_ref().and_then(|id| views.iter().position(|v| &v.id == id)).unwrap_or(0);
-        let theme = cx.theme().clone();
-        let body = self.render_view(&views[ix], window, cx);
-        Some(
-            v_flex()
-                .w(crate::ui::r(crate::ui::SIDEBAR))
-                .h_full()
-                .flex_none()
-                .border_l_1()
-                .border_color(theme.border)
-                .bg(theme.sidebar)
-                .child(h_flex().gap_1().px_2().py_1().border_b_1().border_color(theme.border).children(views.iter().enumerate().map(|(i, v)| {
-                    let id = v.id.clone();
-                    crate::ui::toggled(crate::ui::icon_button(("right-view", i), v.icon), i == ix, cx).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
-                        ws.right_view = Some(id.clone());
-                        ws.save_layout(cx);
-                        cx.notify();
-                    }))
-                })))
-                .child(div().px_3().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground).child(views[ix].title.to_uppercase()))
-                .child(div().flex_1().min_h_0().overflow_hidden().p_2().child(body))
-                .into_any_element(),
-        )
-    }
-
-    /// Plugin status items for the active editor.
-    fn render_status_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let items: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.status.iter().map(|(_, s)| s.clone()).collect()).unwrap_or_default();
-        let editor = self.active_editor();
-        let texts: Vec<SharedString> = {
-            let e = editor.as_ref().map(|e| e.read(cx));
-            items.iter().filter_map(|s| (s.text)(e)).collect()
-        };
-        if texts.is_empty() {
-            return None;
-        }
-        let theme = cx.theme();
-        Some(
-            h_flex()
-                .justify_end()
-                .gap_4()
-                .px_3()
-                .py_0p5()
-                .border_t_1()
-                .border_color(theme.border)
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .children(texts)
-                .into_any_element(),
-        )
-    }
-
-
-    pub(crate) fn toggle_sidebar(&mut self, left: bool, cx: &mut Context<Self>) {
-        if left {
-            self.sidebar = !self.sidebar;
-        } else {
-            self.right_sidebar = !self.right_sidebar;
-        }
-        self.save_layout(cx);
-        cx.notify();
-    }
-
-    /// Focus mode: only the note you're on (no ribbon, sidebars, tab bars, other panes or
-    /// status bar; the editing toolbar stays so you can leave). `fullscreen` also puts the
+    /// Focus mode: only the note you're on (no sidebars, tab rows, header, other
+    /// panes or status line; the editing toolbar stays so you can leave). `fullscreen` also puts the
     /// window in full screen. Toggling again restores everything as it was.
     pub(crate) fn toggle_focus_mode(&mut self, fullscreen: bool, window: &mut Window, cx: &mut Context<Self>) {
         match self.focus_mode.take() {
@@ -587,7 +493,7 @@ impl Workspace {
 
 
     pub(crate) fn reveal_active(&mut self, cx: &mut Context<Self>) {
-        self.sidebar = true;
+        self.open_side(Side::Left);
         self.left_view = None;
         self.save_layout(cx);
         self.select_active_in_tree(cx);
@@ -771,6 +677,18 @@ impl Workspace {
                 return e.clone();
             }
         }
+        let editor = self.new_editor(path, window, cx);
+        self.put_tab(Tab::Note(editor.clone()), new_tab, cx);
+        let f = editor.read(cx).focus.clone();
+        window.focus(&f, cx);
+        self.select_active_in_tree(cx);
+        self.note_recent(cx);
+        cx.notify();
+        editor
+    }
+
+    /// An editor for `path`, showing what other panes have of it.
+    fn new_editor(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Entity<Editor> {
         let vault = self.vault.clone();
         log::info!("opened {}", self.rel(&path));
         let editor = cx.new(|cx| Editor::open(path, vault, window, cx));
@@ -787,21 +705,63 @@ impl Workspace {
             let v = editor.read(cx).doc.version();
             self.synced.insert(editor.entity_id(), v);
         }
+        editor
+    }
+
+    /// Adds a tab, or shows `tab` in place of the active one, which is saved and goes into the
+    /// tab's history.
+    fn put_tab(&mut self, tab: Tab, new_tab: bool, cx: &mut Context<Self>) {
+        self.overlay = None;
         if new_tab || self.tabs.is_empty() {
-            self.tabs.push(Tab::Note(editor.clone()));
+            self.tabs.push(tab);
             self.active = self.tabs.len() - 1;
-        } else {
-            // leaving the replaced note: make sure its edits are on disk
-            let old = self.tabs[self.active].clone();
-            old.save(cx);
-            self.tabs[self.active] = Tab::Note(editor.clone());
+            return;
         }
-        let f = editor.read(cx).focus.clone();
+        let old = self.tabs[self.active].clone();
+        old.save(cx);
+        let mut history = self.histories.remove(&old.key()).unwrap_or_default();
+        history.visit(old.place(cx));
+        self.histories.insert(tab.key(), history);
+        self.tabs[self.active] = tab;
+        self.forget_closed_tabs();
+    }
+
+    fn forget_closed_tabs(&mut self) {
+        let open: HashSet<EntityId> = self.tabs.iter().chain(self.parked.values().flat_map(|(tabs, _)| tabs)).map(Tab::key).collect();
+        self.histories.retain(|k, _| open.contains(k));
+    }
+
+    /// Steps through what the active tab has shown.
+    pub(crate) fn go(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(old) = self.tabs.get(self.active).cloned() else { return };
+        let Some(mut history) = self.histories.remove(&old.key()) else { return };
+        self.close_preview();
+        let root = self.vault.borrow().root.clone();
+        let kinds: HashSet<String> = cx.try_global::<PluginHost>().map(|h| h.reg.tab_views.iter().map(|(_, t)| t.id.clone()).collect()).unwrap_or_default();
+        let place = history.step(back, old.place(cx), |p| match p {
+            Place::File { path, .. } => path.is_file(),
+            Place::View { kind, arg } => kinds.contains(kind) && (kind != crate::image_view::VIEW || arg.as_ref().is_some_and(|a| root.join(a).is_file())),
+        });
+        let tab = match place {
+            Some(Place::File { path, mode, caret, scroll }) => {
+                old.save(cx);
+                let editor = self.new_editor(path, window, cx);
+                editor.update(cx, |e, cx| e.restore_position(mode, caret, scroll, cx));
+                Some(Tab::Note(editor))
+            }
+            Some(Place::View { kind, arg }) => self.new_view(&kind, arg, window, cx).map(Tab::View),
+            None => None,
+        };
+        let tab = tab.unwrap_or_else(|| old.clone());
+        self.histories.insert(tab.key(), history);
+        old.save(cx);
+        let f = tab.focus(cx);
+        self.tabs[self.active] = tab;
         window.focus(&f, cx);
         self.select_active_in_tree(cx);
         self.note_recent(cx);
+        self.save_layout(cx);
         cx.notify();
-        editor
     }
 
     /// Opens any vault file: images in an image tab, everything else in an editor (Markdown
@@ -819,18 +779,13 @@ impl Workspace {
             self.activate(ix, window, cx);
             return None;
         }
-        // like a note: replace the active tab unless a new one was asked for
-        let replace = !new_tab && !self.tabs.is_empty();
-        let old = replace.then(|| self.tabs[self.active].clone());
-        if let Some(t) = &old {
-            t.save(cx);
-        }
-        let at = self.active;
-        self.open_view(crate::image_view::VIEW, arg, window, cx);
-        if replace {
-            let new = self.tabs.pop().expect("open_view added a tab");
-            self.active = at;
-            self.tabs[at] = new;
+        // like a note: replaces the active tab unless a new one was asked for
+        self.close_preview();
+        if let Some(view) = self.new_view(crate::image_view::VIEW, arg, window, cx) {
+            let f = view.focus.clone();
+            self.put_tab(Tab::View(view), new_tab, cx);
+            window.focus(&f, cx);
+            self.save_layout(cx);
         }
         self.select_active_in_tree(cx);
         cx.notify();
@@ -894,7 +849,17 @@ impl Workspace {
             self.activate(ix, window, cx);
             return;
         }
-        let Some(t) = cx.try_global::<PluginHost>().and_then(|h| h.reg.tab_views.iter().find(|(_, t)| t.id == id).map(|(_, t)| t.clone())) else { return };
+        let Some(view) = self.new_view(id, arg, window, cx) else { return };
+        let focus = view.focus.clone();
+        self.put_tab(Tab::View(view), true, cx);
+        window.focus(&focus, cx);
+        self.save_layout(cx);
+        cx.notify();
+    }
+
+    /// A plugin's tab view; None when no plugin that is on has it.
+    fn new_view(&self, id: &str, arg: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Option<ViewTab> {
+        let t = cx.try_global::<PluginHost>().and_then(|h| h.reg.tab_views.iter().find(|(_, t)| t.id == id).map(|(_, t)| t.clone()))?;
         if id == crate::image_view::VIEW {
             log::info!("opened {}", arg.as_deref().unwrap_or_default());
         } else {
@@ -905,11 +870,7 @@ impl Workspace {
             (Some(a), true) => a.rsplit('/').next().unwrap_or(a).to_string(),
             _ => t.title.clone(),
         };
-        self.tabs.push(Tab::View(ViewTab { kind: id.to_string(), arg, title: title.into(), view, focus: focus.clone() }));
-        self.active = self.tabs.len() - 1;
-        window.focus(&focus, cx);
-        self.save_layout(cx);
-        cx.notify();
+        Some(ViewTab { kind: id.to_string(), arg, title: title.into(), view, focus })
     }
 
     /// Tabs of views whose plugin was turned off go away.
@@ -934,15 +895,10 @@ impl Workspace {
             self.view_args.insert(id.to_string(), a);
         }
         match v.side {
-            Side::Left => {
-                self.sidebar = true;
-                self.left_view = Some(id.to_string());
-            }
-            Side::Right => {
-                self.right_sidebar = true;
-                self.right_view = Some(id.to_string());
-            }
+            Side::Left => self.left_view = Some(id.to_string()),
+            Side::Right => self.right_view = Some(id.to_string()),
         }
+        self.open_side(v.side);
         self.save_layout(cx);
         cx.notify();
     }
@@ -978,6 +934,7 @@ impl Workspace {
         self.left_view = s("leftView");
         self.right_view = s("rightView");
         self.sidebar = v.get("leftSidebar").and_then(|x| x.as_bool()).unwrap_or(true);
+        self.side_widths = widths::SideWidths::from_json(&v);
         self.right_sidebar = v.get("rightSidebar").and_then(|x| x.as_bool()).unwrap_or(false);
         self.recent = v.get("recent").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         self.saved = Some(Saved {
@@ -998,6 +955,7 @@ impl Workspace {
             "rightSidebar": self.right_sidebar, "rightView": self.right_view,
             "recent": self.recent,
         });
+        self.side_widths.write_json(&mut v);
         // the panes and their tabs, when anything is open (an empty window has nothing to save)
         if let Some(main) = self.node_of_layout(&self.layout, cx) {
             v["main"] = crate::workspace_state::to_json(&main);
@@ -1136,6 +1094,7 @@ impl Workspace {
 
     pub(crate) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.close_preview();
+        self.overlay = None;
         if ix < self.tabs.len() {
             self.active = ix;
             let f = self.tabs[ix].focus(cx);
@@ -1458,13 +1417,15 @@ impl Workspace {
         }
         // image tabs follow their files
         let root2 = root.clone();
-        let retarget = |t: &mut Tab, cx: &mut Context<Self>| {
+        let mut replaced: Vec<(EntityId, EntityId)> = Vec::new();
+        let mut retarget = |t: &mut Tab, cx: &mut Context<Self>| {
             let Tab::View(v) = t else { return };
             if v.kind != crate::image_view::VIEW {
                 return;
             }
             let Some((_, n)) = v.arg.as_ref().and_then(|a| moves.iter().find(|(o, _)| o == a)) else { return };
             let view = cx.new(|cx| crate::image_view::ImageView::new(root2.join(n), cx));
+            replaced.push((v.view.entity_id(), view.entity_id()));
             v.focus = view.read(cx).focus_handle(cx);
             v.view = view.into();
             v.title = n.rsplit('/').next().unwrap_or(n).to_string().into();
@@ -1478,6 +1439,14 @@ impl Workspace {
             ts.iter_mut().for_each(|t| retarget(t, cx));
         }
         self.parked = parked;
+        for (old, new) in replaced {
+            if let Some(h) = self.histories.remove(&old) {
+                self.histories.insert(new, h);
+            }
+        }
+        for h in self.histories.values_mut() {
+            h.renamed(&root, &moves);
+        }
         // 4. rewrite links: through the editor if the note is open, else straight to disk
         let (links, failures) = self.apply_note_edits(&plan, cx);
         log::info!("renamed {old} to {new} ({links} link(s) in {} note(s) updated)", plan.len());
@@ -1903,40 +1872,6 @@ impl Workspace {
 
     // ---- rendering ------------------------------------------------------------------
 
-    /// The left sidebar: a row of view icons (Files, then plugin views such as Search and
-    /// Bookmarks) over the chosen view.
-    fn render_left(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let views = Self::views(cx, Side::Left);
-        let current = self.left_view.as_ref().and_then(|id| views.iter().position(|v| &v.id == id));
-        let theme = cx.theme().clone();
-        let mut tabs = vec![crate::ui::toggled(crate::ui::icon_button("left-files", IconName::Folder), current.is_none(), cx).tooltip("Files").on_click(cx.listener(|ws, _, _, cx| {
-            ws.left_view = None;
-            ws.save_layout(cx);
-            cx.notify();
-        }))];
-        for (i, v) in views.iter().enumerate() {
-            let id = v.id.clone();
-            tabs.push(crate::ui::toggled(crate::ui::icon_button(("left-view", i), v.icon), current == Some(i), cx).tooltip(v.title.clone()).on_click(cx.listener(move |ws, _, _, cx| {
-                ws.left_view = Some(id.clone());
-                ws.save_layout(cx);
-                cx.notify();
-            })));
-        }
-        let header = h_flex().gap_1().px_2().py_1().border_b_1().border_color(theme.border).children(tabs);
-        let body = match current {
-            None => self.render_sidebar(cx).into_any_element(),
-            Some(i) => {
-                let v = views[i].clone();
-                v_flex()
-                    .size_full()
-                    .child(div().px_3().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground).child(v.title.to_uppercase()))
-                    .child(div().flex_1().min_h_0().overflow_hidden().p_2().child(self.render_view(&v, window, cx)))
-                    .into_any_element()
-            }
-        };
-        v_flex().w(crate::ui::r(crate::ui::SIDEBAR)).h_full().flex_none().border_r_1().border_color(theme.border).bg(theme.sidebar).child(header).child(div().flex_1().min_h_0().child(body)).into_any_element()
-    }
-
     // ---- moving by drag and drop ------------------------------------------------
 
     /// The file-list row under `pos` (from the rows drawn last frame).
@@ -2042,7 +1977,8 @@ impl Workspace {
         cx.notify();
     }
 
-    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The file list.
+    fn render_file_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
         let root = self.vault.borrow().root.clone();
         let target = self.menu_target.clone();
@@ -2057,20 +1993,14 @@ impl Workspace {
         let drop_bg = cx.theme().primary.opacity(0.12);
         v_flex()
             .size_full()
-            .child(
-                h_flex().px_3().py_2().justify_between().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Files")).child(
-                    h_flex()
-                        .gap_0p5()
-                        .child(crate::ui::icon_button("new-note", IconName::Plus).tooltip("New note (Ctrl+N)").on_click(cx.listener(|ws, _, w, cx| ws.new_note_in("", w, cx))))
-                        .child(self.render_sort_button(cx)),
-                ),
-            )
+            .px(crate::ui::r(10.))
             .child({
                 let root_target = self.menu_target.clone();
-                // right-click on empty space (below the items, or the strip at the bottom):
+                // right-click on empty space (below the items, also at the end of a long list):
                 // the vault root
                 div()
                     .id("file-list")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
@@ -2079,20 +2009,20 @@ impl Workspace {
                     .on_drag_move::<TreeDrag>(cx.listener(|ws, ev: &DragMoveEvent<TreeDrag>, _, cx| ws.drag_moved(ev, cx)))
                     .on_drop(cx.listener(|ws, d: &TreeDrag, window, cx| ws.dropped(d, window, cx)))
                     .child(
-                    tree(&self.tree, move |ix, entry, _selected, _w, cx| {
+                    file_tree::file_tree(&self.tree, crate::ui::r(LIST_END), move |ix, entry, selected, cx| {
                         let item = entry.item();
                         let id = item.id.to_string();
                         let folder = entry.is_folder();
                         let conflict = !folder && is_sync_conflict(&id);
                         let icon = if folder {
-                            if entry.is_expanded() { IconName::FolderOpen } else { IconName::Folder }
+                            if entry.is_expanded() { IconName::ChevronDown } else { IconName::ChevronRight }
                         } else if conflict {
                             IconName::TriangleAlert
                         } else {
-                            IconName::File
+                            IconName::FileText
                         };
                         let theme = cx.theme();
-                        let (fg, warn) = (theme.foreground, theme.warning);
+                        let (fg, muted, link, warn) = (theme.foreground, theme.muted_foreground, theme.link, theme.warning);
                         let weak = weak.clone();
                         let path = root.join(&id);
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
@@ -2102,10 +2032,12 @@ impl Workspace {
                         let rows = rows.clone();
                         let row_id = id.clone();
                         let row = h_flex()
-                            .gap_1p5()
-                            .text_size(crate::ui::r(13.))
+                            .gap(crate::ui::r(8.))
+                            .text_size(crate::ui::r(13.5))
                             .text_color(if conflict { warn } else { fg })
-                            .child(Icon::new(icon).small())
+                            // a second sign besides the row's colour
+                            .when(selected && !folder, |d| d.font_weight(FontWeight::MEDIUM))
+                            .child(Icon::new(icon).small().when(!conflict, |i| i.text_color(if selected && !folder { link } else { muted })))
                             .child(item.label.clone())
                             .when(conflict, |d| d.child(div().text_xs().child("sync conflict")));
                         // notes preview on (Ctrl+)hover, like Obsidian's file explorer
@@ -2118,10 +2050,11 @@ impl Workspace {
                         ListItem::new(ix)
                             .relative()
                             .w_full()
-                            .h(crate::ui::r(25.))
+                            .h(crate::ui::r(29.))
+                            .rounded(crate::ui::r(6.))
                             .py_0()
                             .px_2()
-                            .pl(crate::ui::r(17. * entry.depth() as f32 + 8.))
+                            .pl(crate::ui::r(16. * entry.depth() as f32 + 8.))
                             .child(row)
                             // an overlay, so it shows over the selected row's colour too
                             .when(highlighted, |li| li.child(div().absolute().top_0().left_0().size_full().bg(drop_bg)))
@@ -2154,8 +2087,7 @@ impl Workspace {
                                     });
                                 })
                             })
-                    })
-                    .context_menu(move |_ix, entry, menu, _w, cx| {
+                    }, move |entry, menu, cx| {
                         let id = entry.item().id.to_string();
                         let folder = entry.is_folder();
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
@@ -2181,11 +2113,10 @@ impl Workspace {
                             }));
                         }
                         menu
-                    })
-                    .flex_1(),
+                    }, cx),
                     )
                     .child(crate::touch::vertical_scroll_area())
-                    .child(div().relative().h(px(48.)).flex_none().children(crate::script::probe(|| "tree:end".to_string(), cx)))
+                    .children(cx.has_global::<crate::script::Probes>().then(|| div().absolute().left_0().right_0().bottom_0().h(crate::ui::r(LIST_END)).children(crate::script::probe(|| "tree:end".to_string(), cx))))
                     .context_menu(move |menu, _, _| {
                         *root_target.borrow_mut() = None;
                         menu.menu("New note", Box::new(NewNote)).menu("New folder", Box::new(NewFolder))
@@ -2218,51 +2149,32 @@ impl Workspace {
         }
     }
 
-    /// One pane: its tab bar and active editor. A click anywhere in it focuses it.
+    /// One pane: its tab row, and the active tab with its header. A click anywhere in it focuses it.
     fn render_pane(&mut self, id: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let focused = id == self.pane;
         let (tabs, active) = if focused { (self.tabs.clone(), self.active) } else { self.parked.get(&id).cloned().unwrap_or_default() };
         let split = self.pane_ids().len() > 1 && self.focus_mode.is_none();
-        let names: Vec<(SharedString, bool)> = tabs.iter().map(|t| t.label(cx)).collect();
         let current = tabs.get(active).cloned();
         let editor = current.as_ref().and_then(|t| t.editor().cloned());
+        let framed = self.focus_mode.is_none();
+        let tab_row = framed.then(|| self.render_tab_row(id, &tabs, active, cx));
+        let header = editor.as_ref().filter(|_| framed).map(|e| self.render_note_header(id, e, cx));
         v_flex()
             .id(("pane", id))
+            .relative()
             .size_full()
             .min_w_0()
             .capture_any_mouse_down(cx.listener(move |ws, _, w, cx| ws.focus_pane(id, w, cx)))
             .when(split && focused, |d| d.border_t_2().border_color(theme.primary.opacity(0.6)))
             .when(split && !focused, |d| d.border_t_2().border_color(theme.border))
-            .when(!names.is_empty() && self.focus_mode.is_none(), |d| {
-                d.child(
-                    TabBar::new(("tabs", id))
-                        .suffix(
-                            crate::ui::icon_button(SharedString::from(format!("split-{id}")), gpui_kit::assets::IconName::SeparatorVertical).tooltip("Split right").on_click(cx.listener(move |ws, ev: &ClickEvent, w, cx| {
-                                ws.focus_pane(id, w, cx);
-                                // Shift+click splits down
-                                ws.split(if ev.modifiers().shift { Axis::Vertical } else { Axis::Horizontal }, w, cx)
-                            })),
-                        )
-                        .selected_index(active)
-                        .on_click(cx.listener(move |ws, ix: &usize, w, cx| {
-                            ws.focus_pane(id, w, cx);
-                            ws.activate(*ix, w, cx)
-                        }))
-                        .children(names.into_iter().enumerate().map(|(ix, (name, dirty))| {
-                            TabButton::new().label(if dirty { format!("{name} •").into() } else { name }).suffix(
-                                Button::new(SharedString::from(format!("close-tab-{id}-{ix}"))).ghost().xsmall().icon(IconName::Close).on_click(cx.listener(move |ws, _, w, cx| {
-                                    ws.focus_pane(id, w, cx);
-                                    ws.close_tab(ix, w, cx)
-                                })),
-                            )
-                        })),
-                )
-            })
+            .child(self.measure_pane(id, cx))
+            .children(tab_row)
+            .children(header)
             .when(focused && editor.as_ref().is_some_and(|e| !e.read(cx).plain), |d| {
                 let slots: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.toolbars.iter().map(|(_, t)| t.clone()).collect()).unwrap_or_default();
-                let ctx = ViewCtx { editor: editor.clone(), workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note: editor.as_ref().map(|e| self.rel(&e.read(cx).path)), arg: None };
-                d.children(slots.iter().map(|t| (t.render)(&ctx, _window, cx)))
+                let ctx = ViewCtx { editor: editor.clone(), workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note: editor.as_ref().map(|e| self.rel(&e.read(cx).path)), arg: None, width: self.pane_width(id) };
+                d.children(slots.iter().filter(|t| t.shown).map(|t| (t.render)(&ctx, _window, cx)))
             })
             .child(match current {
                 Some(Tab::Note(e)) => div().flex_1().min_h_0().child(e).into_any_element(),
@@ -2277,7 +2189,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .px_4()
-                    .child(div().w_full().text_center().text_color(theme.muted_foreground).child("No file open — pick one on the left, or Ctrl+N for a new note"))
+                    .child(div().w_full().text_center().text_color(theme.muted_foreground).child("No note is open. Choose one from the file list, or create a new note."))
                     .into_any_element(),
             })
             .into_any_element()
@@ -2294,19 +2206,21 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         self.prune_view_tabs(cx);
+        self.measure_window(window, cx);
         // focus mode shows the focused pane alone
         let layout = if self.focus_mode.is_some() { Layout::Pane(self.pane) } else { self.layout.clone() };
         let panes = self.render_layout(&layout, window, cx);
-        let sidebar = self.sidebar.then(|| self.render_left(window, cx));
-        let focus = self.focus_mode.is_some();
-        let ribbon = (!focus).then(|| self.render_ribbon(cx).into_any_element());
-        let right = self.render_right_sidebar(window, cx);
-        let status = if focus { None } else { self.render_status_bar(cx) };
+        let left = self.docked(Side::Left, window, cx);
+        let right = self.docked(Side::Right, window, cx);
+        let edges: Vec<AnyElement> = [(Side::Left, left.is_some()), (Side::Right, right.is_some())].into_iter().filter(|(_, shown)| *shown).map(|(s, _)| self.side_edge(s, cx)).collect();
+        let overlay = self.render_overlay(window, cx);
+        let status = if self.focus_mode.is_some() { None } else { self.render_status_line(cx) };
         let preview = self.render_preview(window, cx);
         div()
             .id("workspace")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .flex()
             .bg(theme.background)
@@ -2335,16 +2249,11 @@ impl Render for Workspace {
                 ws.activate(a, w, cx)
             }))
             .on_action(cx.listener(|_, _: &OpenSettings, w, cx| crate::settings_ui::open(w, cx)))
-            .on_action(cx.listener(|ws, _: &ToggleRightSidebar, _, cx| {
-                ws.right_sidebar = !ws.right_sidebar;
-                ws.save_layout(cx);
-                cx.notify();
-            }))
-            .on_action(cx.listener(|ws, _: &ToggleSidebar, _, cx| {
-                ws.sidebar = !ws.sidebar;
-                ws.save_layout(cx);
-                cx.notify();
-            }))
+            .on_action(cx.listener(|ws, _: &ToggleRightSidebar, _, cx| ws.toggle_sidebar(Side::Right, cx)))
+            .on_action(cx.listener(|ws, _: &ToggleSidebar, _, cx| ws.toggle_sidebar(Side::Left, cx)))
+            // the side buttons of a mouse
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|ws, _, w, cx| ws.go(true, w, cx)))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(|ws, _, w, cx| ws.go(false, w, cx)))
             .on_action(cx.listener(|ws, _: &NewNote, w, cx| {
                 // from the tree's context menu: that folder; otherwise the vault root
                 let target = ws.menu_target.borrow_mut().take();
@@ -2384,13 +2293,18 @@ impl Render for Workspace {
                     ws.delete_dialog(p, folder, w, cx)
                 }
             }))
-            .children(ribbon)
-            .children(sidebar)
+            .children(left)
             .child(v_flex().flex_1().min_w_0().h_full().child(div().flex_1().min_h_0().flex().child(panes)).children(status))
             .children(right)
+            .children(edges)
+            .children(overlay)
+            .children(self.side_drag_listener(cx))
             .children(preview)
     }
 }
+
+/// Empty space after the last file, to right-click and drop on (at 100% interface scale).
+const LIST_END: f32 = 48.0;
 
 /// What follows the pointer while a file or folder is dragged.
 struct TreeChip {

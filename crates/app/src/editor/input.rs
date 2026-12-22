@@ -163,7 +163,12 @@ pub fn on_mouse_down(e: &mut Editor, ev: &MouseDownEvent, window: &mut Window, c
 }
 
 pub fn on_mouse_move(e: &mut Editor, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Editor>) {
-    if !e.dragging || ev.pressed_button != Some(MouseButton::Left) {
+    if e.dragging && ev.pressed_button != Some(MouseButton::Left) {
+        // the button was released outside the editor
+        e.dragging = false;
+        e.settle_selection(cx);
+    }
+    if !e.dragging {
         e.on_hover(ev.position, ev.modifiers.secondary(cx), cx);
         return;
     }
@@ -176,8 +181,10 @@ pub fn on_mouse_move(e: &mut Editor, ev: &MouseMoveEvent, _: &mut Window, cx: &m
     }
 }
 
-pub fn on_mouse_up(e: &mut Editor, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Editor>) {
-    e.dragging = false;
+pub fn on_mouse_up(e: &mut Editor, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Editor>) {
+    if std::mem::take(&mut e.dragging) {
+        e.settle_selection(cx);
+    }
 }
 
 impl Editor {

@@ -41,18 +41,57 @@ fn map_lines(t: &str, sel: Range<usize>, f: impl Fn(usize, &str) -> String) -> C
     Change { range: r, text, sel: s }
 }
 
+/// Whether a run of `n` marker characters holds the marker `m`: `***` is both `*` and `**`, but
+/// `**` is no `*` and `$$` no `$`.
+fn run_holds(n: usize, m: &str) -> bool {
+    match m {
+        "*" => n % 2 == 1,
+        "**" => n >= 2,
+        _ => n == m.len(),
+    }
+}
+
+/// The marker's character when it is one character repeated (`**`), unlike a tag (`<u>`).
+fn run_char(m: &str) -> Option<char> {
+    let c = m.chars().next()?;
+    m.chars().all(|x| x == c).then_some(c)
+}
+
+fn wrapped_inside(s: &str, open: &str, close: &str) -> bool {
+    if s.len() < open.len() + close.len() || !s.starts_with(open) || !s.ends_with(close) {
+        return false;
+    }
+    match run_char(open) {
+        Some(c) => run_holds(s.chars().take_while(|x| *x == c).count(), open) && run_holds(s.chars().rev().take_while(|x| *x == c).count(), open),
+        None => true,
+    }
+}
+
+fn wrapped_outside(before: &str, after: &str, open: &str, close: &str) -> bool {
+    if !before.ends_with(open) || !after.starts_with(close) {
+        return false;
+    }
+    match run_char(open) {
+        Some(c) => run_holds(before.chars().rev().take_while(|x| *x == c).count(), open) && run_holds(after.chars().take_while(|x| *x == c).count(), open),
+        None => true,
+    }
+}
+
+/// Whether [`toggle_wrap`] would unwrap the selection.
+pub fn is_wrapped(t: &str, sel: Range<usize>, open: &str, close: &str) -> bool {
+    !sel.is_empty() && (wrapped_inside(&t[sel.clone()], open, close) || wrapped_outside(&t[..sel.start], &t[sel.end..], open, close))
+}
+
 /// Wraps the selection in `open`…`close`, or unwraps it if it already is (inside or just
 /// outside the selection). With no selection: inserts the pair, caret in between (or removes
 /// an empty pair around the caret).
 pub fn toggle_wrap(t: &str, sel: Range<usize>, open: &str, close: &str) -> Change {
     let s = &t[sel.clone()];
-    if !sel.is_empty() && s.len() >= open.len() + close.len() && s.starts_with(open) && s.ends_with(close) {
+    if wrapped_inside(s, open, close) {
         let inner = &s[open.len()..s.len() - close.len()];
         return Change { range: sel.clone(), text: inner.to_string(), sel: Selection::new(sel.start, sel.start + inner.len()) };
     }
-    let before = &t[..sel.start];
-    let after = &t[sel.end..];
-    if before.ends_with(open) && after.starts_with(close) {
+    if wrapped_outside(&t[..sel.start], &t[sel.end..], open, close) {
         let r = sel.start - open.len()..sel.end + close.len();
         let start = sel.start - open.len();
         return Change { range: r, text: s.to_string(), sel: Selection::new(start, start + s.len()) };
@@ -98,6 +137,68 @@ fn list_parts(l: &str) -> (&str, &str, &str) {
         return (indent, &rest[..digits + 2], &rest[digits + 2..]);
     }
     (indent, "", rest)
+}
+
+/// What a line is, as the style menu names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineStyle {
+    Paragraph,
+    Heading(usize),
+    Bullet,
+    Numbered,
+    Checklist,
+    Quote,
+}
+
+impl LineStyle {
+    pub fn of(line: &str) -> Self {
+        let (level, _) = heading_level(line);
+        if level > 0 {
+            return Self::Heading(level);
+        }
+        if line.starts_with('>') {
+            return Self::Quote;
+        }
+        match list_parts(line).1 {
+            "" => Self::Paragraph,
+            m if m.contains('[') => Self::Checklist,
+            m if m.starts_with(|c: char| c.is_ascii_digit()) => Self::Numbered,
+            _ => Self::Bullet,
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Paragraph => "Paragraph".into(),
+            Self::Heading(n) => format!("Heading {n}"),
+            Self::Bullet => "Bullet list".into(),
+            Self::Numbered => "Numbered list".into(),
+            Self::Checklist => "Checklist".into(),
+            Self::Quote => "Quote".into(),
+        }
+    }
+
+    /// The command that makes a line this.
+    pub fn command(self) -> String {
+        match self {
+            Self::Paragraph => "header0-text".into(),
+            Self::Heading(n) => format!("header{n}-text"),
+            Self::Bullet => "toggle-bullet-list".into(),
+            Self::Numbered => "toggle-numbered-list".into(),
+            Self::Checklist => "editor:toggle-checklist-status".into(),
+            Self::Quote => "editor:toggle-blockquote".into(),
+        }
+    }
+}
+
+/// Plain lines: no heading, list or quote marker.
+pub fn paragraph(t: &str, sel: Range<usize>) -> Change {
+    map_lines(t, sel, |_, l| {
+        let l = l.trim_start_matches('>');
+        let l = if heading_level(l.trim_start()).0 > 0 { heading_level(l.trim_start()).1 } else { l };
+        let (_, _, rest) = list_parts(l);
+        rest.to_string()
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -394,6 +495,29 @@ mod tests {
         let c4 = toggle_wrap(t, 1..1, "==", "==");
         assert_eq!((apply(t, &c4), c4.sel.head), ("a==== word here".into(), 3));
         assert_eq!(apply("a <u>word</u> here", &toggle_wrap("a <u>word</u> here", 5..9, "<u>", "</u>")), t);
+    }
+
+    #[test]
+    fn bold_and_italic_do_not_undo_each_other() {
+        let t = "**word**";
+        assert!(is_wrapped(t, 2..6, "**", "**") && !is_wrapped(t, 2..6, "*", "*"));
+        assert_eq!(apply(t, &toggle_wrap(t, 2..6, "*", "*")), "***word***");
+        assert_eq!(apply(t, &toggle_wrap(t, 0..8, "*", "*")), "***word***");
+        let t = "***word***";
+        assert_eq!(apply(t, &toggle_wrap(t, 3..7, "*", "*")), "**word**");
+        assert_eq!(apply(t, &toggle_wrap(t, 3..7, "**", "**")), "*word*");
+        assert_eq!(apply("$$x$$", &toggle_wrap("$$x$$", 2..3, "$", "$")), "$$$x$$$");
+        assert!(!is_wrapped("a", 1..1, "*", "*"));
+    }
+
+    #[test]
+    fn line_styles() {
+        use LineStyle::*;
+        for (l, want) in [("text", Paragraph), ("## due", Heading(2)), ("- x", Bullet), ("\t2. x", Numbered), ("- [x] x", Checklist), ("> q", Quote), ("#tag", Paragraph)] {
+            assert_eq!(LineStyle::of(l), want, "{l}");
+        }
+        let t = "## a\n- b\n1. c\n- [ ] d\n> e\nf";
+        assert_eq!(apply(t, &paragraph(t, 0..t.len())), "a\nb\nc\nd\ne\nf");
     }
 
     #[test]

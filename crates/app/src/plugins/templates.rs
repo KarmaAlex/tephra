@@ -33,12 +33,13 @@ impl Templates {
                 id: "templates",
                 name: "Templates",
                 version: "0.1.0",
-                description: "Insert a template note at the caret, with the title, date and time filled in.",
+                description: "Insert a note with title and date filled in.",
+                group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "folder", label: "Template folder", description: "Notes in this folder (vault path) are the templates.", kind: SettingKind::Text, default: Value::from(saved.get("folder").and_then(Value::as_str).unwrap_or("")) },
-                    SettingSpec { key: "dateFormat", label: "Date format", description: "For {{date}} (moment.js tokens, e.g. YYYY-MM-DD).", kind: SettingKind::Text, default: s("dateFormat", "YYYY-MM-DD") },
-                    SettingSpec { key: "timeFormat", label: "Time format", description: "For {{time}}.", kind: SettingKind::Text, default: s("timeFormat", "HH:mm") },
+                    SettingSpec { key: "folder", label: "Template folder", description: "The notes in this folder are the templates.", kind: SettingKind::Text, default: Value::from(saved.get("folder").and_then(Value::as_str).unwrap_or("")) },
+                    SettingSpec { key: "dateFormat", label: "Date format", description: "{{date}} becomes {}.", kind: SettingKind::Format, default: s("dateFormat", "YYYY-MM-DD") },
+                    SettingSpec { key: "timeFormat", label: "Time format", description: "{{time}} becomes {}.", kind: SettingKind::Format, default: s("timeFormat", "HH:mm") },
                 ],
                 code_languages: &[],
             },
@@ -149,7 +150,7 @@ impl Plugin for Templates {
             picker::open("Choose a template…", items, pick, a.window, a.cx);
         });
         reg.command(Command { id: "insert-template".into(), name: "Insert template".into(), hotkey: None, run: pick_template.clone() });
-        reg.ribbon(RibbonItem { id: "insert-template".into(), icon: gpui_kit::assets::IconName::Files, tooltip: "Insert template".into(), run: pick_template });
+        reg.menu_item(MenuItem { id: "insert-template".into(), label: "Insert template…".into(), target: MenuTarget::Note, run: Rc::new(move |a: &mut ActionCtx, _: Option<&str>| pick_template(a)) });
         let d = date_fmt.clone();
         reg.command(Command { id: "insert-current-date".into(), name: "Insert current date".into(), hotkey: None, run: Rc::new(move |a| insert(a, &crate::moment::format(&d, &crate::moment::now()))) });
         let t = time_fmt.clone();

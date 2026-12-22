@@ -581,7 +581,8 @@ impl PdfExport {
                 id: "pdf-export",
                 name: "PDF export",
                 version: "0.1.0",
-                description: "Export a note to PDF (Typst): page header and numbers, bookmarks from headings, vector math, a preview before saving.",
+                description: "With page numbers and bookmarks.",
+                group: PluginGroup::Export,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "pageSize", label: "Page size", description: "", kind: SettingKind::Choice(papers), default: Value::from(paper) },
@@ -616,7 +617,6 @@ impl Plugin for PdfExport {
             }
         });
         reg.command(Command { id: "export".into(), name: "Export current note to PDF".into(), hotkey: None, run: run.clone() });
-        reg.ribbon(RibbonItem { id: "export".into(), icon: gpui_kit::assets::IconName::FileDown, tooltip: "Export to PDF".into(), run });
         reg.menu_item(MenuItem {
             id: "export".into(),
             label: "Export to PDF…".into(),

@@ -66,7 +66,6 @@ impl Element for EditorElement {
         // the editor's own, so hit-testing and caret placement never land on nested text
         geometry.retain(|k, _| *k < super::projection::NESTED_KEY_BASE);
         let scroll = self.scroll.clone();
-        let mut resized = false;
         let caret = self.editor.update(cx, |e, _| {
             e.perf.prepaint_start = Some(prepaint_start);
             e.geometry = geometry;
@@ -89,19 +88,8 @@ impl Element for EditorElement {
                     }
                 }
             }
-            // the pane was resized (a sidebar opened or closed): images and other width-bound
-            // content were sized for the old width, so render again for the new one
-            let width = f32::from(scroll.bounds().size.width);
-            if width > 0.0 && (width - e.laid_out_width).abs() > 0.5 {
-                e.laid_out_width = width;
-                resized = true;
-            }
             caret
         });
-        if resized {
-            let editor = self.editor.clone();
-            window.defer(cx, move |_, cx| editor.update(cx, |_, cx| cx.notify()));
-        }
         caret
     }
 
@@ -136,6 +124,12 @@ impl Element for EditorElement {
             }
         }
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.editor.clone()), cx);
+        if let Some(offset) = cx.try_global::<crate::script::Watched>().map(|w| w.offset) {
+            let width = f32::from(self.scroll.bounds().size.width);
+            if let Some(b) = self.editor.read(cx).caret_bounds(offset) {
+                cx.global_mut::<crate::script::Watched>().frames.push((width, f32::from(b.center().y)));
+            }
+        }
         self.editor.update(cx, |e, _| {
             if let Some(t) = e.perf.pending_edit.take() {
                 e.perf.keystroke_ms.push(t.elapsed().as_secs_f64() * 1000.0);
@@ -149,5 +143,46 @@ impl Element for EditorElement {
                 }
             }
         });
+    }
+}
+
+/// Where the note scrolls. Builds its content once the size is known, so that a frame never
+/// shows text wrapped for one width with the images or scroll position of another.
+pub struct NoteView {
+    editor: Entity<Editor>,
+}
+
+impl NoteView {
+    pub fn new(editor: Entity<Editor>) -> Self {
+        Self { editor }
+    }
+}
+
+impl Element for NoteView {
+    type RequestLayoutState = ();
+    type PrepaintState = AnyElement;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        let style = Style { size: Size { width: relative(1.).into(), height: relative(1.).into() }, ..Default::default() };
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> AnyElement {
+        let mut note = self.editor.update(cx, |e, cx| e.render_note(bounds.size, window, cx));
+        note.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
+        self.editor.update(cx, |e, _| e.keep_top_block(window));
+        note.prepaint_at(bounds.origin, window, cx);
+        note
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), note: &mut AnyElement, window: &mut Window, cx: &mut App) {
+        note.paint(window, cx);
     }
 }

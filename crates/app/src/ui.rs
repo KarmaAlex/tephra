@@ -1,6 +1,6 @@
 //! Shared UI pieces sized like Obsidian's at 100% (measured on Obsidian 1.15):
-//! 16 px icons in 28×24 buttons, 25 px list rows with 13 px text, a 44 px ribbon, 300 px
-//! sidebars. Sizes are in rems, so the UI scale (Settings → Appearance) scales them all.
+//! 16 px icons in 28×24 buttons. Sizes are in rems, so the UI scale (Settings → Appearance)
+//! scales them all. `docs/ui-conventions.md` lists the sizes to use.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
@@ -10,18 +10,36 @@ pub fn r(px_at_100: f32) -> Rems {
     rems(px_at_100 / 16.0)
 }
 
-/// An icon button like Obsidian's (ribbon, sidebar headers, toolbars).
+/// An icon button like Obsidian's (panel headers, toolbars).
 pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<gpui_kit::component::Icon>) -> Button {
     Button::new(id).ghost().icon(icon).w(r(28.)).h(r(24.))
 }
 
-/// `button` as a toggle: while `on`, an accent border and tint mark it, so its state doesn't
-/// rest on a faint fill. Needs a fixed-size button, or the border shifts its neighbours.
+/// `button` as a toggle: tinted with the accent while `on`.
 pub fn toggled(button: Button, on: bool, cx: &App) -> Button {
     use gpui_kit::component::{ActiveTheme as _, Selectable as _};
-    let accent = cx.theme().primary;
+    let theme = cx.theme();
     let button = button.selected(on);
-    if on { button.border_1().border_color(accent).bg(accent.opacity(0.25)) } else { button }
+    if on { button.bg(theme.primary.opacity(0.2)).text_color(theme.foreground) } else { button }
+}
+
+/// A row of alternatives of which one is chosen.
+pub fn segments(children: Vec<AnyElement>, cx: &App) -> Div {
+    use gpui_kit::component::ActiveTheme as _;
+    gpui_kit::component::h_flex().p(r(2.)).gap(r(2.)).rounded(p(cx, 8.)).bg(cx.theme().foreground.opacity(0.06)).children(children)
+}
+
+/// One of the alternatives in [`segments`]. The chosen one is raised and in bolder text, so it
+/// doesn't rest on a colour.
+pub fn segment(id: impl Into<ElementId>, on: bool, cx: &App) -> Button {
+    use gpui_kit::component::{ActiveTheme as _, Selectable as _};
+    let theme = cx.theme();
+    let b = Button::new(id).ghost().selected(on).h(r(26.)).px(r(9.)).rounded(p(cx, 6.)).text_size(r(13.));
+    if on {
+        b.bg(theme.popover).shadow_xs().text_color(theme.foreground).font_weight(FontWeight::MEDIUM)
+    } else {
+        b.text_color(theme.muted_foreground)
+    }
 }
 
 /// Obsidian's pixel size at 100%, scaled (for APIs that take pixels, such as dialog widths).
@@ -29,9 +47,13 @@ pub fn p(cx: &App, px_at_100: f32) -> Pixels {
     px(px_at_100 * crate::theme::ui_scale(cx))
 }
 
-/// Ribbon width and sidebar width.
-pub const RIBBON: f32 = 44.0;
-pub const SIDEBAR: f32 = 300.0;
+/// A clickable row of a sidebar list, `depth` levels in.
+pub fn list_row(id: impl Into<ElementId>, depth: usize, chosen: bool, cx: &App) -> Stateful<Div> {
+    use gpui_kit::component::ActiveTheme as _;
+    let theme = cx.theme();
+    let row = gpui_kit::component::h_flex().id(id).flex_none().w_full().h(r(28.)).pl(r(8. + 14. * depth as f32)).pr(r(8.)).gap(r(8.)).rounded(p(cx, 6.)).text_size(r(13.5)).cursor_pointer();
+    if chosen { row.bg(theme.list_active).font_weight(FontWeight::MEDIUM) } else { row.hover(|s| s.bg(theme.list_hover)) }
+}
 
 /// The match-case / whole-word / regex toggles shown at the end of a search box (Alt+C,
 /// Alt+W, Alt+R where the box handles them, see [`toggle_for_key`]).

@@ -14,11 +14,17 @@ The code is [`crates/app/src/theme.rs`](../crates/app/src/theme.rs), with the CS
 In Settings → Appearance:
 
 - **Base color scheme**: light, dark, or follow the system.
-- **Theme**: one of these:
-  - **Default**: Obsidian's own default light and dark variables. This is the default look.
-  - **Tephra**: the built-in theme, a volcanic-ash palette. It is one theme with a dark and a
-    light variant, and the base color scheme picks which one applies.
-  - Any installed theme (see below).
+- **Theme**: click a preview to apply it. The previews use the light or dark colours in use.
+  - **Default**: Obsidian's own look, with a few colours adjusted so that links, faint text and
+    callout titles can be read ([`themes/Default/theme.css`](../themes/Default/theme.css)).
+  - The bundled themes. Each is one theme with a dark and a light variant, and the base color
+    scheme picks which one applies:
+    - **Tephra**: volcanic ash with ember orange, and warm paper.
+    - **Catppuccin Macchiato**: Catppuccin's Macchiato, with Latte as the light variant.
+    - **Tidepool**: deep teal with coral, and sea-glass white.
+    - **Heather**: dusky plum with pink, and pale lilac.
+  - Any installed theme (see below). It applies over Obsidian's own values, without the
+    adjustments of the default look, so it looks as its author meant it to.
 - **CSS snippets**: switch each snippet in the vault's `.obsidian/snippets/` on or off.
 
 These choices are saved in the vault's `.tephra/app.json` (`baseTheme`, `cssTheme`,
@@ -39,7 +45,8 @@ looked for in two places:
    offered only in that vault.
 
 When the same name appears in more than one place, the per-user theme wins, then the vault's,
-then the built-in one. So a per-user `Tephra` folder replaces the built-in Tephra theme.
+then the built-in one. So a per-user `Tephra` folder replaces the built-in Tephra theme. This is
+why the bundled Catppuccin theme is named by its flavour: the community theme is "Catppuccin".
 
 To install a theme for every vault, copy its folder (the one holding `theme.css`) into the
 per-user `themes/` folder. Settings → Appearance shows the real path.
@@ -95,17 +102,18 @@ what it changes. Most themes change the base palette (`--color-base-00` … `--c
 
 | Area | Variables |
 |---|---|
-| Window and UI | `--background-primary`, `--background-secondary`, `--background-modifier-border`, `--background-modifier-hover`, `--text-normal`, `--text-muted`, `--text-faint`, `--interactive-accent`, `--interactive-accent-hover`, `--text-on-accent`, `--text-selection`, `--tab-background-active` |
+| Window and UI | `--background-primary`, `--background-secondary`, `--background-modifier-border` (separators), `--background-modifier-border-hover` (outlines of text boxes and dropdowns), `--background-modifier-hover`, `--text-normal`, `--text-muted`, `--text-faint`, `--interactive-accent`, `--interactive-accent-hover`, `--text-on-accent`, `--text-selection`, `--tab-background-active`, `--menu-background` (menus, popups and the chosen item of a segmented control) |
 | Text | `--font-text-size`, `--text-normal`, `--text-muted`, `--link-color`, `--text-highlight-bg` |
 | Headings | `--h1-size` … `--h6-size`, `--h1-color` … `--h6-color`, `--h1-weight` … `--h6-weight` |
 | Code | `--code-background` |
 | Quotes and rules | `--blockquote-border-color`, `--hr-color`, `--hr-thickness` |
-| Tables | `--table-border-width`, `--table-border-color`, `--table-header-background`, `--table-header-weight`, `--table-white-space` (`nowrap` keeps cells on one line) |
-| Callouts | `--callout-color` (per type, see above) |
+| Tables | `--table-border-width`, `--table-border-color`, `--table-header-background`, `--table-header-weight`, `--table-header-color`, `--table-header-size`, `--table-text-size`, `--table-white-space` (`nowrap` keeps cells on one line), `--table-column-border-width` (Tephra's own: `0` leaves only the lines between rows) |
+| Finished tasks | `--checklist-done-decoration` (`none` leaves them muted, without a line through them) |
+| Callouts | `--color-red-rgb`, `--color-orange-rgb`, `--color-green-rgb`, `--color-cyan-rgb`, `--color-blue-rgb`, `--color-purple-rgb`; or one type at a time with `--callout-default`, `--callout-info`, `--callout-todo`, `--callout-summary`, `--callout-tip`, `--callout-important`, `--callout-success`, `--callout-question`, `--callout-warning`, `--callout-fail`, `--callout-error`, `--callout-bug`, `--callout-example`, `--callout-quote`; `--callout-color` in a callout rule (see above) wins over both |
 
 Hovered buttons, list rows and menu items use a stronger version of a translucent
 `--background-modifier-hover`, so they stay visible on a dim screen; an opaque colour is used as
-it is. Toggles that are on get a border and tint of `--interactive-accent`.
+it is. Selected rows and toggles that are on get a tint of `--interactive-accent`.
 
 Font families from a theme don't apply. The UI and editor fonts are embedded in the app, so
 text renders the same on every machine. Font *sizes* do apply.
@@ -132,8 +140,12 @@ body {
 ```
 
 The built-in [`themes/Tephra/theme.css`](../themes/Tephra/theme.css) is a complete example
-with both variants and per-variant callout colours. A theme written this way also works in
-Obsidian.
+with both variants and a palette for each. A theme written this way also works in Obsidian.
+
+Bundled themes have to be readable: text, links, callout titles and text on the accent at 4.5:1,
+outlines of controls and the focus ring at 3:1 ([ui-conventions.md](ui-conventions.md)). The test
+`bundled_themes_are_readable` in `theme.rs` checks every theme in `BUILTIN_THEMES` and the default
+look, in both variants, and names the pairs that fail.
 
 To check a theme, open Settings → Appearance. Each theme and snippet lists how many global,
 class and callout variables it contributed and how many rules were ignored.

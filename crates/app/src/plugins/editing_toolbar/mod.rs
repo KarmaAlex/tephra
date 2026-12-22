@@ -1,5 +1,6 @@
-//! Editing toolbar (replaces the community plugin "Editing Toolbar"): a Word-like formatting
-//! bar above the editor. Its layout starts as the one saved by the Obsidian plugin
+//! Formatting controls (replace the community plugin "Editing Toolbar"): a popup beside selected
+//! text, an optional toolbar above the note, and an Insert button on empty lines. The toolbar's
+//! layout starts as the one saved by the Obsidian plugin
 //! (`.obsidian/plugins/editing-toolbar/data.json`, `menuCommands`; read, never written), with
 //! the same command ids, so buttons, submenus and dropdowns come out as you arranged them.
 //! You change it in Settings → Editing toolbar; that copy is saved in
@@ -8,20 +9,21 @@
 //! The colour buttons have a picker next to them; the colour you pick is applied and becomes
 //! the button's colour.
 
+mod bar;
 pub mod layout;
 mod layout_ui;
 pub mod ops;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{h_flex, ActiveTheme as _, Sizable as _};
+use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use tephra_core::EditKind;
 use serde_json::{Map, Value};
@@ -40,6 +42,7 @@ enum Op {
     /// Colour the selection with the button's current colour (again: remove it).
     Color(ColorKind),
     RemoveColor(ColorKind),
+    Paragraph,
     Heading(usize),
     List(List),
     Checklist,
@@ -58,7 +61,12 @@ enum Op {
     AttachFile,
     /// Only the current note; `true` also full screen.
     FocusMode(bool),
+    /// Another plugin's command.
+    Command(&'static str),
 }
+
+/// Commands of other plugins the bars can hold. They show while those plugins are on.
+pub(self) const BORROWED: &[(&str, &str)] = &[("templates:insert-template", "Insert template…"), ("note-composer:extract-selection", "Extract to a new note…")];
 
 /// (id without the `editing-toolbar:` prefix, name, default hotkey, op). Ids are the plugin's
 /// (the two "remove colour" commands are ours).
@@ -69,7 +77,8 @@ fn table() -> Vec<(&'static str, &'static str, Option<&'static str>, Op)> {
         ("editor-copy", "Copy", None, Op::Editor("copy")),
         ("editor-cut", "Cut", None, Op::Editor("cut")),
         ("editor-paste", "Paste", None, Op::Editor("paste")),
-        ("format-eraser", "Clear text formatting", None, Op::Clear),
+        ("format-eraser", "Clear formatting", None, Op::Clear),
+        ("header0-text", "Paragraph", None, Op::Paragraph),
         ("header1-text", "Heading 1", None, Op::Heading(1)),
         ("header2-text", "Heading 2", None, Op::Heading(2)),
         ("header3-text", "Heading 3", None, Op::Heading(3)),
@@ -119,9 +128,9 @@ fn table() -> Vec<(&'static str, &'static str, Option<&'static str>, Op)> {
         ("left", "Align left", None, Op::Wrap("<p align=\"left\">", "</p>")),
         ("center", "Centre", None, Op::Wrap("<center>", "</center>")),
         ("right", "Align right", None, Op::Wrap("<p align=\"right\">", "</p>")),
-        ("change-font-color", "Font colour", None, Op::Color(ColorKind::Font)),
+        ("change-font-color", "Text colour", None, Op::Color(ColorKind::Font)),
         ("change-background-color", "Background colour", None, Op::Color(ColorKind::Background)),
-        ("remove-font-color", "Remove font colour", None, Op::RemoveColor(ColorKind::Font)),
+        ("remove-font-color", "Remove text colour", None, Op::RemoveColor(ColorKind::Font)),
         ("remove-background-color", "Remove background colour", None, Op::RemoveColor(ColorKind::Background)),
         ("fullscreen-focus", "Fullscreen focus mode", None, Op::FocusMode(true)),
         ("workplace-fullscreen-focus", "Focus mode", None, Op::FocusMode(false)),
@@ -131,24 +140,30 @@ fn table() -> Vec<(&'static str, &'static str, Option<&'static str>, Op)> {
 /// Where the layout editor lists a command.
 fn category(id: &str) -> &'static str {
     match id {
-        "editor-undo" | "editor-redo" | "editor-copy" | "editor-cut" | "editor-paste" | "editor:swap-line-down" | "editor:swap-line-up" => "Edit",
-        "toggle-bold" | "toggle-italics" | "toggle-strikethrough" | "underline" | "toggle-highlight" | "superscript" | "subscript" | "editor:toggle-code" | "toggle-inline-math" | "format-eraser" => "Text",
-        "change-font-color" | "change-background-color" | "remove-font-color" | "remove-background-color" | "justify" | "left" | "center" | "right" => "Colour and alignment",
-        id if id.starts_with("header") => "Headings",
-        "toggle-numbered-list" | "toggle-bullet-list" | "editor:toggle-checklist-status" | "editor:cycle-list-checklist" | "indent-list" | "undent-list" => "Lists",
-        "editor:toggle-blockquote" | "insert-callout" | "codeblock" | "editor:insert-mathblock" | "editor:insert-table" | "hrline" => "Blocks",
-        "editor:insert-wikilink" | "editor:insert-embed" | "insert-link" | "editor:attach-file" => "Links and files",
-        "fullscreen-focus" | "workplace-fullscreen-focus" => "View",
-        _ => "Text tools",
+        "toggle-bold" | "toggle-italics" | "toggle-strikethrough" | "underline" | "toggle-highlight" | "superscript" | "subscript" | "editor:toggle-code" | "toggle-inline-math" | "format-eraser" | "change-font-color"
+        | "change-background-color" | "remove-font-color" | "remove-background-color" => "Text",
+        "toggle-numbered-list" | "toggle-bullet-list" | "editor:toggle-checklist-status" | "editor:cycle-list-checklist" | "indent-list" | "undent-list" | "editor:toggle-blockquote" | "insert-callout" | "codeblock"
+        | "editor:insert-mathblock" | "editor:insert-table" | "hrline" => "Lists and blocks",
+        id if id.starts_with("header") => "Lists and blocks",
+        "editor-undo" | "editor-redo" | "editor-copy" | "editor-cut" | "editor-paste" | "justify" | "left" | "center" | "right" | "fullscreen-focus" | "workplace-fullscreen-focus" => "Editing, alignment and view",
+        _ => "Links and text tools",
     }
 }
 
-const CATEGORIES: &[&str] = &["Text", "Colour and alignment", "Headings", "Lists", "Blocks", "Links and files", "Edit", "Text tools", "View"];
+const CATEGORIES: &[&str] = &["Text", "Lists and blocks", "Links and text tools", "Editing, alignment and view"];
 
 type Ops = HashMap<&'static str, (&'static str, Op)>;
 
 fn ops_map() -> Ops {
-    table().into_iter().map(|(id, name, _, op)| (id, (name, op))).collect()
+    table().into_iter().map(|(id, name, _, op)| (id, (name, op))).chain(BORROWED.iter().map(|(id, name)| (*id, (*name, Op::Command(id))))).collect()
+}
+
+/// Whether the bars can show the command `id`: it is one of ours, or its plugin is on.
+fn available(ops: &Ops, id: &str, cx: &App) -> bool {
+    match ops.get(id) {
+        Some((_, Op::Command(c))) => cx.try_global::<PluginHost>().is_some_and(|h| h.reg.commands.iter().any(|(_, x)| x.id == *c)),
+        found => found.is_some(),
+    }
 }
 
 /// The setting holding the colour a colour button applies.
@@ -209,15 +224,23 @@ fn pick_color(k: ColorKind, c: String, window: &mut Window, cx: &mut App) {
     focus_editor(&mut ActionCtx { window, cx, editor });
 }
 
-/// The colour pickers next to the colour buttons (one per kind, kept for the window's life).
+/// The menus beside the colour buttons, kept for the window's life: one per colour and per bar,
+/// because the toolbar and the popup can be on screen together.
 struct Pickers {
-    font: Entity<ColorPickerState>,
-    bg: Entity<ColorPickerState>,
+    all: Vec<((ColorKind, bool), ColorMenu)>,
     _subs: Vec<Subscription>,
 }
 impl Global for Pickers {}
 
-fn make_picker(k: ColorKind, window: &mut Window, cx: &mut App, subs: &mut Vec<Subscription>) -> Entity<ColorPickerState> {
+#[derive(Clone)]
+struct ColorMenu {
+    /// "Custom colour".
+    picker: Entity<ColorPickerState>,
+    open: Rc<Cell<bool>>,
+}
+
+fn make_menu(k: ColorKind, window: &mut Window, cx: &mut App, subs: &mut Vec<Subscription>) -> ColorMenu {
+    let open: Rc<Cell<bool>> = Rc::default();
     let init = crate::css::parse_color(&current_color(cx, k));
     let state = cx.new(|cx| {
         let s = ColorPickerState::new(window, cx);
@@ -229,70 +252,76 @@ fn make_picker(k: ColorKind, window: &mut Window, cx: &mut App, subs: &mut Vec<S
     // Palette clicks and Enter in the hex field close the picker and are saved at once; the HSLA
     // sliders change the colour continuously, so that colour is saved once the picker closes.
     let pending: Rc<Cell<Option<Hsla>>> = Rc::default();
-    let p = pending.clone();
+    let (p, o) = (pending.clone(), open.clone());
     subs.push(window.subscribe(&state, cx, move |state, ev: &ColorPickerEvent, window, cx| {
         let ColorPickerEvent::Change(Some(c)) = ev else { return };
         if state.read(cx).is_open() {
             p.set(Some(*c));
         } else {
             p.set(None);
+            o.set(false);
             pick_color(k, hex(*c), window, cx);
         }
     }));
+    let o = open.clone();
     subs.push(window.observe(&state, cx, move |state, window, cx| {
         if !state.read(cx).is_open() {
             if let Some(c) = pending.take() {
+                o.set(false);
                 pick_color(k, hex(c), window, cx);
             }
         }
     }));
-    state
+    ColorMenu { picker: state, open }
 }
 
-fn picker(k: ColorKind, window: &mut Window, cx: &mut App) -> Entity<ColorPickerState> {
+fn color_menu(k: ColorKind, popup: bool, window: &mut Window, cx: &mut App) -> ColorMenu {
     if cx.try_global::<Pickers>().is_none() {
         let mut subs = Vec::new();
-        let font = make_picker(ColorKind::Font, window, cx, &mut subs);
-        let bg = make_picker(ColorKind::Background, window, cx, &mut subs);
-        cx.set_global(Pickers { font, bg, _subs: subs });
+        let mut all = Vec::new();
+        for key in [(ColorKind::Font, false), (ColorKind::Background, false), (ColorKind::Font, true), (ColorKind::Background, true)] {
+            all.push((key, make_menu(key.0, window, cx, &mut subs)));
+        }
+        cx.set_global(Pickers { all, _subs: subs });
     }
-    let p = cx.global::<Pickers>();
-    let state = match k {
-        ColorKind::Font => p.font.clone(),
-        ColorKind::Background => p.bg.clone(),
-    };
+    let menu = cx.global::<Pickers>().all.iter().find(|(key, _)| *key == (k, popup)).map(|(_, m)| m.clone()).expect("a menu for every colour button");
     // the colour may have changed elsewhere (Settings): show it as the picker's current one
     let cur = crate::css::parse_color(&current_color(cx, k));
     let (open, value) = {
-        let s = state.read(cx);
+        let s = menu.picker.read(cx);
         (s.is_open(), s.value())
     };
     if let Some(cur) = cur {
         if !open && value.map(hex) != Some(hex(cur)) {
-            state.update(cx, |s, cx| s.set_value(cur, window, cx));
+            menu.picker.update(cx, |s, cx| s.set_value(cur, window, cx));
         }
     }
-    state
+    menu
 }
 
-/// The picker's first row: your Editing Toolbar colours, then the ones you picked lately.
-fn featured(k: ColorKind, cx: &App) -> Vec<Hsla> {
-    let Some(h) = cx.try_global::<PluginHost>() else { return Vec::new() };
-    let mut out: Vec<Hsla> = Vec::new();
-    for c in strings(&h.setting(ID, custom_key(k))).into_iter().chain(strings(&h.setting(ID, recent_key(k)))) {
-        if let Some(c) = crate::css::parse_color(&c) {
-            if !out.iter().any(|x| hex(*x) == hex(c)) {
+/// The swatches of a colour menu: your Editing Toolbar colours, the ones you picked lately, then
+/// the usual ones, up to a row of six.
+fn swatches(k: ColorKind, cx: &App) -> Vec<String> {
+    let usual: &[&str] = match k {
+        ColorKind::Font => &["#e5484d", "#e8833a", "#d9a514", "#3fa65c", "#3b82d6", "#8e5bd8"],
+        ColorKind::Background => &["#f9c9cf", "#fbd7b5", "#f6e6a2", "#c3eccb", "#c5dffa", "#dfcff7"],
+    };
+    let saved = cx.try_global::<PluginHost>().map(|h| [custom_key(k), recent_key(k)].iter().flat_map(|key| strings(&h.setting(ID, key))).collect::<Vec<_>>()).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for c in saved.into_iter().chain(usual.iter().map(|c| c.to_string())) {
+        if let Some(c) = crate::css::parse_color(&c).map(hex) {
+            if !out.contains(&c) {
                 out.push(c);
             }
         }
     }
-    out.truncate(12);
+    out.truncate(6);
     out
 }
 
 /// Opens Settings at this plugin's page, where the layout is edited.
 pub fn open_customise(window: &mut Window, cx: &mut App) {
-    crate::settings_ui::open_at("Editing toolbar", window, cx);
+    crate::settings_ui::open_at(crate::settings_ui::Page::Toolbar, window, cx);
 }
 
 /// A saved name without markup and symbols ("Change font color[html]" → "Change font color").
@@ -314,7 +343,10 @@ fn clean_name(s: &str) -> String {
 }
 
 /// A submenu's tooltip: its saved name when it has one ("Text Tools"), else what it holds.
-fn submenu_title(name: &str, ids: &[String]) -> String {
+fn submenu_title(id: &str, name: &str, ids: &[String]) -> String {
+    if id == STYLE {
+        return "Text style".into();
+    }
     let has = |p: &[&str]| ids.iter().any(|i| p.iter().any(|x| i.contains(x)));
     if !name.is_empty() && !name.starts_with("submenu") {
         return clean_name(name);
@@ -344,6 +376,7 @@ fn icon_for(id: &str) -> IconName {
         "editor-copy" => IconName::Copy,
         "editor-cut" => IconName::Scissors,
         "editor-paste" => IconName::ClipboardPaste,
+        "get-plain-text" => IconName::ClipboardList,
         "format-eraser" | "remove-whitespace-all" => IconName::Eraser,
         "header1-text" => IconName::Heading1,
         "header2-text" => IconName::Heading2,
@@ -388,7 +421,11 @@ fn icon_for(id: &str) -> IconName {
         "SubmenuCommands-header" => IconName::Heading,
         "SubmenuCommands-text-tools" => IconName::Box,
         "SubmenuCommands-list" => IconName::List,
-        "SubmenuCommands-aligin" => IconName::TextAlignStart,
+        "SubmenuCommands-aligin" | STYLE | "header0-text" => IconName::TextAlignStart,
+        INSERT => IconName::Plus,
+        MORE => IconName::Ellipsis,
+        "templates:insert-template" => IconName::Files,
+        "note-composer:extract-selection" => IconName::FileText,
         _ => IconName::Pencil,
     }
 }
@@ -413,6 +450,15 @@ fn run_op(op: &Op, a: &mut ActionCtx) {
             apply_change(a, &|t, s| ops::set_color(t, s, *k, Some(&c), true))
         }
         Op::RemoveColor(k) => apply_change(a, &|t, s| ops::set_color(t, s, *k, None, false)),
+        Op::Paragraph => apply_change(a, &|t, s| Some(ops::paragraph(t, s))),
+        Op::Command(id) => {
+            // its own dialog may take the focus, so the text doesn't get it back
+            let run = a.cx.try_global::<PluginHost>().and_then(|h| h.reg.commands.iter().find(|(_, c)| c.id == *id).map(|(_, c)| c.run.clone()));
+            if let Some(run) = run {
+                run(a);
+            }
+            return;
+        }
         Op::Heading(n) => apply_change(a, &|t, s| Some(ops::heading(t, s, *n))),
         Op::List(k) => apply_change(a, &|t, s| Some(ops::toggle_list(t, s, *k))),
         Op::Checklist => apply_change(a, &|t, s| Some(ops::toggle_checklist(t, s))),
@@ -489,18 +535,6 @@ fn focus_editor(a: &mut ActionCtx) {
     }
 }
 
-/// Runs a toolbar command on the active editor.
-fn runner(ops: &Rc<Ops>, id: &str, ws: &WorkspaceHandle) -> Rc<dyn Fn(&mut Window, &mut App)> {
-    let op = ops.get(id.trim_start_matches("editing-toolbar:")).map(|(_, o)| o.clone());
-    let ws = ws.clone();
-    Rc::new(move |window, cx| {
-        let Some(op) = op.clone() else { return };
-        let editor = ws.active_editor(cx);
-        let mut a = ActionCtx { window, cx, editor };
-        run_op(&op, &mut a);
-    })
-}
-
 /// A button's tooltip and icon.
 fn describe(e: &Item, ops: &Ops) -> (String, IconName) {
     let name_of = |id: &str| ops.get(id).map(|(n, _)| n.to_string());
@@ -513,84 +547,70 @@ fn describe(e: &Item, ops: &Ops) -> (String, IconName) {
                 Some(first) if icon_for(&e.id) == IconName::Pencil => icon_for(&first.id),
                 _ => icon_for(&e.id),
             };
-            (submenu_title(&e.name, &ids), icon)
+            (submenu_title(&e.id, &e.name, &ids), icon)
         }
     }
 }
 
-/// The bar. `live`: buttons act on the active editor and the colour buttons get their
-/// pickers; otherwise (the preview in Settings) it is only drawn.
-fn bar(entries: &[Item], ops: &Rc<Ops>, ws: &WorkspaceHandle, live: bool, window: &mut Window, cx: &mut App) -> Div {
-    let theme = cx.theme().clone();
-    let prefix = if live { "et" } else { "etp" };
-    let buttons: Vec<AnyElement> = entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            if e.is_divider() {
-                return div().w(px(1.)).h(crate::ui::r(18.)).mx_1().bg(theme.border).into_any_element();
-            }
-            let (tip, icon) = describe(e, ops);
-            let b = crate::ui::icon_button((prefix, i), icon).tooltip(tip);
-            if !live {
-                return b.into_any_element();
-            }
-            match &e.children {
-                None => {
-                    let f = runner(ops, &e.id, ws);
-                    let b = b.on_click(move |_, window, cx| f(window, cx));
-                    let kind = match e.command_id() {
-                        "change-font-color" => Some(ColorKind::Font),
-                        "change-background-color" => Some(ColorKind::Background),
-                        _ => None,
-                    };
-                    match kind {
-                        None => b.into_any_element(),
-                        Some(k) => {
-                            // the button applies its colour (shown as a bar under the icon);
-                            // the arrow picks another
-                            let color = crate::css::parse_color(&current_color(cx, k)).unwrap_or(theme.foreground);
-                            let state = picker(k, window, cx);
-                            h_flex()
-                                .child(div().relative().child(b).child(div().absolute().bottom(px(3.)).left(crate::ui::r(8.)).w(crate::ui::r(12.)).h(px(3.)).rounded(px(1.)).bg(color)))
-                                .child(
-                                    div()
-                                        .relative()
-                                        .child(ColorPicker::new(&state).icon(IconName::ChevronDown).xsmall().featured_colors(featured(k, cx)))
-                                        .children(crate::script::probe(|| format!("tb-picker:{}", color_key(k)), cx)),
-                                )
-                                .into_any_element()
-                        }
-                    }
-                }
-                Some(kids) => {
-                    let kids: Vec<(String, String, Option<Rc<dyn Fn(&mut Window, &mut App)>>)> =
-                        kids.iter().map(|c| (c.id.clone(), c.name.clone(), (!c.is_divider()).then(|| runner(ops, &c.id, ws)))).collect();
-                    let ops = ops.clone();
-                    b.dropdown_menu(move |mut menu, _, _| {
-                        for (id, name, f) in &kids {
-                            match f {
-                                None => menu = menu.separator().label(name.clone()),
-                                Some(f) => {
-                                    let f = f.clone();
-                                    let label = ops.get(id.trim_start_matches("editing-toolbar:")).map(|(n, _)| n.to_string()).unwrap_or_else(|| name.clone());
-                                    menu = menu.item(PopupMenuItem::new(label).icon(icon_for(id)).on_click(move |_, window, cx| f(window, cx)));
-                                }
-                            }
-                        }
-                        menu
-                    })
-                    .into_any_element()
-                }
-            }
-        })
-        .collect();
-    h_flex().flex_wrap().items_center().gap_0p5().children(buttons)
+/// The menu of line styles: its button names the style of the current line.
+const STYLE: &str = "SubmenuCommands-style";
+const INSERT: &str = "SubmenuCommands-insert";
+/// The last menu of a bar, where buttons that don't fit go too.
+const MORE: &str = "SubmenuCommands-more";
+
+fn style_menu() -> Item {
+    Item::menu(STYLE, "Text style", &["header0-text", "header1-text", "header2-text", "header3-text", "toggle-bullet-list", "toggle-numbered-list", "editor:toggle-checklist-status", "editor:toggle-blockquote"])
 }
 
-/// Your layout: the app's own copy once you changed it, else the Editing Toolbar's.
-fn saved_layout(settings: &Map<String, Value>) -> Vec<Item> {
-    layout::parse(settings.get("menuCommands").unwrap_or(&Value::Null))
+fn insert_menu() -> Item {
+    Item::menu(INSERT, "Insert", &["editor:insert-table", "insert-callout", "codeblock", "editor:insert-mathblock", "editor:attach-file", "editor:insert-wikilink", "hrline", "templates:insert-template"])
+}
+
+fn more_menu() -> Item {
+    Item::menu(MORE, "More", &["underline", "superscript", "subscript", "get-plain-text", "note-composer:extract-selection", "format-eraser"])
+}
+
+fn buttons(ids: &[&str]) -> Vec<Item> {
+    ids.iter().map(|id| if *id == "|" { Item::divider("") } else { Item::command(id, "") }).collect()
+}
+
+fn default_toolbar() -> Vec<Item> {
+    let mut v = buttons(&["editor-undo", "editor-redo", "|"]);
+    v.push(style_menu());
+    v.extend(buttons(&["|", "toggle-bold", "toggle-italics", "toggle-strikethrough", "toggle-highlight", "editor:toggle-code", "change-font-color", "change-background-color", "|"]));
+    v.extend(buttons(&["toggle-bullet-list", "toggle-numbered-list", "editor:toggle-checklist-status", "undent-list", "indent-list", "|", "insert-link", "toggle-inline-math"]));
+    v.extend([insert_menu(), more_menu()]);
+    v
+}
+
+fn default_popup() -> Vec<Item> {
+    let mut v = vec![style_menu()];
+    v.extend(buttons(&["|", "toggle-bold", "toggle-italics", "toggle-strikethrough", "toggle-highlight", "editor:toggle-code", "toggle-inline-math", "insert-link", "|", "change-font-color", "change-background-color"]));
+    v.push(more_menu());
+    v
+}
+
+/// What a bar shows of its saved layout, worked out again only when the plugins change.
+struct Shown {
+    layout: Vec<Item>,
+    cache: RefCell<(u64, Rc<Vec<Item>>)>,
+}
+
+impl Shown {
+    /// The layout saved under `key`; `fallback` when it has nothing to show.
+    fn new(settings: &Map<String, Value>, key: &str, fallback: fn() -> Vec<Item>, ops: &Ops) -> Self {
+        let saved = layout::parse(settings.get(key).unwrap_or(&Value::Null));
+        let empty = layout::shown(&saved, &|id| ops.contains_key(id)).is_empty();
+        Self { layout: if empty { fallback() } else { saved }, cache: RefCell::new((u64::MAX, Rc::default())) }
+    }
+    fn items(&self, ops: &Ops, cx: &App) -> Rc<Vec<Item>> {
+        let now = cx.try_global::<PluginHost>().map_or(0, |h| h.generation);
+        let mut c = self.cache.borrow_mut();
+        if c.0 != now {
+            *c = (now, Rc::new(layout::shown(&self.layout, &|id| available(ops, id, cx))));
+        }
+        c.1.clone()
+    }
 }
 
 pub struct EditingToolbar {
@@ -606,31 +626,36 @@ impl EditingToolbar {
             .unwrap_or_default();
         let s = |k: &str, d: &str| Value::from(saved.get(k).and_then(Value::as_str).unwrap_or(d));
         let customs = |p: &str| Value::from((1..=5).filter_map(|i| saved.get(&format!("{p}{i}")).and_then(Value::as_str).map(String::from)).collect::<Vec<_>>());
+        // someone who arranged a toolbar in Obsidian wants to see it
+        let arranged = saved.get("menuCommands").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+        let toolbar = if arranged { saved["menuCommands"].clone() } else { layout::to_json(&default_toolbar()) };
+        let hidden = |key: &'static str, default: Value| SettingSpec { key, label: "", description: "", kind: SettingKind::Hidden, default };
         Self {
             manifest: PluginManifest {
                 id: ID,
                 name: "Editing toolbar",
-                version: "0.2.0",
-                description: "A formatting toolbar above the editor, laid out as in your Editing Toolbar settings until you change it here; every button is also a command.",
+                version: "0.3.0",
+                description: "Buttons beside selected text, above the note and on empty lines.",
+                group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "showToolbar", label: "Show the toolbar", description: "Off: the commands stay (palette, hotkeys) without the bar.", kind: SettingKind::Toggle, default: Value::Bool(saved.get("enableTopToolbar").and_then(Value::as_bool).unwrap_or(true)) },
-                    SettingSpec { key: "cMenuFontColor", label: "Font colour", description: "What the font colour button applies. The arrow next to the button picks another, which then becomes this colour.", kind: SettingKind::Text, default: s("cMenuFontColor", "#ff0000") },
-                    SettingSpec { key: "cMenuBackgroundColor", label: "Background colour", description: "What the background colour button applies; the arrow next to it picks another.", kind: SettingKind::Text, default: s("cMenuBackgroundColor", "#d3f8b6") },
-                    SettingSpec { key: "menuCommands", label: "Layout", description: "", kind: SettingKind::Hidden, default: saved.get("menuCommands").cloned().unwrap_or(Value::Array(Vec::new())) },
-                    SettingSpec { key: "customFontColors", label: "Your font colours", description: "", kind: SettingKind::Hidden, default: customs("custom_fc") },
-                    SettingSpec { key: "customBackgroundColors", label: "Your background colours", description: "", kind: SettingKind::Hidden, default: customs("custom_bg") },
-                    SettingSpec { key: "recentFontColors", label: "", description: "", kind: SettingKind::Hidden, default: Value::Array(Vec::new()) },
-                    SettingSpec { key: "recentBackgroundColors", label: "", description: "", kind: SettingKind::Hidden, default: Value::Array(Vec::new()) },
+                    hidden("showPopup", Value::Bool(true)),
+                    hidden("showToolbar", Value::Bool(arranged && saved.get("enableTopToolbar").and_then(Value::as_bool).unwrap_or(true))),
+                    SettingSpec { key: "showInsert", label: "Insert button on empty lines", description: "A + beside the caret adds a table, a callout, an image and more.", kind: SettingKind::Toggle, default: Value::Bool(true) },
+                    hidden("cMenuFontColor", s("cMenuFontColor", "#e5484d")),
+                    hidden("cMenuBackgroundColor", s("cMenuBackgroundColor", "#f6e6a2")),
+                    hidden("menuCommands", toolbar),
+                    hidden("popupCommands", layout::to_json(&default_popup())),
+                    hidden("customFontColors", customs("custom_fc")),
+                    hidden("customBackgroundColors", customs("custom_bg")),
+                    hidden("recentFontColors", Value::Array(Vec::new())),
+                    hidden("recentBackgroundColors", Value::Array(Vec::new())),
                 ],
                 code_languages: &[],
             },
         }
     }
 }
-
-/// With no layout at all: the basics.
-const BASICS: &[&str] = &["toggle-bold", "toggle-italics", "toggle-strikethrough", "toggle-highlight", "header2-text", "header3-text", "toggle-bullet-list", "toggle-numbered-list", "editor:toggle-checklist-status", "insert-link", "toggle-inline-math"];
 
 impl Plugin for EditingToolbar {
     fn manifest(&self) -> &PluginManifest {
@@ -641,24 +666,30 @@ impl Plugin for EditingToolbar {
             reg.command(Command { id: id.into(), name: name.into(), hotkey: hot.map(String::from), run: Rc::new(move |a: &mut ActionCtx| run_op(&op, a)) });
         }
         reg.command(Command { id: "customize".into(), name: "Customise toolbar".into(), hotkey: None, run: Rc::new(|a: &mut ActionCtx| open_customise(a.window, a.cx)) });
-        reg.settings_tab(SettingsTab { id: "layout".into(), title: "Toolbar layout".into(), render: Rc::new(layout_ui::render) });
-        if !settings.get("showToolbar").and_then(Value::as_bool).unwrap_or(true) {
-            return;
-        }
+        reg.settings_tab(SettingsTab { id: "layout".into(), title: "Buttons".into(), render: Rc::new(layout_ui::render) });
+        let on = |key: &str, default: bool| settings.get(key).and_then(Value::as_bool).unwrap_or(default);
+        let shown = on("showToolbar", false);
+        let toggle: super::api::Action = Rc::new(move |a: &mut ActionCtx| PluginHost::set_setting(a.cx, ID, "showToolbar", Value::Bool(!shown)));
+        reg.command(Command { id: "toggle-toolbar".into(), name: "Show or hide the toolbar".into(), hotkey: None, run: toggle.clone() });
         let ops = Rc::new(ops_map());
-        let mut entries = layout::shown(&saved_layout(settings), &|id| ops.contains_key(id));
-        if entries.is_empty() {
-            entries = BASICS.iter().map(|id| Item::command(id, ops[id].0)).collect();
-        }
-        let entries = Rc::new(entries);
+
+        let toolbar = Shown::new(settings, "menuCommands", default_toolbar, &ops);
+        let o = ops.clone();
         reg.toolbar(ToolbarSlot {
             id: "toolbar".into(),
+            shown,
+            toggle,
             render: Rc::new(move |v: &ViewCtx, window, cx| {
                 let theme = cx.theme().clone();
-                bar(&entries, &ops, &v.workspace, true, window, cx)
+                let items = toolbar.items(&o, cx);
+                let at = v.editor.as_ref().map(|e| bar::At::of(e.read(cx), &o)).unwrap_or_default();
+                let (_, row) = bar::Bar { kind: bar::Kind::Toolbar, items: &items, ops: &o, room: v.width - 16., at }.draw(window, cx);
+                row.relative()
+                    .children(crate::script::probe(|| "toolbar".into(), cx))
                     .id("editing-toolbar")
-                    .px_2()
-                    .py_0p5()
+                    .flex_none()
+                    .h(crate::ui::r(41.))
+                    .px(crate::ui::r(8.))
                     .border_b_1()
                     .border_color(theme.border)
                     .bg(theme.background)
@@ -666,6 +697,36 @@ impl Plugin for EditingToolbar {
                     .into_any_element()
             }),
         });
+
+        if on("showPopup", true) {
+            let popup = Shown::new(settings, "popupCommands", default_popup, &ops);
+            let o = ops.clone();
+            reg.editor_bar(EditorBar {
+                id: "popup".into(),
+                place: BarPlace::Selection,
+                render: Rc::new(move |e, room, window, cx| {
+                    let theme = cx.theme().clone();
+                    let items = popup.items(&o, cx);
+                    let (width, row) = bar::Bar { kind: bar::Kind::Popup, items: &items, ops: &o, room: room - 10., at: bar::At::of(e, &o) }.draw(window, cx);
+                    let card = row
+                        .relative()
+                        .children(crate::script::probe(|| "popup".into(), cx))
+                        .h(crate::ui::r(40.))
+                        .px(crate::ui::r(4.))
+                        .bg(theme.popover)
+                        .text_color(theme.popover_foreground)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(crate::ui::r(10.))
+                        .shadow_lg();
+                    Some((width + 10., card.into_any_element()))
+                }),
+            });
+        }
+        if on("showInsert", true) {
+            let insert = insert_menu();
+            reg.editor_bar(EditorBar { id: "insert".into(), place: BarPlace::EmptyLine, render: Rc::new(move |e, _, _, cx| Some((24., bar::insert_button(&insert, &ops, e.doc.len() == 0, cx)))) });
+        }
     }
 }
 
@@ -677,9 +738,9 @@ mod tests {
         assert_eq!(super::clean_name("<p aligin=\"justify\"></p>"), "");
         assert_eq!(super::clean_name("Insert link []()"), "Insert link");
         assert_eq!(super::clean_name("==Highlight=="), "Highlight");
-        assert_eq!(super::submenu_title("submenu-aligin", &["justify".into(), "center".into()]), "Alignment");
-        assert_eq!(super::submenu_title("submenu", &["header1-text".into()]), "Headings");
-        assert_eq!(super::submenu_title("Text Tools", &["get-plain-text".into()]), "Text Tools");
+        assert_eq!(super::submenu_title("", "submenu-aligin", &["justify".into(), "center".into()]), "Alignment");
+        assert_eq!(super::submenu_title("", "submenu", &["header1-text".into()]), "Headings");
+        assert_eq!(super::submenu_title("", "Text Tools", &["get-plain-text".into()]), "Text Tools");
     }
 
     #[test]
@@ -690,13 +751,16 @@ mod tests {
     }
 
     #[test]
-    fn every_command_has_a_category_and_the_basics_exist() {
+    fn every_command_has_a_category_and_the_default_bars_use_real_ones() {
         let ops = super::ops_map();
         for (id, _) in ops.iter() {
             assert!(super::CATEGORIES.contains(&super::category(id)), "{id}");
         }
-        for id in super::BASICS {
-            assert!(ops.contains_key(id), "{id}");
+        for bar in [super::default_toolbar(), super::default_popup(), vec![super::insert_menu()]] {
+            for id in super::layout::used_commands(&bar) {
+                assert!(ops.contains_key(id.as_str()), "{id}");
+            }
+            assert_eq!(super::layout::parse(&super::layout::to_json(&bar)), bar, "it is saved as it is");
         }
     }
 }

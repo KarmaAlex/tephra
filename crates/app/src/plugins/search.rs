@@ -257,7 +257,8 @@ impl Search {
                 id: "search",
                 name: "Search",
                 version: "0.1.0",
-                description: "Search all notes (Ctrl+Shift+F): words, \"phrases\", -exclusions, OR, and path:, file:, tag:, content: filters; match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R).",
+                description: "Words, phrases and filters across all notes.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -296,6 +297,9 @@ impl Plugin for Search {
             title: "Search".into(),
             icon: gpui_kit::assets::IconName::Search,
             side: Side::Left,
+            tab: None,
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, window, cx| {
                 let entity = view.borrow().clone();
                 let entity = match entity {

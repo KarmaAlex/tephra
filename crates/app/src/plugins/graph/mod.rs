@@ -727,7 +727,8 @@ impl Graph {
                 id: "graph",
                 name: "Graph view",
                 version: "0.1.0",
-                description: "Your notes and their links as a graph: the whole vault in a tab, or the active note's neighbourhood in the right sidebar.",
+                description: "Notes and their links as a graph.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![
                     toggle("showTags", "Tags", "Show tags as nodes.", b("showTags", false)),
@@ -772,7 +773,7 @@ impl Plugin for Graph {
             }
         });
         reg.command(Command { id: "open".into(), name: "Open graph view".into(), hotkey: Some("ctrl-g".into()), run: open.clone() });
-        reg.ribbon(RibbonItem { id: "graph".into(), icon: gpui_kit::assets::IconName::GitFork, tooltip: "Open graph view".into(), run: open });
+        reg.nav_item(NavItem { id: "graph".into(), icon: gpui_kit::assets::IconName::GitFork, label: "Graph".into(), run: open });
         // the local graph: one view for the sidebar, made on first use, following the active note
         let local: Rc<RefCell<Option<Entity<GraphView>>>> = Rc::default();
         reg.sidebar_view(SidebarView {
@@ -780,6 +781,9 @@ impl Plugin for Graph {
             title: "Local graph".into(),
             icon: gpui_kit::assets::IconName::GitFork,
             side: Side::Right,
+            tab: Some("Graph"),
+            count: None,
+            extra: false,
             render: Rc::new(move |ctx, _window, cx| {
                 let v = local.borrow_mut().get_or_insert_with(|| cx.new(|cx| GraphView::new(true, cx))).clone();
                 let center = ctx.active_note.clone();
