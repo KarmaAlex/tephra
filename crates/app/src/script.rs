@@ -24,6 +24,7 @@
 //!   touch <x> <y> [ms]         tap there; with `ms`, hold that long (long press)
 //!   press <key>                a finger goes down on a probed element and stays; `lift` lifts it
 //!   hovered <key>              whether hover styles apply at a probed element
+//!   pointer <key>              whether the pointer is at a probed element, hover styles or not
 //!   swipe <x1> <y1> <x2> <y2>  one finger dragged from one point to the other
 //!   pinch <x> <y> <from> <to>  two fingers centred there, their distance going from-to
 //!   graph-view                 the graph's scale and pan
@@ -312,6 +313,10 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                     let _ = handle.update(cx, |_, w, _| {
                         println!("HOVERED {rest} {}", !w.last_input_was_touch() && b.is_some_and(|b| b.contains(&w.mouse_position())));
                     });
+                }
+                "pointer" => {
+                    let b = cx.update(|cx| cx.global::<Probes>().0.get(rest.trim()).copied());
+                    let _ = handle.update(cx, |_, w, _| println!("POINTER {rest} {}", b.is_some_and(|b| b.contains(&w.mouse_position()))));
                 }
                 "graph-view" => {
                     let view = crate::plugins::graph::LAST.with(|l| l.borrow().clone()).and_then(|w| w.upgrade());

@@ -29,6 +29,10 @@ wait 200
 hovered tree:B.md
 lift
 hovered tree:B.md
+press tree:A.md
+pointer tree:B.md
+lift
+pointer tree:A.md
 wait 200
 ws-open A.md
 wait 200
@@ -54,7 +58,7 @@ wait 400
 ws-tabs
 quit
 SCRIPT
-OUT=$(TEPHRA_SCRIPT="$TMP/s.script" timeout 40 target/release/tephra "$TMP/A.md" | grep -E "^(STATE|SCROLL|HOVERED|GRAPH-VIEW|TABS)")
+OUT=$(TEPHRA_SCRIPT="$TMP/s.script" timeout 40 target/release/tephra "$TMP/A.md" | grep -E "^(STATE|SCROLL|HOVERED|POINTER|GRAPH-VIEW|TABS)")
 echo "$OUT"
 fail() { echo "ui-touch: $1"; exit 1; }
 nth() { grep "^$1" <<<"$OUT" | sed -n "$2p"; }
@@ -64,6 +68,7 @@ scale() { nth GRAPH-VIEW "$1" | sed 's/.*scale=\([0-9.]*\).*/\1/'; }
 [ "$(nth SCROLL 2 | cut -d' ' -f2)" -ge 250 ] || fail "a swipe scrolls"
 [ "$(nth SCROLL 2)" = "$(nth SCROLL 3)" ] || fail "a sideways swipe does not scroll the note"
 [ "$(nth HOVERED 1)$(nth HOVERED 2)$(nth HOVERED 3)" = "HOVERED tree:B.md falseHOVERED tree:B.md trueHOVERED tree:B.md false" ] || fail "a resting finger highlights a row until it lifts"
+[ "$(nth POINTER 2)" = "POINTER tree:A.md false" ] || fail "a tap does not leave the pointer behind (tooltips would show there)"
 [ "$(sel 1)" = "$(sel 2)" ] || fail "a swipe leaves the selection alone"
 [ "$(sel 2)" != "$(sel 3)" ] || fail "a tap places the caret"
 [ "$(sel 3)" != "$(sel 4)" ] || fail "a long press moves the caret"

@@ -176,6 +176,7 @@ impl Render for Welcome {
             .id("welcome")
             .key_context("Welcome")
             .track_focus(&self.focus)
+            .child(crate::touch::window_input())
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
