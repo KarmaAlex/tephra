@@ -603,6 +603,7 @@ impl Columns {
             .cursor_col_resize()
             .child(line)
             .children(crate::script::probe(|| format!("hblock-divider:{i}"), cx))
+            .child(crate::touch::mouse_drag_area(None))
             .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, window, cx| {
                 // not the block's own click (which would show its source)
                 cx.stop_propagation();

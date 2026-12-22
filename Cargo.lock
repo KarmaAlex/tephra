@@ -7717,6 +7717,7 @@ version = "0.4.1"
 dependencies = [
  "chrono",
  "embed-resource",
+ "futures",
  "gpui-kit",
  "image",
  "log",
@@ -7725,9 +7726,11 @@ dependencies = [
  "ratex-parser",
  "ratex-render",
  "ratex-types",
+ "raw-window-handle",
  "regex",
  "resvg 0.49.0",
  "rquickjs",
+ "rustix",
  "serde_json",
  "sha2",
  "spellbook",
@@ -7738,6 +7741,8 @@ dependencies = [
  "typst-layout",
  "typst-pdf",
  "typst-svg",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]

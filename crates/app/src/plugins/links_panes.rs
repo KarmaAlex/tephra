@@ -265,6 +265,7 @@ impl Plugin for Backlinks {
                     .id("backlinks")
                     .size_full()
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .gap_0p5()
                     .child(section_header("bl-linked", format!("Linked mentions ({})", count(&linked_g)), true, cx))
                     .children(render_grouped("bl-l", &linked_g, &v.workspace, cx))
@@ -370,6 +371,7 @@ impl Plugin for OutgoingLinks {
                     .id("outgoing")
                     .size_full()
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .child(div().pb_1().text_xs().text_color(theme.muted_foreground).child(if links.is_empty() {
                         "No outgoing links.".to_string()
                     } else if unresolved > 0 {

@@ -115,7 +115,7 @@ pub struct Editor {
     disk: Option<DiskState>,
     pub vault: SharedVault,
     pub focus: FocusHandle,
-    scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
     proj: Projection,
     extensions: std::sync::Arc<MarkdownExtensions>,
     /// Leaf geometry from the last prepaint (window coordinates).
@@ -1337,6 +1337,7 @@ impl Render for Editor {
         self.caret_popup_drawn = caret_popup.is_some();
         let editor = cx.entity();
         let menu_editor = editor.downgrade();
+        let press_editor = editor.downgrade();
         let status = self.status.clone();
         let root = div().id("editor").key_context(CONTEXT).track_focus(&self.focus).size_full().flex().flex_col().bg(theme.background).text_color(theme.foreground);
         self.perf.render_end = Some(Instant::now());
@@ -1375,11 +1376,15 @@ impl Render for Editor {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .child(crate::touch::long_press_area(move |ev, window, cx| {
+                        let _ = press_editor.update(cx, |e, cx| e.caret_for_menu(ev.start_position, window, cx));
+                    }))
                     .child(
                         div()
                             .id("editor-scroll")
                             .size_full()
                             .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .track_scroll(&self.scroll)
                             .child(EditorElement::new(editor, content.into_any_element(), decorations, squiggles, self.scroll.clone())),
                     )
@@ -1390,16 +1395,7 @@ impl Render for Editor {
             .children(caret_popup)
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|e, ev: &MouseDownEvent, window, cx| {
-                    // right-click outside the selection moves the caret there (spelling menu)
-                    window.focus(&e.focus, cx);
-                    if let Some(off) = e.hit_test(ev.position, input::Bias::Nearest) {
-                        let r = e.doc.selection().range();
-                        if !(r.start <= off && off <= r.end && !r.is_empty()) {
-                            e.set_selection(Selection::caret(off), false, cx);
-                        }
-                    }
-                }),
+                cx.listener(|e, ev: &MouseDownEvent, window, cx| e.caret_for_menu(ev.position, window, cx)),
             )
             .context_menu(move |menu, _, cx| {
                 let mut menu = menu;

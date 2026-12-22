@@ -123,6 +123,18 @@ impl Editor {
         self.set_selection(sel, true, cx);
         self.upstream_head = upstream.then_some(head);
     }
+
+    /// Prepares for a context menu at `at` (right-click, long press): outside the selection the
+    /// caret moves there, as the spelling menu works on the word at the caret.
+    pub(crate) fn caret_for_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        if let Some(off) = self.hit_test(at, Bias::Nearest) {
+            let r = self.doc.selection().range();
+            if !(r.start <= off && off <= r.end && !r.is_empty()) {
+                self.set_selection(Selection::caret(off), false, cx);
+            }
+        }
+    }
 }
 
 pub fn on_mouse_down(e: &mut Editor, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Editor>) {

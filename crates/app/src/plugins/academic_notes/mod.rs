@@ -948,7 +948,7 @@ impl Plugin for AcademicNotes {
                             .into_any_element()
                     })
                     .collect();
-                div().id("contents").flex().flex_col().size_full().overflow_y_scroll().children(rows).into_any_element()
+                div().id("contents").flex().flex_col().size_full().overflow_y_scroll().restrict_scroll_to_axis().children(rows).into_any_element()
             }),
         });
     }

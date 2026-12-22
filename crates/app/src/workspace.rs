@@ -2184,6 +2184,7 @@ impl Workspace {
                     })
                     .flex_1(),
                     )
+                    .child(crate::touch::vertical_scroll_area())
                     .child(div().relative().h(px(48.)).flex_none().children(crate::script::probe(|| "tree:end".to_string(), cx)))
                     .context_menu(move |menu, _, _| {
                         *root_target.borrow_mut() = None;
@@ -2203,7 +2204,16 @@ impl Workspace {
                     Axis::Vertical => gpui_kit::component::resizable::v_resizable(("split", *id)),
                 };
                 let kids: Vec<AnyElement> = children.iter().map(|c| self.render_layout(c, window, cx)).collect();
-                group.children(kids.into_iter().map(|k| gpui_kit::component::resizable::resizable_panel().child(k))).into_any_element()
+                let kids = kids.into_iter().enumerate().map(|(i, k)| {
+                    // a strip along the divider before this pane, wide enough for a finger
+                    let grip = div().absolute().top_0().left_0().child(crate::touch::mouse_drag_area(Some(*axis)));
+                    let grip = match axis {
+                        Axis::Horizontal => grip.h_full().w(px(10.)),
+                        Axis::Vertical => grip.w_full().h(px(10.)),
+                    };
+                    gpui_kit::component::resizable::resizable_panel().child(k).when(i > 0, |p| p.child(grip))
+                });
+                group.children(kids).into_any_element()
             }
         }
     }
@@ -2301,6 +2311,7 @@ impl Render for Workspace {
             .flex()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .child(crate::touch::single_menu())
             // Ctrl pressed or released over a link: replay the mouse position so the hover
             // handlers (editor, sidebars, graph) see the new keys and show or hide previews
             .on_modifiers_changed(|ev: &ModifiersChangedEvent, window, cx| {

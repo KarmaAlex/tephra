@@ -63,6 +63,9 @@ crates/app     tephra — the GPUI app
                             pages rasterised to PNG
                logging.rs   levelled log, one file per session in `logs/` of the per-user config
                             folder, past ones rotated; level and count in Settings → Logging
+               touch.rs     touchscreens: feeds GPUI's gesture recogniser from `wl_touch` (its
+                            Linux backend has none) and adds two-finger pinch; helpers for
+                            elements that handle drags or long presses themselves
                theme.rs     themes/snippets: GPUI has no CSS engine, so only Obsidian's CSS
                             *variables* apply (global, class-scoped, --callout-color) —
                             see docs/themes.md
