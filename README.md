@@ -93,7 +93,7 @@ tools/winshot              — KWin screenshot tool used by the UI tests
 tools/js-bundles           — builds the embedded MathJax/CM6 bundles (Node.js)
 themes/                    — the bundled Tephra theme (dark & light variants in one file)
 assets/                    — logo (SVG) and banner
-docs/                      — plugin system and themes documentation
+docs/                      — plugin system, themes and GPUI workarounds documentation
 packaging/                 — Arch / Debian / Windows packages
 tests/ui/                  — scripted UI tests
 ```
@@ -119,6 +119,7 @@ after the time they began (`2026-12-15_14-36-01.log`). Settings → Logging sets
 
 - [docs/plugins.md](docs/plugins.md) — the plugin system: API, bundled plugins, adding one
 - [docs/themes.md](docs/themes.md) — themes and CSS snippets: what applies, where from, how to write one
+- [docs/gpui-workarounds.md](docs/gpui-workarounds.md) — code to remove as GPUI and gpui-kit improve
 - [packaging/README.md](packaging/README.md) — building the Arch / Debian / Windows packages
 - [AGENTS.md](AGENTS.md) — contributor guide: mission, architecture, working on the repo, performance targets
 
