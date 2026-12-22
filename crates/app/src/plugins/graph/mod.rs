@@ -247,6 +247,11 @@ impl GraphView {
         Some(point(px(p.x), px(p.y)))
     }
 
+    /// Whether the layout has come to rest, for UI tests.
+    pub fn settled(&self) -> bool {
+        self.reported
+    }
+
     pub fn set_center(&mut self, c: Option<String>) {
         self.center = c;
     }

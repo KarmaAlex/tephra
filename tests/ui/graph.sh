@@ -14,7 +14,7 @@ printf 'nobody links here\n' > "$TMP/Orphan.md"
 cat > "$TMP/s.script" <<'SCRIPT'
 wait 800
 key ctrl-g
-wait 4000
+waitgraph
 ws-tabs
 graph-move C.md
 wait 500

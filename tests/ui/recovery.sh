@@ -14,8 +14,7 @@ key ctrl-end
 type edited
 wait 1500
 type X
-wait 1500
-wait 2000
+waittext from the phone
 key ctrl-p
 type open local history
 key enter
@@ -31,7 +30,8 @@ SCRIPT
   for _ in $(seq 200); do
     if grep -q editedX "$TMP/A.md"; then
       sleep 0.2
-      printf 'from the phone\n' > "$TMP/A.md"
+      printf 'from the phone\n' > "$TMP/.A.tmp"
+      mv "$TMP/.A.tmp" "$TMP/A.md"
       break
     fi
     sleep 0.05
