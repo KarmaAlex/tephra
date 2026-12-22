@@ -22,6 +22,8 @@ pub enum Contact {
     /// End of a group of changes that happened at the same time.
     Frame,
     /// The system took the touches over (a compositor gesture, a closed window).
+    /// Only Wayland reports it.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Cancel,
 }
 
