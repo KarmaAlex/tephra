@@ -23,7 +23,7 @@ use wasmi::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuild
 
 use super::api::*;
 use super::draw::{canvas_of, rgba_of, to_typst, Prim, Rgba};
-use super::picture_cache;
+use super::{external_notes, picture_cache};
 
 /// About half a second on the reference machine.
 const FUEL: u64 = 1_000_000_000;
@@ -102,6 +102,8 @@ pub struct External {
     manifest: PluginManifest,
     wasm: PathBuf,
     cache: Option<wire::ObsidianCache>,
+    callouts: bool,
+    contents_panel: bool,
     vault: PathBuf,
 }
 
@@ -109,6 +111,7 @@ impl External {
     fn new(m: wire::Manifest, wasm: PathBuf, shipped: bool, vault: &Path) -> Self {
         // it writes to the vault, which an installed plugin has no say in
         let cache = m.obsidian_cache.filter(|_| shipped);
+        let theirs = m.obsidian_settings.as_deref().map(|id| obsidian_settings(vault, id)).unwrap_or_default();
         let mut settings: Vec<SettingSpec> = m
             .settings
             .into_iter()
@@ -119,6 +122,7 @@ impl External {
                     wire::SettingKind::Number { default } => (SettingKind::Number, default.into()),
                     wire::SettingKind::Choice { default, options } => (SettingKind::Choice(options.into_iter().map(|o| (leak(o.value), leak(o.label))).collect()), default.into()),
                 };
+                let default = theirs.get(&s.key).filter(|v| fits(&kind, v)).cloned().unwrap_or(default);
                 SettingSpec { key: leak(s.key), label: leak(s.label), description: leak(s.description), kind, default }
             })
             .collect();
@@ -136,7 +140,28 @@ impl External {
             settings,
             code_languages: languages.leak(),
         };
-        Self { manifest, wasm, cache, vault: vault.to_path_buf() }
+        Self { manifest, wasm, cache, callouts: m.callouts, contents_panel: m.contents_panel, vault: vault.to_path_buf() }
+    }
+}
+
+/// The settings of a community plugin for Obsidian in this vault (read only).
+fn obsidian_settings(vault: &Path, id: &str) -> Map<String, Value> {
+    if id.contains(['/', '\\', '.']) {
+        return Map::new();
+    }
+    match super::read_json(&vault.join(".obsidian/plugins").join(id).join("data.json")) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+/// Whether a value from elsewhere can be this setting's.
+fn fits(kind: &SettingKind, v: &Value) -> bool {
+    match kind {
+        SettingKind::Toggle => v.is_boolean(),
+        SettingKind::Number => v.is_number(),
+        SettingKind::Choice(options) => options.iter().any(|(o, _)| v == o),
+        _ => v.is_string(),
     }
 }
 
@@ -148,6 +173,9 @@ impl Plugin for External {
         let wasm = Arc::new(Wasm::new(self.manifest.id, self.wasm.clone(), settings.clone()));
         if let Some(c) = &self.cache {
             picture_cache::register(reg, &self.vault, c, &wasm, self.manifest.code_languages, settings);
+        }
+        if self.callouts {
+            external_notes::register(reg, &wasm, self.contents_panel);
         }
         let blocks = Rc::new(Blocks::new(wasm));
         for language in self.manifest.code_languages {
@@ -170,7 +198,15 @@ impl Wasm {
         Self { id, path, module: OnceLock::new(), settings }
     }
 
-    fn request(&self, request: &Request) -> Result<Output, String> {
+    pub fn id(&self) -> PluginId {
+        self.id
+    }
+
+    pub fn settings(&self) -> &Map<String, Value> {
+        &self.settings
+    }
+
+    pub fn request(&self, request: &Request) -> Result<Output, String> {
         let json = serde_json::to_vec(request).expect("a request is always valid JSON");
         call(self.module.get_or_init(|| compile(&self.path)).as_ref().map_err(String::clone)?, &json)
     }
@@ -196,9 +232,9 @@ impl Wasm {
 type Answer = Arc<Result<Drawing, (String, bool)>>;
 
 #[derive(Debug)]
-struct Drawing {
-    figure: Figure,
-    prims: Arc<Vec<Prim>>,
+enum Drawing {
+    Figure(Figure, Arc<Vec<Prim>>),
+    Contents { title: String, depth: u8 },
 }
 
 /// What a plugin's code blocks share.
@@ -351,9 +387,10 @@ fn check(output: Output, room: f32) -> Result<Result<Drawing, (String, bool)>, S
             }
             f.errors = f.errors.into_iter().take(MAX_ERRORS).map(line).collect();
             let prims = Arc::new(std::mem::take(&mut f.prims));
-            Ok(Ok(Drawing { figure: f, prims }))
+            Ok(Ok(Drawing::Figure(f, prims)))
         }
-        Output::Key(_) => Err("its answer is of the wrong kind".into()),
+        Output::Contents { title, depth } => Ok(Ok(Drawing::Contents { title: line(title), depth: depth.clamp(2, 6) })),
+        _ => Err("its answer is of the wrong kind".into()),
     }
 }
 
@@ -363,7 +400,7 @@ struct Block {
 }
 
 impl CodeBlockRenderer for Block {
-    fn render(&self, code: &str, _md: &MarkdownRenderer, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn render(&self, code: &str, md: &MarkdownRenderer, window: &mut Window, cx: &mut App) -> AnyElement {
         let width = crate::atoms::CONTENT_WIDTH.with(|c| c.get()).clamp(200.0, crate::atoms::MAX_IMAGE_WIDTH);
         let theme = cx.theme();
         let colors = Colors { text: rgba_of(theme.foreground), muted: rgba_of(theme.muted_foreground), line: rgba_of(theme.border), background: rgba_of(theme.background) };
@@ -376,7 +413,8 @@ impl CodeBlockRenderer for Block {
             return div().w_full().h(px(width / 2.0)).flex().items_center().justify_center().text_sm().text_color(theme.muted_foreground).child("Drawing…").into_any_element();
         };
         match &*answer {
-            Ok(Drawing { figure: f, prims }) => {
+            Ok(Drawing::Contents { title, depth }) => external_notes::render_contents(title, *depth, md, cx),
+            Ok(Drawing::Figure(f, prims)) => {
                 let canvas = canvas_of(prims.clone(), theme.font_family.clone()).w(px(f.width)).h(px(f.height));
                 let figure = if f.frame { div().border_1().border_color(theme.border).rounded_sm().overflow_hidden().child(canvas).into_any_element() } else { canvas.into_any_element() };
                 let errors = f.errors.iter().map(|e| div().text_sm().text_color(theme.danger).child(e.clone()));
@@ -391,7 +429,10 @@ impl CodeBlockRenderer for Block {
         // PDF's column at its text size (`u_`: a reading-view pixel)
         let colors = Colors { text: Rgba(0x22, 0x22, 0x22, 1.0), muted: Rgba(0x5c, 0x5c, 0x5c, 1.0), line: Rgba(0xe0, 0xe0, 0xe0, 1.0), background: Rgba(255, 255, 255, 1.0) };
         let answer = self.blocks.answer(self.language, code, READING_WIDTH, colors);
-        let Drawing { figure: f, prims } = answer.as_ref().as_ref().ok()?;
+        let (f, prims) = match answer.as_ref().as_ref().ok()? {
+            Drawing::Contents { title, depth } => return Some(external_notes::contents_to_typst(title, *depth)),
+            Drawing::Figure(f, prims) => (f, prims),
+        };
         let drawing = to_typst(prims, f.width, f.height);
         let drawing = if f.frame { format!("box(stroke: 0.5pt + luma(200), {drawing})") } else { drawing };
         Some(format!(
@@ -477,6 +518,21 @@ mod tests {
         let got: Vec<_> = found.iter().map(|p| (p.manifest().id, p.manifest().enabled_by_default)).collect();
         assert_eq!(got, [("one", true), ("two", false)], "installed plugins start off");
         assert_eq!(found[1].manifest().settings[1].default, "x");
+        // the vault's settings of a community plugin are the defaults, where they fit
+        let mut three = manifest("three", 1);
+        three["obsidianSettings"] = json!("their-id");
+        three["settings"] = json!([
+            {"key": "a", "label": "A", "type": "toggle", "default": true},
+            {"key": "n", "label": "N", "type": "number", "default": 3},
+            {"key": "b", "label": "B", "type": "choice", "default": "x", "options": [{"value": "x", "label": "X"}]}
+        ]);
+        add("more", "three", three);
+        let theirs = dir.join("vault/.obsidian/plugins/their-id");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("data.json"), r#"{"a": false, "n": "4", "b": "y", "other": 1}"#).unwrap();
+        let found = discover_in(&dir.join("vault"), &[(dir.join("more"), false)], Default::default());
+        let defaults: Vec<_> = found[0].manifest().settings.iter().map(|s| s.default.clone()).collect();
+        assert_eq!(defaults, [json!(false), json!(3.0), json!("x")]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -489,7 +545,7 @@ mod tests {
             return;
         }
         let found = discover_in(Path::new(""), &[(folder.clone(), true)], Default::default());
-        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["charts", "plots"]);
+        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "plots"]);
         let block = |language, wasm: PathBuf| Block { language, blocks: Rc::new(Blocks::new(Wasm::new("x", wasm, Default::default()).into())) };
         let charts = block("chart", folder.join("charts/plugin.wasm"));
         let typst = |b: &Block, code: &str| b.export_typst(code, &|_| String::new());

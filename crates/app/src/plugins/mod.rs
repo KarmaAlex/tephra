@@ -4,13 +4,13 @@
 //!   .tephra/plugins.json        {"enabled": ["latex-suite", …]}
 //!   .tephra/plugins/<id>.json   that plugin's settings
 
-pub mod academic_notes;
 pub mod api;
 pub mod bookmarks;
 pub mod command_palette;
 pub mod copy_block_link;
 pub mod daily_notes;
 pub mod external;
+pub mod external_notes;
 pub mod draw;
 pub mod editing_toolbar;
 pub mod file_recovery;
@@ -19,12 +19,14 @@ pub mod horizontal_blocks;
 pub mod latex_suite;
 pub mod links_panes;
 pub mod note_composer;
+pub mod note_items;
 pub mod outline_tags;
 pub mod page_preview;
 pub mod pdf_export;
 pub mod picker;
 pub mod picture_cache;
 pub mod search;
+pub mod set_lines;
 pub mod spellcheck;
 pub mod switcher;
 pub mod templates;
@@ -89,7 +91,6 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(links_panes::OutgoingLinks::new()),
         Box::new(graph::Graph::new(vault_root)),
         Box::new(outline_tags::TagPane::new()),
-        Box::new(academic_notes::AcademicNotes::new(vault_root)),
         Box::new(copy_block_link::CopyBlockLink::new()),
         Box::new(editing_toolbar::EditingToolbar::new(vault_root)),
         Box::new(pdf_export::PdfExport::new(vault_root)),

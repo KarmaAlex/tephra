@@ -4,8 +4,8 @@ An external plugin is a folder with a WebAssembly module that Tephra loads when 
 file works on Linux and Windows, and across releases of the app as long as the interface version
 stays the same.
 
-So far an external plugin can draw fenced code blocks, on screen and in PDF export. Features that need
-more of the app are [built-in plugins](plugins.md).
+An external plugin can draw fenced code blocks, on screen and in PDF export, and give callouts their look,
+numbers and bodies. Features that need more of the app are [built-in plugins](plugins.md).
 
 ## Installing one
 
@@ -22,7 +22,8 @@ A plugin that can't be loaded is left out, and the log says why.
 ## What a plugin can't do
 
 A module has no access to files, the network, the clock or the rest of the app. It sees only the code
-block it is asked to draw, the room for it, the theme's colours and its own settings. Each call is
+block or callout it is asked to draw, the room for it, the theme's colours, its own settings, and, for
+numbering, the kinds of headings, callouts and formulas in a note, not their text. Each call is
 limited to about half a second of work, 64 MiB of memory and an answer of 4 MiB. When a plugin
 breaks a limit or crashes, the block shows an error and the app carries on. A block that takes longer than
 a frame can wait is drawn on a thread and appears when it is ready.
@@ -102,6 +103,27 @@ the top left. The app paints them on screen and typesets them in PDFs, where the
 paper, so take colours from `request.colors`. `frame` draws a thin border around the figure, and `errors` are
 listed below it on screen. `Output::Message` shows a line of text instead,
 for a mistake in the block, for example. A message isn't exported: the PDF shows the block's code.
+
+### Callouts
+
+A plugin with `"callouts": true` in its manifest implements up to three more functions.
+[`plugins/academic-notes`](../plugins/academic-notes) uses all of them.
+
+- **`callout_rules`** is asked once. For each group of callout types it gives the look, the colours, the name,
+  an optional mark at the end of the body, and commands with their closing statements, which Enter adds.
+- **`labels`** gets the note's headings, callouts and formulas in order, and returns the text shown on each
+  one ("Theorem 1.2") and the text of links to it ("thm 1.2"). It is asked again only when that list changes,
+  so typing costs nothing.
+- **`callout_body`** draws the body of the groups whose rules say `draws_body`, as numbered and indented lines of
+  text, maths and keywords.
+
+`"contentsPanel": true` adds a sidebar panel with the note's headings and labelled callouts. A code block can
+answer `Output::Contents` for the same headings inside the note, or in a PDF.
+
+### Settings from Obsidian
+
+`"obsidianSettings": "<id>"` names a community plugin for Obsidian. Where the vault has settings of that plugin
+with the same keys, they are the defaults of yours. They are read, never written.
 
 ### Other languages
 

@@ -7780,6 +7780,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tephra-academic-notes"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+ "tephra-plugin-api",
+]
+
+[[package]]
 name = "tephra-charts"
 version = "0.6.0"
 dependencies = [

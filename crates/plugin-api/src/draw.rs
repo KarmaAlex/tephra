@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Red, green, blue (0 to 255) and opacity (0 to 1).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rgba(pub u8, pub u8, pub u8, pub f32);
 
 impl Rgba {

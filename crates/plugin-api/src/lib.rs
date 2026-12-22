@@ -11,8 +11,10 @@
 //! new instance, so nothing is remembered from one call to the next.
 
 mod draw;
+mod notes;
 
 pub use draw::{Align, Prim, Rgba};
+pub use notes::{BodyRequest, Callout, CalloutRules, Item, Label, Line, Look, Part, Style};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -36,6 +38,16 @@ pub struct Manifest {
     pub code_languages: Vec<String>,
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// The plugin has a say in callouts, their numbers and the links to them.
+    #[serde(default)]
+    pub callouts: bool,
+    /// Adds a sidebar panel "Contents" with the note's headings and labelled callouts.
+    #[serde(default)]
+    pub contents_panel: bool,
+    /// The id of a community plugin for Obsidian whose settings of the same names, if the vault
+    /// has them, are the defaults of this one's.
+    #[serde(default)]
+    pub obsidian_settings: Option<String>,
     /// Only for plugins that ship with the app.
     #[serde(default)]
     pub obsidian_cache: Option<ObsidianCache>,
@@ -86,6 +98,9 @@ pub struct Choice {
 pub enum Request {
     RenderBlock(BlockRequest),
     CacheKey(BlockRequest),
+    CalloutRules { settings: Map<String, Value> },
+    Labels { items: Vec<Item>, settings: Map<String, Value> },
+    CalloutBody(BodyRequest),
 }
 
 /// A fenced code block to draw, on screen or in a PDF.
@@ -118,8 +133,14 @@ pub enum Output {
     Figure(Figure),
     /// A line of text in place of the block.
     Message { text: String, error: bool },
+    /// The note's headings as links, from the second level down to `depth`. In a PDF they have
+    /// page numbers.
+    Contents { title: String, depth: u8 },
     /// See [`Plugin::cache_key`].
     Key(Option<String>),
+    CalloutRules(CalloutRules),
+    Labels(Vec<Option<Label>>),
+    Lines(Vec<Line>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -134,14 +155,33 @@ pub struct Figure {
     pub errors: Vec<String>,
 }
 
-/// What a plugin does. Implement it and pass the type to [`export_plugin!`].
+/// What a plugin does. Implement the parts its manifest names, and pass the type to
+/// [`export_plugin!`].
 pub trait Plugin {
-    fn render_block(request: &BlockRequest) -> Output;
+    /// Draws a block in one of the manifest's `codeLanguages`: a figure, contents or a message.
+    fn render_block(_request: &BlockRequest) -> Output {
+        Output::Message { text: "This plugin draws no blocks.".into(), error: true }
+    }
 
     /// What identifies the block's picture in the [`ObsidianCache`]. None: it has no picture,
     /// because of a mistake in the block, for example.
     fn cache_key(_request: &BlockRequest) -> Option<String> {
         None
+    }
+
+    fn callout_rules(_settings: &Map<String, Value>) -> CalloutRules {
+        CalloutRules::default()
+    }
+
+    /// The label of each item, in the same order. Asked again only when the items change, not
+    /// when other text does.
+    fn labels(items: &[Item], _settings: &Map<String, Value>) -> Vec<Option<Label>> {
+        vec![None; items.len()]
+    }
+
+    /// The body of a callout whose rules say `draws_body`: lines, or a message.
+    fn callout_body(_request: &BodyRequest) -> Output {
+        Output::Lines(Vec::new())
     }
 }
 
@@ -150,6 +190,9 @@ pub fn respond<P: Plugin>(request: &[u8]) -> Vec<u8> {
     let output = match serde_json::from_slice(request) {
         Ok(Request::RenderBlock(r)) => P::render_block(&r),
         Ok(Request::CacheKey(r)) => Output::Key(P::cache_key(&r)),
+        Ok(Request::CalloutRules { settings }) => Output::CalloutRules(P::callout_rules(&settings)),
+        Ok(Request::Labels { items, settings }) => Output::Labels(P::labels(&items, &settings)),
+        Ok(Request::CalloutBody(r)) => P::callout_body(&r),
         Err(e) => Output::Message { text: format!("unknown request: {e}"), error: true },
     };
     serde_json::to_vec(&output).expect("an output is always valid JSON")

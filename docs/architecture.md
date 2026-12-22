@@ -37,6 +37,8 @@ crates/app     tephra — the GPUI app
                plugins/external.rs  runs WebAssembly plugins: limits, answers kept, slow blocks
                             finished on a thread; plugins/draw.rs paints their vector figures
                             and turns them into Typst
+               plugins/external_notes.rs  callouts, labels and references as external plugins
+                            define them; note_items.rs finds them, set_lines.rs draws pseudocode
                plugins/picture_cache.rs  the obsidian-desmos SVG cache: same file names, kept
                             tidy (the plugin draws, the app writes)
                export/      PDF export: note → Typst markup → PDF in a separate worker
@@ -51,8 +53,8 @@ crates/app     tephra — the GPUI app
                             *variables* apply (global, class-scoped, --callout-color) —
                             see themes.md
 crates/plugin-api   tephra-plugin-api — the interface between the app and WebAssembly plugins
-plugins/       external plugins that ship with the app, one crate each: charts, and
-               plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares)
+plugins/       external plugins that ship with the app, one crate each: charts,
+               academic-notes (callout types, numbering, pseudocode parser) and plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares)
 tools/build-plugins.sh   builds them into target/release/plugins/
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)
 tools/perf         `make perf` harness: proctree.py (process-tree memory), run_perf.sh,

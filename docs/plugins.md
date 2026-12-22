@@ -34,7 +34,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `outgoing-links` | Outgoing links | Notes and files the active note links to or embeds. |
 | `outline` | Outline | The active note's headings; click one to jump to it. |
 | `tag-pane` | Tags | All tags in the vault with their counts; click one to search for it. |
-| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. |
+| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. An [external plugin](external-plugins.md) that comes with the app. |
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
 | `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |

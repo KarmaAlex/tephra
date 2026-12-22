@@ -6,6 +6,8 @@
 //! unnumbered Input/Output/Require/Ensure lines. Parse failures are reported like its
 //! "Algorithm syntax error: …" block.
 
+use tephra_plugin_api::{Part, Style};
+
 // ---- parse tree (mirrors pseudocode.js ParseNode / the plugin's AlgorithmNode) --------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -681,7 +683,7 @@ pub fn parse(source: &str) -> Result<Algorithm, String> {
             if d.starts_with(']') {
                 out.push_str(&rest[..i]);
                 out.push_str("\\begin{algorithmic}");
-                line_numbers = Some(d == "1");
+                line_numbers = Some(after.starts_with('1'));
                 rest = &d[1..];
                 continue;
             }
@@ -729,47 +731,7 @@ pub fn parse(source: &str) -> Result<Algorithm, String> {
 
 // ---- layout (port of the plugin's renderAlgorithm walk in src/algorithms/render.ts) ---------
 
-/// A styled run of a pseudocode line, as its CSS classes do.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Part {
-    /// Plain text (never Markdown — user strings stay literal).
-    Text { ws: bool, s: String },
-    /// `$…$` / `\(…\)` TeX, typeset by the math renderer.
-    Math { ws: bool, tex: String },
-    /// `.an-algorithm-keyword`: bold (`if`, `end for`, `Require:`, cond symbols…).
-    Keyword { ws: bool, s: String },
-    /// `.an-algorithm-function`: small-caps (procedure/call names).
-    Function { ws: bool, name: String },
-    /// `.an-algorithm-comment`: muted italic ` // …`, appended to the previous line.
-    Comment { children: Vec<Part> },
-    /// `\\` inside a line.
-    Break,
-    /// A `\text…`/sizing/font span wrapping the rest (or the next group).
-    Span { ws: bool, style: Style, children: Vec<Part> },
-    /// Whitespace before the previous part (the lexer's `whitespace` flag).
-    Space,
-}
-
-/// `	ext…` / font / sizing commands, as render.ts's styleText applies them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Style {
-    /// em factor (`\large` → 1.17 …)
-    pub size: Option<f32>,
-    pub bold: bool,
-    pub light: bool,
-    pub italic: bool,
-    pub smallcaps: bool,
-    pub uppercase: bool,
-    pub lowercase: bool,
-    /// `\ttfamily`
-    pub mono: bool,
-    /// `\textsf` (the interface font)
-    pub interface: bool,
-    /// `.an-algorithm-comment` (muted italic)
-    pub comment: bool,
-}
-
-/// One rendered pseudocode line. `numbered`: Input/Output/Require/Ensure and comments are not.
+/// One pseudocode line. `numbered`: Input/Output/Require/Ensure and comments are not.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub depth: usize,
@@ -813,9 +775,7 @@ fn style_text(command: &str) -> Style {
     } else if name == "lowercase" {
         st.lowercase = true;
     }
-    if name.starts_with("sf") {
-        st.interface = true;
-    } else if name.starts_with("tt") {
+    if name.starts_with("tt") {
         st.mono = true;
     }
     st
@@ -831,20 +791,20 @@ fn inline(parts: &mut Vec<Part>, nodes: &[Node]) {
             parts.push(Part::Space);
         }
         match node {
-            Node::Atom { kind: AtomKind::Math, value, .. } => parts.push(Part::Math { ws: false, tex: value.clone() }),
-            Node::Atom { kind: AtomKind::CondSymbol, value, .. } => parts.push(Part::Keyword { ws: false, s: value.clone() }),
+            Node::Atom { kind: AtomKind::Math, value, .. } => parts.push(Part::Math(value.clone())),
+            Node::Atom { kind: AtomKind::CondSymbol, value, .. } => parts.push(Part::Keyword(value.clone())),
             Node::Call { name, args, .. } => {
-                parts.push(Part::Function { ws: false, name: name.clone() });
-                parts.push(Part::Text { ws: false, s: "(".into() });
+                parts.push(Part::Name(name.clone()));
+                parts.push(Part::Text("(".into()));
                 inline(parts, args);
-                parts.push(Part::Text { ws: false, s: ")".into() });
+                parts.push(Part::Text(")".into()));
             }
             Node::Atom { kind: AtomKind::FontCmd, value, .. } => {
                 let st = style_text(value);
                 if let Some(Node::Text { children, .. }) = nodes.get(i + 1) {
                     let mut inner = Vec::new();
                     inline(&mut inner, children);
-                    parts.push(Part::Span { ws: false, style: st, children: inner });
+                    parts.push(Part::Span(st, inner));
                     i += 1;
                 }
                 // otherwise the empty span is dropped, as in the reference
@@ -853,7 +813,7 @@ fn inline(parts: &mut Vec<Part>, nodes: &[Node]) {
                 let st = style_text(value);
                 let mut inner = Vec::new();
                 inline(&mut inner, &nodes[i + 1..]);
-                parts.push(Part::Span { ws: false, style: st, children: inner });
+                parts.push(Part::Span(st, inner));
                 return;
             }
             Node::Text { children, .. } => inline(parts, children),
@@ -861,10 +821,10 @@ fn inline(parts: &mut Vec<Part>, nodes: &[Node]) {
                 if value == "\\\\" {
                     parts.push(Part::Break);
                 } else {
-                    parts.push(Part::Text { ws: false, s: value[1..].to_string() });
+                    parts.push(Part::Text(value[1..].to_string()));
                 }
             }
-            Node::Atom { kind: AtomKind::TextSymbol, .. } => parts.push(Part::Text { ws: false, s: "\\".into() }),
+            Node::Atom { kind: AtomKind::TextSymbol, .. } => parts.push(Part::Text("\\".into())),
             Node::Atom { kind: AtomKind::QuoteSymbol, value, .. } => {
                 let mapped = match value.as_str() {
                     "`" => "‘",
@@ -873,9 +833,9 @@ fn inline(parts: &mut Vec<Part>, nodes: &[Node]) {
                     "''" => "”",
                     _ => value.as_str(),
                 };
-                parts.push(Part::Text { ws: false, s: mapped.to_string() });
+                parts.push(Part::Text(mapped.to_string()));
             }
-            Node::Atom { value, .. } => parts.push(Part::Text { ws: false, s: value.clone() }),
+            Node::Atom { value, .. } => parts.push(Part::Text(value.clone())),
             _ => {}
         }
         i += 1;
@@ -886,13 +846,13 @@ fn inline(parts: &mut Vec<Part>, nodes: &[Node]) {
 fn line(lines: &mut Vec<Line>, current: &mut Option<usize>, depth: usize, numbered: bool, keyword: &str, text: Option<&[Node]>, ending: &str) {
     let mut parts = Vec::new();
     if !keyword.is_empty() {
-        parts.push(Part::Keyword { ws: false, s: keyword.to_string() });
+        parts.push(Part::Keyword(keyword.to_string()));
     }
     if let Some(text) = text {
         inline(&mut parts, text);
     }
     if !ending.is_empty() {
-        parts.push(Part::Keyword { ws: false, s: ending.to_string() });
+        parts.push(Part::Keyword(ending.to_string()));
     }
     lines.push(Line { depth, numbered, parts });
     *current = Some(lines.len() - 1);
@@ -927,16 +887,16 @@ fn walk(node: &Node, depth: usize, lines: &mut Vec<Line>, current: &mut Option<u
             if let Some(i) = *current {
                 let mut inner = Vec::new();
                 inline(&mut inner, text);
-                lines[i].parts.push(Part::Comment { children: inner });
+                lines[i].parts.push(Part::Comment(inner));
             }
         }
         Node::Function { ty, name, args, body, .. } => {
             let kw = format!("{} ", ty.to_lowercase());
-            let mut parts = vec![Part::Keyword { ws: false, s: kw }];
-            parts.push(Part::Function { ws: false, name: name.clone() });
-            parts.push(Part::Text { ws: false, s: "(".into() });
+            let mut parts = vec![Part::Keyword(kw)];
+            parts.push(Part::Name(name.clone()));
+            parts.push(Part::Text("(".into()));
             inline(&mut parts, args);
-            parts.push(Part::Text { ws: false, s: ")".into() });
+            parts.push(Part::Text(")".into()));
             lines.push(Line { depth, numbered: true, parts });
             *current = Some(lines.len() - 1);
             for c in body {
@@ -998,28 +958,28 @@ mod tests {
             for p in ps {
                 match p {
                     Part::Space => out.push(' '),
-                    Part::Text { s, .. } => out.push_str(s),
-                    Part::Math { tex, .. } => {
+                    Part::Text(s) => out.push_str(s),
+                    Part::Math(tex) => {
                         out.push('$');
                         out.push_str(tex);
                         out.push('$');
                     }
-                    Part::Keyword { s, .. } => {
+                    Part::Keyword(s) => {
                         out.push('*');
                         out.push_str(s);
                         out.push('*');
                     }
-                    Part::Function { name, .. } => {
+                    Part::Name(name) => {
                         out.push('<');
                         out.push_str(name);
                         out.push('>');
                     }
-                    Part::Comment { children } => {
+                    Part::Comment(children) => {
                         out.push_str(" // ");
                         parts(children, out);
                     }
                     Part::Break => out.push_str("\\\\"),
-                    Part::Span { children, .. } => parts(children, out),
+                    Part::Span(_, children) => parts(children, out),
                 }
             }
         }
@@ -1110,10 +1070,10 @@ mod tests {
         );
         // the font commands are spans, not plain text
         let last = alg.lines.last().unwrap();
-        assert!(last.parts.iter().any(|p| matches!(p, Part::Span { style, .. } if style.bold)));
-        assert!(last.parts.iter().any(|p| matches!(p, Part::Span { style, .. } if style.mono)));
-        assert!(last.parts.iter().any(|p| matches!(p, Part::Span { style, .. } if style.smallcaps)));
-        assert!(last.parts.iter().any(|p| matches!(p, Part::Span { style, .. } if style.size == Some(1.17))));
+        assert!(last.parts.iter().any(|p| matches!(p, Part::Span(style, _) if style.bold)));
+        assert!(last.parts.iter().any(|p| matches!(p, Part::Span(style, _) if style.mono)));
+        assert!(last.parts.iter().any(|p| matches!(p, Part::Span(style, _) if style.smallcaps)));
+        assert!(last.parts.iter().any(|p| matches!(p, Part::Span(style, _) if style.size == Some(1.17))));
     }
 
     #[test]
@@ -1135,6 +1095,7 @@ mod tests {
         let alg = parse("\\begin{algorithmic}[0]\n\\STATE x\n\\end{algorithmic}").unwrap();
         assert_eq!(alg.line_numbers, Some(false));
         assert_eq!(show(&alg.lines), vec![" x"]);
+        assert_eq!(parse("\\begin{algorithmic}[1]\n\\STATE x\n\\end{algorithmic}").unwrap().line_numbers, Some(true));
         let alg = parse("\\begin{algorithm}\\caption{Euclid}\\begin{algorithmic}\\STATE x\\end{algorithmic}\\end{algorithm}").unwrap();
         assert_eq!(show(&alg.lines), vec![" x"]);
         // IO statements are only valid at the top level, as in the grammar
