@@ -19,6 +19,7 @@ ratex-types = "0.1.16"
 ratex-render = { version = "0.1.16", features = ["embed-fonts"] }
 rquickjs = "0.15"
 notify = "9"
+futures = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 trash = "5"
 serde_json = "1"
@@ -41,7 +42,6 @@ typst-kit = { version = "0.15.1", default-features = false, features = ["embedde
 
 # touch.rs: touchscreen input on GPUI's Wayland connection
 [target.'cfg(target_os = "linux")'.dependencies]
-futures = "0.3"
 raw-window-handle = "0.6"
 rustix = { version = "1", features = ["event"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
