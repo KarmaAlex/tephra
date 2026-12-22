@@ -78,6 +78,14 @@ if (-not (Test-Path 'crates\app\assets\mathjax-svg.js') -or -not (Test-Path 'plu
 # --- build -----------------------------------------------------------------------------------------
 Write-Host '==> cargo build --release -p tephra'
 Run cargo build --locked --release -p tephra
+# rquickjs-sys gives clang its C headers as a \\?\ path, in which Windows takes no forward slash, so
+# <bits/alltypes.h> isn't found (https://github.com/DelSkayn/rquickjs/issues/829). Name the same folder
+# as an ordinary path.
+$metadata = (Run cargo metadata --locked --format-version 1) -join ''
+if ($metadata -notmatch '"manifest_path":"([^"]*rquickjs-sys-[^"]*)Cargo\.toml"') { throw 'rquickjs-sys not found in cargo metadata' }
+$headers = ($Matches[1] -replace '\\\\', '/') + 'vendor/wasi-libc/include'
+$env:CC_SHELL_ESCAPED_FLAGS = '1'  # the path may have spaces
+$env:CFLAGS_wasm32_unknown_unknown = "-isystem '$headers'"
 # the plugins and themes beside the exe, where the app looks for them
 $plugins = 'target\release\plugins'
 if (Test-Path $plugins) { Remove-Item -Recurse -Force $plugins }
