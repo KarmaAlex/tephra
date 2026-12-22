@@ -76,17 +76,20 @@ if (-not (Test-Path 'crates\app\assets\mathjax-svg.js') -or -not (Test-Path 'plu
 }
 
 # --- build -----------------------------------------------------------------------------------------
-Write-Host '==> cargo build --release -p tephra'
-Run cargo build --locked --release -p tephra
+# The plugins and themes go beside the exe, where the app looks for them.
+Write-Host '==> plugins'
 # rquickjs-sys gives clang its C headers as a \\?\ path, in which Windows takes no forward slash, so
-# <bits/alltypes.h> isn't found (https://github.com/DelSkayn/rquickjs/issues/829). Name the same folder
-# as an ordinary path.
-$metadata = (Run cargo metadata --locked --format-version 1) -join ''
+# <bits/alltypes.h> isn't found (https://github.com/DelSkayn/rquickjs/issues/829). Clang ignores a
+# second path to the same folder, so it gets a copy.
+$metadata = (Run cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc) -join ''
 if ($metadata -notmatch '"manifest_path":"([^"]*rquickjs-sys-[^"]*)Cargo\.toml"') { throw 'rquickjs-sys not found in cargo metadata' }
-$headers = ($Matches[1] -replace '\\\\', '/') + 'vendor/wasi-libc/include'
+$source = Join-Path ($Matches[1] -replace '\\\\', '\') 'vendor\wasi-libc\include'
+$headers = 'target\wasm-headers'
+if (Test-Path $headers) { Remove-Item -Recurse -Force $headers }
+New-Item -ItemType Directory -Force target | Out-Null
+Copy-Item -Recurse $source $headers
 $env:CC_SHELL_ESCAPED_FLAGS = '1'  # the path may have spaces
-$env:CFLAGS_wasm32_unknown_unknown = "-isystem '$headers'"
-# the plugins and themes beside the exe, where the app looks for them
+$env:CFLAGS_wasm32_unknown_unknown = "-isystem '$((Resolve-Path $headers).Path -replace '\\', '/')'"
 $plugins = 'target\release\plugins'
 if (Test-Path $plugins) { Remove-Item -Recurse -Force $plugins }
 foreach ($manifest in Get-ChildItem plugins\*\plugin.json) {
@@ -99,6 +102,8 @@ foreach ($manifest in Get-ChildItem plugins\*\plugin.json) {
 $themes = 'target\release\themes'
 if (Test-Path $themes) { Remove-Item -Recurse -Force $themes }
 Copy-Item -Recurse themes $themes
+Write-Host '==> cargo build --release -p tephra'
+Run cargo build --locked --release -p tephra
 $exe = 'target\release\tephra.exe'
 Write-Host "built $exe"
 if ($NoZip) { return }
