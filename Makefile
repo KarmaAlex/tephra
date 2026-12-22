@@ -12,8 +12,8 @@ HOST_OS := $(firstword $(filter arch debian,$(shell . /etc/os-release 2>/dev/nul
 endif
 DIST_TARGET := $(patsubst debian,deb,$(HOST_OS))
 
-# JS bundles the app embeds with include_str! (gitignored; built once, `make bundles` rebuilds)
-BUNDLES := crates/app/assets/mathjax-svg.js crates/app/assets/cm6-headless.js
+# JS bundles the app and the LaTeX snippets plugin embed (gitignored; built once, `make bundles` rebuilds)
+BUNDLES := crates/app/assets/mathjax-svg.js plugins/latex-suite/cm6-headless.js
 
 .DEFAULT_GOAL := build
 .PHONY: help build plugins themes bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
@@ -27,7 +27,7 @@ help:            ## list the targets
 build: $(BUNDLES) plugins themes ## release build of the app, its plugins and themes (+ winshot, the UI tests' screenshot tool)
 	cargo build --release -p tephra -p winshot
 
-plugins:         ## the WebAssembly plugins in plugins/  -> target/release/plugins/
+plugins: $(BUNDLES) ## the WebAssembly plugins in plugins/  -> target/release/plugins/
 	tools/build-plugins.sh
 
 themes:          ## the bundled themes  -> target/release/themes/

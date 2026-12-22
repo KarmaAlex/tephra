@@ -10,7 +10,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use tephra_core::markdown::{find_math, parse_blocks, BlockKind};
+use tephra_core::markdown::{find_math, parse_blocks, Block, BlockKind};
 use tephra_core::{Document, EditKind, Selection};
 
 /// One tabstop group: its ranges are edited together (mirrors).
@@ -243,12 +243,19 @@ impl<'a> EditorApi<'a> {
     /// selection already equals; when the selection lies inside the target, goes to its end.
     /// False when there is nowhere to go.
     pub fn next_tabstop(&mut self, backwards: bool) -> bool {
-        let Some(s) = self.b.tabstops().clone() else { return false };
+        let Some(target) = self.tabstop_after(backwards) else { return false };
+        self.b.select(Selection::new(target.start, target.end));
+        true
+    }
+
+    /// Where [`next_tabstop`](Self::next_tabstop) would go.
+    pub fn tabstop_after(&mut self, backwards: bool) -> Option<Range<usize>> {
+        let s = self.b.tabstops().clone()?;
         let cur = self.selection().range();
         let mut i = s.index as isize;
         loop {
             i += if backwards { -1 } else { 1 };
-            let Some(g) = (i >= 0).then(|| s.groups.get(i as usize)).flatten() else { return false };
+            let g = (i >= 0).then(|| s.groups.get(i as usize)).flatten()?;
             if g.embed || g.ranges.is_empty() {
                 continue;
             }
@@ -257,8 +264,7 @@ impl<'a> EditorApi<'a> {
             if target == cur {
                 continue;
             }
-            self.b.select(Selection::new(target.start, target.end));
-            return true;
+            return Some(target);
         }
     }
 
@@ -279,7 +285,11 @@ impl<'a> EditorApi<'a> {
 
 /// The math the offset `pos` is in, with the editor's block/inline rules.
 pub fn math_at(text: &str, pos: usize) -> Option<MathCtx> {
-    let b = parse_blocks(text).into_iter().find(|b| b.range.start <= pos && pos <= b.range.end)?;
+    math_in(text, &parse_blocks(text).into_iter().find(|b| b.range.start <= pos && pos <= b.range.end)?, pos)
+}
+
+/// The same when the block `pos` is in is known.
+pub fn math_in(text: &str, b: &Block, pos: usize) -> Option<MathCtx> {
     match b.kind {
         BlockKind::MathBlock => (b.content.start <= pos && pos <= b.content.end).then(|| MathCtx { display: true, outer: b.range.clone(), inner: b.content.clone() }),
         BlockKind::Code { .. } | BlockKind::Frontmatter => None,

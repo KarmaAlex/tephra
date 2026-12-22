@@ -8,16 +8,16 @@ change of behaviour, open an issue first, so the approach is agreed before you w
 You need [Rust through rustup](https://rustup.rs) (`rust-toolchain.toml` pins the version) and
 Node.js with npm, which builds the embedded JavaScript bundles once.
 
-On Linux, install the development packages as well:
+On Linux, install the development packages as well (clang compiles the C code in the WebAssembly plugins):
 
 ```sh
 # Arch
-sudo pacman -S --needed base-devel libxcb libxkbcommon-x11 wayland fontconfig
+sudo pacman -S --needed base-devel clang libxcb libxkbcommon-x11 wayland fontconfig
 ```
 
 ```sh
 # Debian, Ubuntu
-sudo apt install build-essential pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+sudo apt install build-essential clang pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
 ```
 
 Then:

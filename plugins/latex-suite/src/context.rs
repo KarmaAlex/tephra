@@ -1,12 +1,9 @@
 //! Where the caret is (Latex Suite's `Context`): text / inline math / display math / code, the
 //! equation bounds, the text-environment state (`\text{…}`) and the enclosing environments.
 
-use std::ops::Range;
-
-use tephra_core::markdown::{parse_blocks, parse_inline, BlockKind, InlineKind};
+use tephra_plugin_api::{Bounds, Place, Typed};
 
 use super::tex::{stack_at, Frame};
-use crate::editor::api::math_at;
 
 /// A macro argument list entry: `name` with the 0-based argument indices it applies to
 /// (None = every argument).
@@ -67,14 +64,6 @@ impl Mode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bounds {
-    pub inner_start: usize,
-    pub inner_end: usize,
-    pub outer_start: usize,
-    pub outer_end: usize,
-}
-
 /// An enclosing environment or command argument, innermost first (Latex Suite's `getEnvNames`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EnvName {
@@ -92,34 +81,27 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    pub fn new(text: &str, pos: usize, force_math_languages: &[String], mathless: &[MacroArgs]) -> Self {
+    /// The caret's surroundings. `force_math_languages` are languages of code blocks that hold math.
+    pub fn new(t: &Typed, force_math_languages: &[String], mathless: &[MacroArgs]) -> Self {
+        let (text, pos) = (t.text.as_str(), t.anchor.max(t.head));
         let mut mode = Mode::default();
-        let mut bounds = None;
-        let block = parse_blocks(text).into_iter().find(|b| b.range.start <= pos && pos <= b.range.end);
-        let mut in_code_block = false;
-        if let Some(b) = &block {
-            if let BlockKind::Code { lang, .. } = &b.kind {
-                if b.content.start <= pos && pos <= b.content.end {
-                    in_code_block = true;
-                    if force_math_languages.iter().any(|l| l.eq_ignore_ascii_case(lang)) {
-                        mode.code_math = true;
-                        bounds = Some(Bounds { inner_start: b.content.start, inner_end: b.content.end, outer_start: b.content.start, outer_end: b.content.end });
-                    } else {
-                        mode.code_block = Some(lang.clone());
-                    }
-                }
+        let mut bounds = t.bounds;
+        match &t.place {
+            Place::Text => mode.text = true,
+            Place::InlineCode => {
+                mode.text = true;
+                mode.code = true;
             }
-        }
-        if !in_code_block {
-            if let Some(m) = math_at(text, pos) {
-                if m.display {
-                    mode.block_math = true;
+            Place::InlineFormula => mode.inline_math = true,
+            Place::DisplayFormula => mode.block_math = true,
+            Place::CodeBlock(lang) => {
+                let lang = lang.clone().unwrap_or_default();
+                if force_math_languages.iter().any(|l| l.eq_ignore_ascii_case(&lang)) {
+                    mode.code_math = true;
                 } else {
-                    mode.inline_math = true;
+                    mode.code_block = Some(lang);
+                    bounds = None;
                 }
-                bounds = Some(Bounds { inner_start: m.inner.start, inner_end: m.inner.end, outer_start: m.outer.start, outer_end: m.outer.end });
-            } else if let Some(b) = &block {
-                mode.code = in_inline_code(text, b.range.clone(), pos);
             }
         }
         let mut envs = Vec::new();
@@ -144,7 +126,6 @@ impl Ctx {
                 None => {}
             }
         }
-        mode.text = !in_code_block && bounds.is_none();
         Ctx { pos, mode, bounds, envs }
     }
 
@@ -216,32 +197,24 @@ fn within_macros(envs: &[EnvName], macros: &[MacroArgs]) -> Option<bool> {
     None
 }
 
-fn in_inline_code(text: &str, block: Range<usize>, pos: usize) -> bool {
-    fn walk(n: &[tephra_core::markdown::Inline], pos: usize) -> bool {
-        n.iter().any(|i| (i.kind == InlineKind::Code && i.range.start < pos && pos < i.range.end) || walk(&i.children, pos))
-    }
-    walk(&parse_inline(text, block), pos)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn ctx(t: &str) -> Ctx {
-        let pos = t.find('|').unwrap();
-        let text = t.replacen('|', "", 1);
-        Ctx::new(&text, pos, &["math".to_string()], &default_mathless_macros())
+    /// `|` is the caret, in a formula between `$` or `$$`.
+    fn ctx(marked: &str) -> Ctx {
+        let pos = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        let n = if text.starts_with("$$") { 2 } else { 1 };
+        let bounds = Bounds { inner_start: n, inner_end: text.len() - n, outer_start: 0, outer_end: text.len() };
+        let place = if n == 2 { Place::DisplayFormula } else { Place::InlineFormula };
+        let t = Typed { place, bounds: Some(bounds), ..crate::tests::typed(&text, pos) };
+        Ctx::new(&t, &["math".to_string()], &default_mathless_macros())
     }
 
     #[test]
-    fn modes() {
-        assert!(ctx("ab |c").mode.text);
-        let c = ctx("a $x|$ b");
-        assert!(c.mode.inline_math && !c.mode.text && c.mode.strictly_in_math());
-        assert!(ctx("$$\nx|\n$$").mode.block_math);
-        assert!(ctx("a `co|de` b").mode.code);
-        assert_eq!(ctx("```py\nx|\n```").mode.code_block.as_deref(), Some("py"));
-        assert!(ctx("```math\nx|\n```").mode.code_math);
+    fn text_inside_formulas() {
+        assert!(ctx("$x|$").mode.strictly_in_math());
         let c = ctx(r"$\text{hi |} x$");
         assert!(c.mode.text_env && !c.mode.strictly_in_math());
         assert!(ctx(r"$\color{re|d} x$").mode.snippetless_env);

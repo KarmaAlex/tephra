@@ -78,8 +78,8 @@
   };
 
   // Runs function snippet `i`. `a`: {kind, match, index, input, from, to, doc, regionFrom, regionTo}; positions in
-  // UTF-16 units. The syntax tree covers regionFrom..regionTo only; the text before it is parsed
-  // as one blank line, so positions stay those of the whole document. Returns the replacement string, or null for "no expansion".
+  // UTF-16 units. The syntax tree covers regionFrom..regionTo only, with positions in the whole
+  // document. Returns the replacement string, or null for "no expansion".
   g.__lsCall = function (a) {
     var state = null;
     var view = {
@@ -96,11 +96,7 @@
     var parsed = null;
     tree = function (s) {
       if (s !== state) return g.__cm6.tree(s);
-      if (!parsed) {
-        var pad = a.regionFrom > 0 ? " ".repeat(a.regionFrom - 1) + "\n" : "";
-        parsed = g.__cm6.tree(g.__cm6.state(pad + s.doc.sliceString(a.regionFrom, a.regionTo)));
-      }
-      return parsed;
+      return parsed || (parsed = g.__cm6.part(s, a.regionFrom, a.regionTo));
     };
     var captures = { match: a.kind === "regex" ? a.match.slice(1) : [a.match], groups: {} };
     var r = g.__lsFns[a.i](arg, { view: view, options: { captures: captures }, range: { from: a.from, to: a.to } });

@@ -4,8 +4,8 @@ An external plugin is a folder with a WebAssembly module that Tephra loads when 
 file works on Linux and Windows, and across releases of the app as long as the interface version
 stays the same.
 
-An external plugin can draw fenced code blocks, on screen and in PDF export, and give callouts their look,
-numbers and bodies. Features that need more of the app are [built-in plugins](plugins.md).
+An external plugin can draw fenced code blocks, on screen and in PDF export, give callouts their look,
+numbers and bodies, and take part in typing. Features that need more of the app are [built-in plugins](plugins.md).
 
 ## Installing one
 
@@ -23,13 +23,16 @@ A plugin that can't be loaded is left out, and the log says why.
 
 A module has no access to files, the network, the clock or the rest of the app. It sees only the code
 block or callout it is asked to draw, the room for it, the theme's colours, its own settings, and, for
-numbering, the kinds of headings, callouts and formulas in a note, not their text. Each call is
+numbering, the kinds of headings, callouts and formulas in a note, not their text. A plugin that takes part
+in typing also gets the text around the caret, or the whole note, when one of its triggers fires, and the
+files its settings name. Each call is
 limited to about half a second of work, 64 MiB of memory and an answer of 4 MiB. When a plugin
 breaks a limit or crashes, the block shows an error and the app carries on. A block that takes longer than
 a frame can wait is drawn on a thread and appears when it is ready.
 
 Every call starts a new instance, so a plugin can't remember anything between calls. The app keeps the
-answers, and asks again only when the block, its width, the colours or the settings change.
+answers, and asks again only when the block, its width, the colours or the settings change. Typing is the
+exception: see [below](#typing).
 
 ## Writing one
 
@@ -77,8 +80,9 @@ Beside the module goes `plugin.json`:
 
 - **`id`** has lowercase letters, digits and hyphens, and is the name of the folder. It also names the
   settings file, so don't change it after a release.
-- **`settings`** become the plugin's settings page. The types are `toggle`, `text`, `number` and `choice`
-  (with `options`, a list of `value` and `label`). The current values arrive in `request.settings`.
+- **`settings`** become the plugin's settings page. The types are `toggle`, `text`, `number`, `choice`
+  (with `options`, a list of `value` and `label`) and `file` (a path in the vault, for plugins that take part
+  in typing). The current values arrive in `request.settings`. One with `"hidden": true` isn't on the page.
 
 Build it, and put both files in one folder:
 
@@ -120,10 +124,39 @@ A plugin with `"callouts": true` in its manifest implements up to three more fun
 `"contentsPanel": true` adds a sidebar panel with the note's headings and labelled callouts. A code block can
 answer `Output::Contents` for the same headings inside the note, or in a PDF.
 
+### Typing
+
+A plugin with `"typing": true` in its manifest can change what a key does: expand a snippet, close a bracket,
+move the caret. [`plugins/latex-suite`](../plugins/latex-suite) is the example.
+
+- **`typing_rules`** is asked once, with the settings and the text of the files that settings of the type
+  `file` name. It returns the plugin's triggers. A trigger is a key or any typed character, what the text
+  before the caret ends with (fixed text or a regular expression), and where the caret has to be: in text,
+  in a formula, in a code block.
+- **`typed`** is called when a trigger fires. It gets the text around the caret, where the caret is, and what
+  matched, and returns a list of edits, or `None` to let the key do what it does otherwise.
+
+The app checks the triggers itself, so a key that fires none costs next to nothing, however slow the plugin
+is. Make triggers as narrow as you can: one with neither a text nor a place wakes the plugin on every key.
+`whole_note` sends the whole note, which takes longer the longer the note is.
+
+These calls share an instance that lives until the settings change, so `typing_rules` can load what `typed`
+needs into a `thread_local!`. The limits differ too:
+
+- `typing_rules` runs on a thread and may take 5 seconds. Until it is done, keys do what they do otherwise.
+- `typed` may take 100 ms. The typing waits for it, so aim for a millisecond.
+- After a call that crashes or takes too long, the key does what it does otherwise and a new instance starts,
+  without anything the old one remembered. After three failures within a minute the plugin is stopped until
+  it is turned off and on.
+
+Edits are made only when the call has finished, so a failure never leaves half of them in the note.
+The `status` lines of the rules appear on the plugin's settings page, for mistakes in the user's files, for example.
+
 ### Settings from Obsidian
 
 `"obsidianSettings": "<id>"` names a community plugin for Obsidian. Where the vault has settings of that plugin
-with the same keys, they are the defaults of yours. They are read, never written.
+with the same keys, they are the defaults of yours. They are read, never written. A setting with
+`"obsidianSwitch": "<key>"` takes the value only if that setting of the community plugin is on.
 
 ### Other languages
 

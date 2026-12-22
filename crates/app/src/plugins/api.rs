@@ -566,6 +566,21 @@ pub struct Registry {
     pub hover_policies: Vec<(PluginId, Rc<dyn HoverPolicy>)>,
     pub tab_views: Vec<(PluginId, TabViewType)>,
     pub caret_popups: Vec<(PluginId, Rc<dyn CaretPopupProvider>)>,
+    pub(super) refresher: Refresher,
+}
+
+/// Has the windows ask plugins again. For a plugin that works on a thread, and has other answers
+/// when that is done. Does nothing in tests without an app.
+#[derive(Default, Clone)]
+pub struct Refresher(pub(super) Option<futures::channel::mpsc::UnboundedSender<()>>);
+
+impl Refresher {
+    pub fn refresh(&self) {
+        if let Some(s) = &self.0 {
+            // fails only when the app is closing
+            let _ = s.unbounded_send(());
+        }
+    }
 }
 
 impl Registry {
@@ -639,6 +654,9 @@ pub struct Registrar<'a> {
 }
 
 impl Registrar<'_> {
+    pub fn refresher(&self) -> Refresher {
+        self.reg.refresher.clone()
+    }
     pub fn callout_renderer(&mut self, r: impl CalloutRenderer + 'static) {
         self.reg.callout_renderers.push((self.plugin, Rc::new(r)));
     }

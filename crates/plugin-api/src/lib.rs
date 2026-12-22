@@ -4,17 +4,20 @@
 //! module exports its memory and two functions, which [`export_plugin!`] writes:
 //!
 //! - `tephra_alloc(len) -> ptr` reserves room for a request;
-//! - `tephra_call(ptr, len) -> ptr << 32 | len` takes a [`Request`] as JSON and returns the
-//!   address and length of an [`Output`] as JSON.
+//! - `tephra_call(ptr, len) -> ptr << 32 | len` takes a [`Request`] as JSON, frees its room, and
+//!   returns the address and length of an [`Output`] as JSON, which stays until the next call.
 //!
 //! A module can't import anything: it has no files, no network and no clock. Every call runs in a
-//! new instance, so nothing is remembered from one call to the next.
+//! new instance, so nothing is remembered from one call to the next. The exception are the calls of
+//! a plugin that takes part in typing, which share an instance: see [`Plugin::typing_rules`].
 
 mod draw;
 mod notes;
+mod typing;
 
 pub use draw::{Align, Prim, Rgba};
 pub use notes::{BodyRequest, Callout, CalloutRules, Item, Label, Line, Look, Part, Style};
+pub use typing::{Before, Bounds, Edit, Event, Hit, Key, Place, Reply, Selected, Side, Status, Stop, Trigger, Typed, TypingRules, TypingSetup, Undo};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -44,6 +47,9 @@ pub struct Manifest {
     /// Adds a sidebar panel "Contents" with the note's headings and labelled callouts.
     #[serde(default)]
     pub contents_panel: bool,
+    /// The plugin takes part in typing.
+    #[serde(default)]
+    pub typing: bool,
     /// The id of a community plugin for Obsidian whose settings of the same names, if the vault
     /// has them, are the defaults of this one's.
     #[serde(default)]
@@ -69,11 +75,18 @@ pub struct ObsidianCache {
 
 /// A row of the plugin's settings page. The current values arrive with every request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Setting {
     pub key: String,
     pub label: String,
     #[serde(default)]
     pub description: String,
+    /// Not on the settings page: for values that come from Obsidian.
+    #[serde(default)]
+    pub hidden: bool,
+    /// A setting of the community plugin that has to be true for its value of this one to count.
+    #[serde(default)]
+    pub obsidian_switch: Option<String>,
     #[serde(flatten)]
     pub kind: SettingKind,
 }
@@ -83,6 +96,8 @@ pub struct Setting {
 pub enum SettingKind {
     Toggle { default: bool },
     Text { default: String },
+    /// The path of a file in the vault. A plugin that takes part in typing gets its text.
+    File { default: String },
     Number { default: f64 },
     Choice { default: String, options: Vec<Choice> },
 }
@@ -101,6 +116,8 @@ pub enum Request {
     CalloutRules { settings: Map<String, Value> },
     Labels { items: Vec<Item>, settings: Map<String, Value> },
     CalloutBody(BodyRequest),
+    TypingRules(TypingSetup),
+    Typed(Typed),
 }
 
 /// A fenced code block to draw, on screen or in a PDF.
@@ -141,6 +158,8 @@ pub enum Output {
     CalloutRules(CalloutRules),
     Labels(Vec<Option<Label>>),
     Lines(Vec<Line>),
+    TypingRules(TypingRules),
+    Typed(Option<Reply>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -183,6 +202,18 @@ pub trait Plugin {
     fn callout_body(_request: &BodyRequest) -> Output {
         Output::Lines(Vec::new())
     }
+
+    /// When to call [`typed`](Self::typed). Asked once for each instance, before anything else, so
+    /// this is where to load what `typed` needs into a `thread_local!`. The instance lives until
+    /// the settings change or a call fails; then a new one starts here.
+    fn typing_rules(_setup: &TypingSetup) -> TypingRules {
+        TypingRules::default()
+    }
+
+    /// A key was pressed where a trigger fired. None: the key does what it does otherwise.
+    fn typed(_typed: &Typed) -> Option<Reply> {
+        None
+    }
 }
 
 /// Answers a request given as JSON; [`export_plugin!`] calls it.
@@ -193,6 +224,8 @@ pub fn respond<P: Plugin>(request: &[u8]) -> Vec<u8> {
         Ok(Request::CalloutRules { settings }) => Output::CalloutRules(P::callout_rules(&settings)),
         Ok(Request::Labels { items, settings }) => Output::Labels(P::labels(&items, &settings)),
         Ok(Request::CalloutBody(r)) => P::callout_body(&r),
+        Ok(Request::TypingRules(s)) => Output::TypingRules(P::typing_rules(&s)),
+        Ok(Request::Typed(t)) => Output::Typed(P::typed(&t)),
         Err(e) => Output::Message { text: format!("unknown request: {e}"), error: true },
     };
     serde_json::to_vec(&output).expect("an output is always valid JSON")
@@ -205,18 +238,26 @@ macro_rules! export_plugin {
     ($plugin:ty) => {
         #[cfg(target_arch = "wasm32")]
         const _: () = {
+            std::thread_local! {
+                /// The last answer, until the app has read it.
+                static OUTPUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+
             #[no_mangle]
             extern "C" fn tephra_alloc(len: u32) -> u32 {
                 Box::leak(vec![0u8; len as usize].into_boxed_slice()).as_mut_ptr() as u32
             }
 
             /// # Safety
-            /// `ptr` and `len` describe a request written to memory from `tephra_alloc`.
+            /// `ptr` and `len` describe a request written to memory from `tephra_alloc`, which is
+            /// freed here.
             #[no_mangle]
             unsafe extern "C" fn tephra_call(ptr: u32, len: u32) -> u64 {
-                let request = std::slice::from_raw_parts(ptr as *const u8, len as usize);
-                let output = Box::leak($crate::respond::<$plugin>(request).into_boxed_slice());
-                (output.as_ptr() as u64) << 32 | output.len() as u64
+                let request = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as *mut u8, len as usize));
+                let output = $crate::respond::<$plugin>(&request);
+                let at = (output.as_ptr() as u64) << 32 | output.len() as u64;
+                OUTPUT.with(|o| *o.borrow_mut() = output);
+                at
             }
         };
     };

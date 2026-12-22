@@ -5,29 +5,31 @@
 //! default) and `plugins/` in the per-user config folder (off until turned on). A vault can't
 //! bring plugins, so opening someone else's vault never runs their code.
 //!
-//! A module can't import anything, and runs with a limit on instructions and memory, so the worst
-//! a plugin can do is draw nonsense in its own blocks.
+//! A module can't import anything, and runs with a limit on instructions or time and on memory, so
+//! the worst a plugin can do is draw nonsense in its own blocks or, if it takes part in typing
+//! (`external_typing`), make edits that can be undone.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use tephra_plugin_api::{self as wire, BlockRequest, Colors, Figure, Output, Request, API_VERSION};
-use wasmi::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode};
+use wasmi::{Config, Engine, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc, TypedResumableCall};
 
 use super::api::*;
 use super::draw::{canvas_of, rgba_of, to_typst, Prim, Rgba};
-use super::{external_notes, picture_cache};
+use super::{external_notes, external_typing, picture_cache};
 
 /// About half a second on the reference machine.
 const FUEL: u64 = 1_000_000_000;
 const MAX_MEMORY: usize = 64 << 20;
+const MAX_DEPTH: usize = 10_000;
 const MAX_MODULE: u64 = 16 << 20;
 const MAX_OUTPUT: usize = 4 << 20;
 /// How long a frame waits for a block; a slower one finishes on a thread and is drawn later.
@@ -53,7 +55,7 @@ pub fn discover(vault: &Path, builtin: &[Box<dyn Plugin>]) -> Vec<Box<dyn Plugin
     discover_in(vault, &folders(), taken).into_iter().map(|p| Box::new(p) as Box<dyn Plugin>).collect()
 }
 
-fn discover_in(vault: &Path, folders: &[(PathBuf, bool)], mut taken: std::collections::HashSet<String>) -> Vec<External> {
+pub(super) fn discover_in(vault: &Path, folders: &[(PathBuf, bool)], mut taken: std::collections::HashSet<String>) -> Vec<External> {
     taken.insert(crate::commands::APP.into());
     let mut found = Vec::new();
     for (folder, shipped) in folders {
@@ -101,6 +103,9 @@ pub struct External {
     cache: Option<wire::ObsidianCache>,
     callouts: bool,
     contents_panel: bool,
+    typing: bool,
+    /// Keys of the settings that name a file in the vault.
+    files: Vec<&'static str>,
     vault: PathBuf,
 }
 
@@ -109,18 +114,26 @@ impl External {
         // it writes to the vault, which an installed plugin has no say in
         let cache = m.obsidian_cache.filter(|_| shipped);
         let theirs = m.obsidian_settings.as_deref().map(|id| obsidian_settings(vault, id)).unwrap_or_default();
+        let mut files = Vec::new();
         let mut settings: Vec<SettingSpec> = m
             .settings
             .into_iter()
             .map(|s| {
+                let is_file = matches!(s.kind, wire::SettingKind::File { .. });
                 let (kind, default) = match s.kind {
                     wire::SettingKind::Toggle { default } => (SettingKind::Toggle, default.into()),
-                    wire::SettingKind::Text { default } => (SettingKind::Text, default.into()),
+                    wire::SettingKind::Text { default } | wire::SettingKind::File { default } => (SettingKind::Text, default.into()),
                     wire::SettingKind::Number { default } => (SettingKind::Number, default.into()),
                     wire::SettingKind::Choice { default, options } => (SettingKind::Choice(options.into_iter().map(|o| (leak(o.value), leak(o.label))).collect()), default.into()),
                 };
-                let default = theirs.get(&s.key).filter(|v| fits(&kind, v)).cloned().unwrap_or(default);
-                SettingSpec { key: leak(s.key), label: leak(s.label), description: leak(s.description), kind, default }
+                let counts = s.obsidian_switch.is_none_or(|k| theirs.get(&k) == Some(&Value::Bool(true)));
+                let default = theirs.get(&s.key).filter(|v| counts && fits(&kind, v)).cloned().unwrap_or(default);
+                let kind = if s.hidden { SettingKind::Hidden } else { kind };
+                let key = leak(s.key);
+                if is_file {
+                    files.push(key);
+                }
+                SettingSpec { key, label: leak(s.label), description: leak(s.description), kind, default }
             })
             .collect();
         if cache.is_some() {
@@ -137,7 +150,7 @@ impl External {
             settings,
             code_languages: languages.leak(),
         };
-        Self { manifest, wasm, cache, callouts: m.callouts, contents_panel: m.contents_panel, vault: vault.to_path_buf() }
+        Self { manifest, wasm, cache, callouts: m.callouts, contents_panel: m.contents_panel, typing: m.typing, files, vault: vault.to_path_buf() }
     }
 }
 
@@ -162,6 +175,14 @@ fn fits(kind: &SettingKind, v: &Value) -> bool {
     }
 }
 
+#[cfg(test)]
+impl External {
+    /// The plugin's part in typing, with these settings.
+    pub(super) fn typing(&self, settings: &Map<String, Value>) -> Arc<external_typing::Typing> {
+        external_typing::Typing::new(Arc::new(Wasm::new(self.manifest.id, self.wasm.clone(), settings.clone())), &self.vault, &self.files, Refresher::default())
+    }
+}
+
 impl Plugin for External {
     fn manifest(&self) -> &PluginManifest {
         &self.manifest
@@ -173,6 +194,9 @@ impl Plugin for External {
         }
         if self.callouts {
             external_notes::register(reg, &wasm, self.contents_panel);
+        }
+        if self.typing {
+            external_typing::register(reg, &wasm, &self.vault, &self.files);
         }
         let blocks = Rc::new(Blocks::new(wasm));
         for language in self.manifest.code_languages {
@@ -204,8 +228,12 @@ impl Wasm {
     }
 
     pub fn request(&self, request: &Request) -> Result<Output, String> {
-        let json = serde_json::to_vec(request).expect("a request is always valid JSON");
-        call(self.module.get_or_init(|| compile(&self.path)).as_ref().map_err(String::clone)?, &json)
+        self.start()?.request(request, Limit::Fuel(FUEL))
+    }
+
+    /// An instance that answers any number of requests, and remembers what it likes between them.
+    pub fn start(&self) -> Result<Instance, String> {
+        Instance::new(self.module.get_or_init(|| compile(&self.path)).as_ref().map_err(String::clone)?)
     }
 
     fn block(&self, language: &str, code: &str, width: f32, colors: Colors) -> BlockRequest {
@@ -337,34 +365,90 @@ fn compile(wasm: &Path) -> Result<Module, String> {
 fn module(bytes: &[u8]) -> Result<Module, String> {
     let mut config = Config::default();
     config.consume_fuel(true);
+    // on the heap, and enough for an interpreter to find a runaway recursion before it is stopped
+    config.set_max_recursion_depth(MAX_DEPTH);
     Module::new(&Engine::new(&config), bytes).map_err(|e| format!("plugin.wasm is not valid: {e}"))
 }
 
-/// Runs one request in a new instance.
-fn call(module: &Module, request: &[u8]) -> Result<Output, String> {
-    let failed = |e: wasmi::Error| match e.as_trap_code() {
-        Some(TrapCode::OutOfFuel) => "it took too long".to_string(),
+/// How much an instance may do for one request.
+#[derive(Clone, Copy, Debug)]
+pub enum Limit {
+    /// In units of `wasmi`, about one for an instruction. The same on every machine.
+    Fuel(u64),
+    /// For plugins that bring an interpreter. `wasmi` counts a loop's whole body each time around,
+    /// which for a loop with a branch for every instruction of another language is thousands of
+    /// times what runs.
+    Time(Duration),
+}
+
+/// How much a request with a time limit may do before the clock is looked at: at most some
+/// milliseconds.
+const FUEL_SLICE: u64 = 10_000_000;
+const TOO_LONG: &str = "it took too long";
+
+/// A running plugin. After an error it is in an unknown state, and must not be asked again.
+pub struct Instance {
+    store: Store<StoreLimits>,
+    memory: Memory,
+    alloc: TypedFunc<u32, u32>,
+    run: TypedFunc<(u32, u32), u64>,
+}
+
+fn failed(e: wasmi::Error) -> String {
+    match e.as_trap_code() {
+        Some(TrapCode::OutOfFuel) => TOO_LONG.to_string(),
         Some(_) => "it stopped with an error".to_string(),
         None => e.to_string(),
-    };
-    let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).trap_on_grow_failure(true).build();
-    let mut store: Store<StoreLimits> = Store::new(module.engine(), limits);
-    store.limiter(|l| l);
-    store.set_fuel(FUEL).map_err(failed)?;
-    let instance = Linker::new(module.engine()).instantiate_and_start(&mut store, module).map_err(failed)?;
-    let memory = instance.get_memory(&store, "memory").ok_or("it exports no memory")?;
-    let alloc = instance.get_typed_func::<u32, u32>(&store, "tephra_alloc").map_err(failed)?;
-    let run = instance.get_typed_func::<(u32, u32), u64>(&store, "tephra_call").map_err(failed)?;
-    let len = request.len() as u32;
-    let at = alloc.call(&mut store, len).map_err(failed)?;
-    memory.write(&mut store, at as usize, request).map_err(|_| "it gave a wrong address")?;
-    let out = run.call(&mut store, (at, len)).map_err(failed)?;
-    let (at, len) = ((out >> 32) as usize, out as u32 as usize);
-    if len > MAX_OUTPUT {
-        return Err("its answer is too large".into());
     }
-    let bytes = memory.data(&store).get(at..at + len).ok_or("it gave a wrong address")?;
-    serde_json::from_slice(bytes).map_err(|_| "its answer can't be read".into())
+}
+
+impl Instance {
+    fn new(module: &Module) -> Result<Self, String> {
+        let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).trap_on_grow_failure(true).build();
+        let mut store: Store<StoreLimits> = Store::new(module.engine(), limits);
+        store.limiter(|l| l);
+        store.set_fuel(FUEL).map_err(failed)?;
+        let instance = Linker::new(module.engine()).instantiate_and_start(&mut store, module).map_err(failed)?;
+        let memory = instance.get_memory(&store, "memory").ok_or("it exports no memory")?;
+        let alloc = instance.get_typed_func(&store, "tephra_alloc").map_err(failed)?;
+        let run = instance.get_typed_func(&store, "tephra_call").map_err(failed)?;
+        Ok(Self { store, memory, alloc, run })
+    }
+
+    pub fn request(&mut self, request: &Request, limit: Limit) -> Result<Output, String> {
+        self.call(&serde_json::to_vec(request).expect("a request is always valid JSON"), limit)
+    }
+
+    fn call(&mut self, request: &[u8], limit: Limit) -> Result<Output, String> {
+        let start = Instant::now();
+        let store = &mut self.store;
+        store.set_fuel(match limit {
+            Limit::Fuel(fuel) => fuel,
+            Limit::Time(_) => FUEL_SLICE,
+        })
+        .map_err(failed)?;
+        let len = u32::try_from(request.len()).map_err(|_| "the request is too large")?;
+        let at = self.alloc.call(&mut *store, len).map_err(failed)?;
+        self.memory.write(&mut *store, at as usize, request).map_err(|_| "it gave a wrong address")?;
+        let mut call = self.run.call_resumable(&mut *store, (at, len)).map_err(failed)?;
+        let out = loop {
+            call = match (call, limit) {
+                (TypedResumableCall::Finished(out), _) => break out,
+                (TypedResumableCall::OutOfFuel(c), Limit::Time(t)) if start.elapsed() < t => {
+                    store.set_fuel(FUEL_SLICE.max(c.required_fuel())).map_err(failed)?;
+                    c.resume(&mut *store).map_err(failed)?
+                }
+                (TypedResumableCall::OutOfFuel(_), _) => return Err(TOO_LONG.into()),
+                (TypedResumableCall::HostTrap(_), _) => return Err("it called the app, which it can't".into()),
+            };
+        };
+        let (at, len) = ((out >> 32) as usize, out as u32 as usize);
+        if len > MAX_OUTPUT {
+            return Err("its answer is too large".into());
+        }
+        let bytes = self.memory.data(&*store).get(at..at + len).ok_or("it gave a wrong address")?;
+        serde_json::from_slice(bytes).map_err(|_| "its answer can't be read".into())
+    }
 }
 
 /// Makes an answer safe to draw: no larger than the room there is, and text on one line.
@@ -443,7 +527,7 @@ impl CodeBlockRenderer for Block {
 #[cfg(test)]
 mod tests {
     // no `gpui_kit::*` glob here: its `test` macro would shadow the built-in one
-    use super::{call, check, discover_in, module, Block, Blocks, CodeBlockRenderer as _, Colors, Duration, Plugin as _, Wasm};
+    use super::{check, discover_in, module, Block, Blocks, Instance, Limit, FUEL, CodeBlockRenderer as _, Colors, Duration, Plugin as _, Wasm};
     use serde_json::json;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
@@ -460,8 +544,12 @@ mod tests {
         .unwrap()
     }
 
+    fn run_module(bytes: &[u8]) -> Result<Output, String> {
+        Instance::new(&module(bytes).unwrap())?.call(b"{}", Limit::Fuel(FUEL))
+    }
+
     fn run(body: &str, data: &str) -> Result<Output, String> {
-        call(&module(&wat(body, data, "")).unwrap(), b"{}")
+        run_module(&wat(body, data, ""))
     }
 
     #[test]
@@ -476,7 +564,7 @@ mod tests {
         assert_eq!(err("i64.const 0xffffffff"), "its answer is too large");
         // 2,000 more pages are 125 MiB
         assert!(run("(drop (memory.grow (i32.const 2000))) i64.const 0", "").unwrap_err().len() > 0);
-        assert!(call(&module(&wat("i64.const 0", "", r#"(import "env" "open" (func))"#)).unwrap(), b"").is_err(), "nothing can be imported");
+        assert!(run_module(&wat("i64.const 0", "", r#"(import "env" "open" (func))"#)).is_err(), "nothing can be imported");
         assert!(module(b"not wasm").is_err());
     }
 
@@ -542,7 +630,7 @@ mod tests {
             return;
         }
         let found = discover_in(Path::new(""), &[(folder.clone(), true)], Default::default());
-        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "plots"]);
+        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "latex-suite", "plots"]);
         let block = |language, wasm: PathBuf| Block { language, blocks: Rc::new(Blocks::new(Wasm::new("x", wasm, Default::default()).into())) };
         let charts = block("chart", folder.join("charts/plugin.wasm"));
         let typst = |b: &Block, code: &str| b.export_typst(code, &|_| String::new());

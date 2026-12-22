@@ -11,12 +11,14 @@ pub mod copy_block_link;
 pub mod daily_notes;
 pub mod external;
 pub mod external_notes;
+pub mod external_typing;
 pub mod draw;
 pub mod editing_toolbar;
 pub mod file_recovery;
 pub mod graph;
 pub mod horizontal_blocks;
-pub mod latex_suite;
+#[cfg(test)]
+mod latex_suite_tests;
 pub mod links_panes;
 pub mod note_composer;
 pub mod note_items;
@@ -30,11 +32,14 @@ pub mod set_lines;
 pub mod spellcheck;
 pub mod switcher;
 pub mod templates;
+#[cfg(test)]
+mod typing_bench;
 pub mod word_count;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use futures::StreamExt as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 
@@ -75,7 +80,6 @@ pub fn run_action(run: &api::Action, editor: Option<Entity<crate::editor::Editor
 /// sidebar tabs and the places under them appear in this order).
 pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
     vec![
-        Box::new(latex_suite::LatexSuite::new(vault_root)),
         Box::new(spellcheck::SpellCheck::new(vault_root)),
         Box::new(search::Search::new()),
         Box::new(switcher::Switcher::new()),
@@ -178,6 +182,17 @@ impl PluginHost {
         let mut plugins = bundled(vault_root);
         plugins.extend(external::discover(vault_root, &plugins));
         let mut host = Self::new(Some(vault_root.join(".tephra")), plugins);
+        let (refresh, mut asked) = futures::channel::mpsc::unbounded();
+        host.reg.refresher = Refresher(Some(refresh));
+        cx.spawn(async move |cx| {
+            while asked.next().await.is_some() {
+                cx.update(|cx| {
+                    cx.global_mut::<PluginHost>().generation += 1;
+                    cx.refresh_windows();
+                });
+            }
+        })
+        .detach();
         let ids: Vec<&'static str> = host.plugins.iter().map(|p| p.manifest().id).filter(|id| host.enabled.contains(*id)).collect();
         let timing = std::env::var_os("TEPHRA_TIMING").is_some();
         for id in ids {

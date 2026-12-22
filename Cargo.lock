@@ -7748,6 +7748,7 @@ version = "0.6.0"
 dependencies = [
  "chrono",
  "embed-resource",
+ "fancy-regex 0.20.2",
  "futures",
  "gpui-kit",
  "image",
@@ -7801,6 +7802,17 @@ dependencies = [
  "regex",
  "ropey 1.6.1",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "tephra-latex-suite"
+version = "0.6.0"
+dependencies = [
+ "regex",
+ "regex-lite",
+ "rquickjs",
+ "serde_json",
+ "tephra-plugin-api",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! Translates JavaScript regex syntax to the Rust `regex` crate's: ASCII `\d \w \b` (as in JS),
-//! literal `{` / `}` where JS allows them, `[` inside classes. Lookaround and backreferences
-//! have no Rust equivalent: those return Err and the trigger runs in QuickJS instead.
+//! literal `{` / `}` where JS allows them, `[` inside classes. Backreferences return Err, since
+//! JS matches one to a group that took no part; the trigger runs in QuickJS instead.
 
 pub fn translate(src: &str, flags: &str) -> Result<String, String> {
     let mut out = String::with_capacity(src.len() + 16);
@@ -9,6 +9,8 @@ pub fn translate(src: &str, flags: &str) -> Result<String, String> {
         out.push_str(&format!("(?{f})"));
     }
     let chars: Vec<char> = src.chars().collect();
+    // the crate that looks around has no ASCII `\b`
+    let looks = ["(?=", "(?!", "(?<=", "(?<!"].iter().any(|g| src.contains(g));
     let mut i = 0;
     let mut in_class = false;
     let mut class_start = false; // just after `[` or `[^`
@@ -27,6 +29,8 @@ pub fn translate(src: &str, flags: &str) -> Result<String, String> {
                     'W' if !in_class => out.push_str("[^0-9A-Za-z_]"),
                     'D' | 'W' => return Err("negated class escape inside a class".into()),
                     'b' if in_class => out.push_str("\\x08"),
+                    'b' if looks => out.push_str("(?:(?<=[0-9A-Za-z_])(?![0-9A-Za-z_])|(?<![0-9A-Za-z_])(?=[0-9A-Za-z_]))"),
+                    'B' if looks => out.push_str("(?:(?<=[0-9A-Za-z_])(?=[0-9A-Za-z_])|(?<![0-9A-Za-z_])(?![0-9A-Za-z_]))"),
                     'b' => out.push_str("(?-u:\\b)"),
                     'B' => out.push_str("(?-u:\\B)"),
                     '1'..='9' | 'k' => return Err("backreference".into()),
@@ -88,12 +92,17 @@ pub fn translate(src: &str, flags: &str) -> Result<String, String> {
                 out.push_str(if closes_quant { "}" } else { "\\}" });
             }
             '(' if !in_class && chars.get(i + 1) == Some(&'?') => {
-                match chars.get(i + 2) {
-                    Some(':') => out.push_str("(?:"),
-                    Some('<') if chars.get(i + 3).is_some_and(|c| c.is_ascii_alphabetic()) => out.push_str("(?<"),
-                    _ => return Err("lookaround".into()),
-                }
-                i += if chars.get(i + 2) == Some(&':') { 3 } else { 3 };
+                let group = match (chars.get(i + 2), chars.get(i + 3)) {
+                    (Some(':'), _) => "(?:",
+                    (Some('='), _) => "(?=",
+                    (Some('!'), _) => "(?!",
+                    (Some('<'), Some('=')) => "(?<=",
+                    (Some('<'), Some('!')) => "(?<!",
+                    (Some('<'), Some(c)) if c.is_ascii_alphabetic() => "(?<",
+                    _ => return Err("unknown group".into()),
+                };
+                out.push_str(group);
+                i += group.len();
                 continue;
             }
             _ => out.push(c),
@@ -133,7 +142,7 @@ mod tests {
         assert!(!ok(r"\d", "٣"), "JS \\d is ASCII only");
         assert!(ok(r"a}", "a}"));
         assert!(ok(r"[^]", "\n"));
-        assert!(translate(r"(?<=a)b", "").is_err());
+        assert_eq!(translate(r"(?<=a)b(?!\d)", "").unwrap(), "(?<=a)b(?![0-9])");
         assert!(translate(r"(a)\1", "").is_err());
         assert!(translate("x", "i").unwrap().starts_with("(?i)"));
     }

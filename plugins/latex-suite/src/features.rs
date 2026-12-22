@@ -3,13 +3,13 @@
 
 use std::ops::Range;
 
-use tephra_core::{EditKind, Selection};
-use regex::Regex;
+use regex_lite::Regex;
+use tephra_plugin_api::{Bounds, Undo};
 
-use super::context::{Bounds, Ctx, EnvName};
+use super::context::{Ctx, EnvName};
+use super::note::Note;
 use super::tex::{find_matching_bracket, keep_indent_and_callout, open_bracket_for, tokenize, Token};
 use super::Settings;
-use crate::editor::EditorApi;
 
 const LEFT_COMMANDS: &[&str] = &["\\left", "\\bigl", "\\Bigl", "\\biggl", "\\Biggl"];
 const RIGHT_COMMANDS: &[&str] = &["\\right", "\\bigr", "\\Bigr", "\\biggr", "\\Biggr"];
@@ -45,7 +45,7 @@ fn multiline(text: &str, b: &Bounds) -> bool {
 
 /// Applies edits (ranges in the current text, any order, non-overlapping) and puts the caret at
 /// `caret` (an offset in the text *before* the edits, mapped through them).
-fn apply_edits(e: &mut EditorApi, mut edits: Vec<(Range<usize>, String)>, caret: usize) {
+fn apply_edits(e: &mut Note, mut edits: Vec<(Range<usize>, String)>, caret: usize) {
     edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
     let mut c = caret as isize;
     for (r, t) in &edits {
@@ -54,7 +54,7 @@ fn apply_edits(e: &mut EditorApi, mut edits: Vec<(Range<usize>, String)>, caret:
         }
     }
     for (r, t) in edits {
-        e.replace(r, &t, EditKind::Other);
+        e.replace(r, &t, Undo::Step);
     }
     e.set_caret(c.max(0) as usize);
 }
@@ -75,7 +75,7 @@ fn is_closing_delimiter(tokens: &[Token], i: usize, closing: &[String]) -> bool 
     closing.iter().any(|c| *c == cur.text)
 }
 
-pub fn tabout(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn tabout(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     let sel = e.selection();
     if !sel.is_empty() {
         return false;
@@ -135,13 +135,13 @@ pub fn tabout(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     }
     edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
     for (r, t) in edits {
-        e.replace(r, &t, EditKind::Other);
+        e.replace(r, &t, Undo::Step);
     }
     e.set_caret(caret - trim);
     true
 }
 
-pub fn reverse_tabout(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn reverse_tabout(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     let sel = e.selection();
     if !sel.is_empty() {
         return false;
@@ -172,7 +172,7 @@ pub fn reverse_tabout(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) ->
 
 /// `)`, `]`, `}` typed right before the same character, or `)`/`]` before the ` \right)` /
 /// ` \right]` that auto-enlarge made of it: step over it.
-pub fn tabout_by_close_bracket(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str, key: &str) -> bool {
+pub fn tabout_by_close_bracket(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str, key: &str) -> bool {
     let sel = e.selection();
     if !sel.is_empty() || !matches!(key, ")" | "]" | "}") {
         return false;
@@ -209,7 +209,7 @@ fn strip_parens(num: &str) -> &str {
     num
 }
 
-pub fn autofraction(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn autofraction(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     if !s.autofraction || !ctx.mode.strictly_in_math() {
         return false;
     }
@@ -256,7 +256,6 @@ pub fn autofraction(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> b
     ins.text = ins.text.replace('\u{E001}', "$");
     let key = (from == to).then_some("/");
     super::apply_insert(e, start, to, ins, key, text);
-    enlarge_brackets(e, s);
     true
 }
 
@@ -274,7 +273,7 @@ fn matrix_env(s: &Settings, ctx: &Ctx) -> Option<Option<Bounds>> {
     }
 }
 
-pub fn matrix_newline(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn matrix_newline(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     let Some(env) = matrix_env(s, ctx) else { return false };
     let pos = ctx.pos;
     let ls = line_start(text, pos);
@@ -288,23 +287,23 @@ pub fn matrix_newline(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) ->
         let raw = format!(" \\\\\n{added}");
         ts[0].1 = raw.len()..raw.len();
         let t = keep_indent_and_callout(&raw, &mut ts, &text[ls..pos]);
-        e.insert_snippet(sel, &t, &ts, EditKind::Other);
+        e.insert_snippet(sel, &t, &ts);
     } else {
-        e.replace(sel, &format!(" \\\\  {added}"), EditKind::Other);
+        e.replace(sel, &format!(" \\\\  {added}"), Undo::Step);
     }
     true
 }
 
-pub fn matrix_cell(e: &mut EditorApi, s: &Settings, ctx: &Ctx) -> bool {
+pub fn matrix_cell(e: &mut Note, s: &Settings, ctx: &Ctx) -> bool {
     if matrix_env(s, ctx).is_none() || !e.selection().is_empty() {
         return false;
     }
     let r = e.selection().range();
-    e.replace(r, " & ", EditKind::Other);
+    e.replace(r, " & ", Undo::Step);
     true
 }
 
-pub fn matrix_exit(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn matrix_exit(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     let Some(env) = matrix_env(s, ctx) else { return false };
     match env {
         Some(b) if multiline(text, &b) => {
@@ -329,7 +328,7 @@ pub fn matrix_exit(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bo
 }
 
 /// Tab inside a matrix: leave an enclosing bracket on this line before adding a cell.
-pub fn matrix_priority_tabout(e: &mut EditorApi, s: &Settings, ctx: &Ctx, text: &str) -> bool {
+pub fn matrix_priority_tabout(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     if !s.tabout || matrix_env(s, ctx).is_none() {
         return false;
     }
@@ -358,14 +357,13 @@ const SIZE_CONTROLS: &[&str] = &["\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl",
 const PAIRS: &[(&str, &str)] = &[("(", ")"), ("[", "]"), ("{", "}"), ("\\{", "\\}"), ("\\langle", "\\rangle"), ("\\lbrack", "\\rbrack"), ("\\lfloor", "\\rfloor"), ("\\lceil", "\\rceil"), ("\\lvert", "\\rvert"), ("\\lVert", "\\rVert")];
 
 /// After a snippet inserted `\sum`, `\frac`…: `( … )` around it become `\left( … \right)`.
-pub fn enlarge_brackets(e: &mut EditorApi, s: &Settings) -> bool {
+pub fn enlarge_brackets(e: &mut Note, s: &Settings, ctx: &Ctx, text: &str) -> bool {
     if !s.enlarge_brackets {
         return false;
     }
-    let text = e.text();
     let pos = e.selection().head;
-    let Some(m) = crate::editor::api::math_at(&text, pos) else { return false };
-    let tex = &text[m.inner.clone()];
+    let Some(m) = ctx.bounds.filter(|_| !ctx.mode.code_math) else { return false };
+    let tex = &text[m.inner_start..m.inner_end];
     let tokens = tokenize(tex);
     let mut stack: Vec<(usize, &str)> = Vec::new();
     let mut edits = Vec::new();
@@ -390,7 +388,7 @@ pub fn enlarge_brackets(e: &mut EditorApi, s: &Settings) -> bool {
             continue;
         }
         let sp = if s.enlarge_space { " " } else { "" };
-        let base = m.inner.start;
+        let base = m.inner_start;
         edits.push((base + o.start..base + o.end, format!("\\left{}{sp}", o.text)));
         edits.push((base + t.start..base + t.end, format!("{sp}\\right{}", t.text)));
     }
@@ -404,7 +402,7 @@ pub fn enlarge_brackets(e: &mut EditorApi, s: &Settings) -> bool {
     if !sel.is_empty() && ts_before {
         let head = e.selection().head;
         let len = sel.range().len();
-        e.set_selection(Selection::new(head - len.min(head), head));
+        e.select(head - len.min(head), head);
     }
     true
 }
@@ -412,7 +410,7 @@ pub fn enlarge_brackets(e: &mut EditorApi, s: &Settings) -> bool {
 // ---- auto-delete $ -------------------------------------------------------------------------
 
 /// Backspace inside an empty `$|$` (or `${}|{}$`) deletes the whole formula.
-pub fn auto_delete_dollar(e: &mut EditorApi, s: &Settings, text: &str) -> bool {
+pub fn auto_delete_dollar(e: &mut Note, s: &Settings, text: &str) -> bool {
     let sel = e.selection();
     if !s.auto_delete_dollar || !sel.is_empty() {
         return false;
@@ -421,7 +419,7 @@ pub fn auto_delete_dollar(e: &mut EditorApi, s: &Settings, text: &str) -> bool {
     let b = text.as_bytes();
     // the empty `${}|{}$` the inline-math snippet leaves
     if text[..p].ends_with("${}") && text[p..].starts_with("{}$") && !text[..p - 3].ends_with('$') && !text[p + 3..].starts_with('$') {
-        e.replace(p - 3..p + 3, "", EditKind::Delete);
+        e.replace(p - 3..p + 3, "", Undo::Deleting);
         return true;
     }
     if p == 0 || p >= b.len() || b[p - 1] != b'$' || b[p] != b'$' {
@@ -430,24 +428,6 @@ pub fn auto_delete_dollar(e: &mut EditorApi, s: &Settings, text: &str) -> bool {
     if (p >= 2 && b[p - 2] == b'$') || b.get(p + 1) == Some(&b'$') {
         return false; // `$$|$$` and friends are not an empty inline formula
     }
-    e.replace(p - 1..p + 1, "", EditKind::Delete);
+    e.replace(p - 1..p + 1, "", Undo::Deleting);
     true
-}
-
-/// Latex Suite's math preview, for inline formulas: the `$…$` the caret `head` is in, as
-/// Markdown that renders on its own (`\|` in a table cell read as `|`, as the editor renders
-/// it), and the formula's source range. None outside inline math or for an empty formula
-/// (math blocks show their own preview). Inline math never spans lines.
-pub fn inline_math_preview(text: &str, head: usize) -> Option<(String, Range<usize>)> {
-    use tephra_core::markdown::{parse_blocks, BlockKind};
-    let m = crate::editor::api::math_at(text, head)?;
-    if m.display {
-        return None;
-    }
-    let mut tex = text[m.inner.clone()].to_string();
-    if parse_blocks(text).iter().any(|b| b.kind == BlockKind::Table && b.range.start <= m.outer.start && m.outer.end <= b.range.end) {
-        tex = tex.replace("\\|", "|");
-    }
-    let tex = tex.trim();
-    (!tex.is_empty()).then(|| (format!("${tex}$"), m.outer))
 }

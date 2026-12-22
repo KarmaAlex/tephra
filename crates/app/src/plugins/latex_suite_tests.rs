@@ -1,22 +1,62 @@
-//! Snippet engine tests in a headless editor. `typed()` replays
-//! keys the way the editor does: hooks first, the default action otherwise.
+//! The LaTeX snippets plugin in a headless editor: the module that `make plugins` builds, asked
+//! through [`external_typing`](super::external_typing). `typed()` replays keys the way the editor
+//! does: hooks first, the default action otherwise.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use serde_json::{Map, Value};
+use tephra_core::{EditKind, Selection};
+
+use super::api::*;
+use super::external::{discover_in, External};
+use super::external_typing::Typing;
 use crate::editor::api::{Backend as _, Headless};
-use tephra_core::Selection;
+use crate::editor::EditorApi;
 
-/// Manifest defaults, as they are without a vault settings file (an empty directory).
-fn default_settings() -> Map<String, Value> {
-    let dir = std::env::temp_dir().join(format!("tephra-ls-test-{}", std::process::id()));
-    let ls = LatexSuite::new(&dir);
-    ls.manifest.settings.iter().map(|s| (s.key.to_string(), s.default.clone())).collect()
+/// The plugin, for a vault. None (with a note) when it wasn't built.
+fn plugin(vault: &Path) -> Option<External> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/release/plugins");
+    let found = discover_in(vault, &[(folder.clone(), true)], Default::default()).into_iter().find(|p| p.manifest().id == "latex-suite");
+    if found.is_none() {
+        eprintln!("skipped: no latex-suite in {}", folder.display());
+    }
+    found
 }
 
-fn engine_with(src: &str) -> Engine {
-    let mut m = default_settings();
-    m.insert("snippetsFileLocation".into(), Value::from("snippets.js"));
-    let src = src.to_string();
-    Engine::load(&m, &move |rel| (rel == "snippets.js").then(|| src.clone()))
+fn defaults(p: &External) -> Map<String, Value> {
+    p.manifest().settings.iter().map(|s| (s.key.to_string(), s.default.clone())).collect()
+}
+
+/// An empty folder that takes the vault's place.
+fn folder() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("tephra-ls-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The plugin running with the default settings, except for `change`, in a vault with `src` in
+/// `snippets.js`.
+fn engine(src: &str, change: &[(&str, Value)]) -> Option<Arc<Typing>> {
+    let vault = folder();
+    std::fs::write(vault.join("snippets.js"), src).unwrap();
+    let p = plugin(&vault)?;
+    let mut settings = defaults(&p);
+    settings.extend(change.iter().map(|(k, v)| (k.to_string(), v.clone())));
+    let e = p.typing(&settings);
+    assert!(e.wait(), "{:?}", e.status());
+    std::fs::remove_dir_all(&vault).unwrap();
+    Some(e)
+}
+
+fn engine_with(src: &str) -> Option<Arc<Typing>> {
+    engine(src, &[("snippetsFileLocation", "snippets.js".into())])
+}
+
+fn errors(e: &Typing) -> Vec<String> {
+    e.status().into_iter().filter(|s| s.error).map(|s| s.text).collect()
 }
 
 /// `|` = caret, `[`…`]` = selection.
@@ -34,7 +74,7 @@ fn doc(marked: &str) -> Headless {
 }
 
 /// Replays keys: plain characters, or `<Tab>`, `<S-Tab>`, `<CR>`, `<S-CR>`, `<BS>`.
-fn typed(e: &Engine, h: &mut Headless, keys: &str) {
+fn typed(e: &Arc<Typing>, h: &mut Headless, keys: &str) {
     let mut rest = keys;
     while !rest.is_empty() {
         let special = ["<Tab>", "<S-Tab>", "<CR>", "<S-CR>", "<BS>"].iter().find(|k| rest.starts_with(**k)).copied();
@@ -71,31 +111,15 @@ fn typed(e: &Engine, h: &mut Headless, keys: &str) {
     }
 }
 
-fn run(e: &Engine, start: &str, keys: &str) -> String {
+fn run(e: &Arc<Typing>, start: &str, keys: &str) -> String {
     let mut h = doc(start);
     typed(e, &mut h, keys);
     h.marked()
 }
 
 #[test]
-fn builtin_defaults_load_completely() {
-    let mut m = default_settings();
-    m.insert("snippetsFileLocation".into(), Value::from(""));
-    let e = Engine::load(&m, &|_| None);
-    assert!(e.errors.is_empty(), "load problems: {:?}", e.errors);
-    let js = js::Js::new().unwrap();
-    let descs = js.load_snippets(DEFAULT_SNIPPETS).unwrap();
-    assert!(descs.len() > 150, "{} snippets", descs.len());
-    assert_eq!(e.snippets.len(), descs.len(), "every snippet registers");
-    let fallback = e.snippets.iter().filter(|s| matches!(&s.trigger, Trigger::Regex { re: None, .. })).count();
-    assert_eq!(fallback, 0, "all regex triggers compile natively");
-}
-
-#[test]
 fn builtin_defaults_expand() {
-    let mut m = default_settings();
-    m.insert("snippetsFileLocation".into(), Value::from(""));
-    let e = Engine::load(&m, &|_| None);
+    let Some(e) = engine("", &[]) else { return };
     let m = |s: &str| format!("$$\n{s}\n$$");
     // text mode: inline math (the "${}$0{}$" trick) and display math via the dm function snippet
     assert_eq!(run(&e, "a |", "mk"), "a ${}|{}$");
@@ -133,7 +157,7 @@ fn builtin_defaults_expand() {
 
 #[test]
 fn editor_features() {
-    let e = engine_with("export default []");
+    let Some(e) = engine_with("export default []") else { return };
     let m = |s: &str| format!("$$\n{s}\n$$");
     // auto-fraction
     assert_eq!(run(&e, "$$\nx+ab|\n$$", "/"), m("x+\\frac{ab}{|}"));
@@ -155,7 +179,7 @@ fn editor_features() {
 
 #[test]
 fn auto_enlarge_and_undo() {
-    let e = engine_with(r#"export default [ {trigger: "sum", replacement: "\\sum", options: "mA"}, {trigger: "sr", replacement: "^{2}", options: "mA"} ]"#);
+    let Some(e) = engine_with(r#"export default [ {trigger: "sum", replacement: "\\sum", options: "mA"}, {trigger: "sr", replacement: "^{2}", options: "mA"} ]"#) else { return };
     assert_eq!(run(&e, "$$\n(|)\n$$", "sum"), "$$\n\\left( \\sum| \\right)\n$$");
     let mut h = doc("$$\nx|\n$$");
     typed(&e, &mut h, "sr");
@@ -166,11 +190,9 @@ fn auto_enlarge_and_undo() {
 
 #[test]
 fn builtin_defaults_load() {
-    let mut m = default_settings();
-    m.insert("snippetsFileLocation".into(), Value::from(""));
-    let e = Engine::load(&m, &|_| None);
-    assert!(e.errors.is_empty(), "{:?}", e.errors);
-    assert!(e.snippets.len() > 150);
+    let Some(e) = engine("", &[]) else { return };
+    assert_eq!(e.status()[0].text, "199 snippets loaded.");
+    assert!(errors(&e).is_empty(), "{:?}", errors(&e));
     assert_eq!(run(&e, "$$\n|\n$$", "@b"), "$$\n\\beta|\n$$");
 }
 
@@ -187,13 +209,13 @@ fn snippet_keys_reach_the_headless_backend() {
 #[test]
 fn inline_math_snippet_brackets_and_fractions() {
     // inline snippets, so the test is self-contained
-    let e = engine_with(
+    let Some(e) = engine_with(
         r#"export default [
         {trigger: "mk", replacement: "${}$0{}$", options: "tA"},
         {trigger: "(", replacement: "($0)$1", options: "mA"},
         {trigger: "sum", replacement: "\\sum", options: "mA"},
     ]"#,
-    );
+    ) else { return };
     // backspace in an empty inline formula removes all of it
     assert_eq!(run(&e, "a |", "mk<BS>"), "a |");
     assert_eq!(run(&e, "a |", "mkx<BS><BS>"), "a |");
@@ -217,58 +239,8 @@ fn inline_math_snippet_brackets_and_fractions() {
 }
 
 #[test]
-fn inline_math_preview_finds_the_formula_under_the_caret() {
-    use features::inline_math_preview as prev;
-    let t = "text $a+b$ more $$x$$ end\n";
-    let at = |s: &str| t.find(s).unwrap();
-    // inside, at either edge of the inner text
-    assert_eq!(prev(t, at("a+b")), Some(("$a+b$".to_string(), at("$a+b$")..at("$a+b$") + 5)));
-    assert_eq!(prev(t, at("+b")).map(|p| p.0), Some("$a+b$".into()));
-    assert_eq!(prev(t, at("$ more")).map(|p| p.0), Some("$a+b$".into()));
-    // outside math, before the opening `$`, and in inline display math
-    assert_eq!(prev(t, at("text")), None);
-    assert_eq!(prev(t, at("$a+b$")), None);
-    assert_eq!(prev(t, at("x$$")), None);
-    // math blocks have their own preview
-    let b = "$$\nx^2\n$$\n";
-    assert_eq!(prev(b, b.find("x^2").unwrap()), None);
-    // empty formulas: nothing to show
-    let e = "a $ $ b $$ c";
-    assert_eq!(prev(e, 3), None);
-}
-
-#[test]
-fn inline_math_preview_in_callouts_and_table_cells() {
-    use features::inline_math_preview as prev;
-    let c = "> [!thm] T\n> > where $a + b$ holds\n";
-    assert_eq!(prev(c, c.find("a +").unwrap()).map(|p| p.0), Some("$a + b$".into()));
-    let t = "| x | y |\n|---|---|\n| $\\|v\\|$ | 2 |\n";
-    assert_eq!(prev(t, t.find("v").unwrap()).map(|p| p.0), Some("$|v|$".into()));
-}
-
-#[test]
-fn math_preview_setting_registers_and_unregisters_the_popup() {
-    use crate::plugins::{Plugin as _, Registrar, Registry};
-    let empty = std::env::temp_dir().join(format!("tephra-ls-test-{}", std::process::id()));
-    for (on, want) in [(true, 1), (false, 0)] {
-        let mut ls = LatexSuite::new(&empty);
-        let mut m = default_settings();
-        m.insert("mathPreviewEnabled".into(), Value::Bool(on));
-        let mut reg = Registry::default();
-        ls.on_load(&m, &mut Registrar { plugin: "latex-suite", reg: &mut reg });
-        assert_eq!(reg.caret_popups.len(), want, "mathPreviewEnabled = {on}");
-        if on {
-            let p = reg.caret_popups[0].1.popup("x $y$", 3).expect("popup in inline math");
-            assert_eq!((p.markdown.as_str(), p.anchor.clone()), ("$y$", 2..5));
-        }
-        reg.remove_plugin("latex-suite");
-        assert_eq!(reg.count("latex-suite"), 0);
-    }
-}
-
-#[test]
 fn nested_snippets_keep_their_tabstops() {
-    let e = engine_with(
+    let Some(e) = engine_with(
         r#"export default [
         {trigger: "set", replacement: "\\{ $0 \\}$1", options: "wmA"},
         {trigger: "(", replacement: "($0)$1", options: "mA"},
@@ -276,8 +248,8 @@ fn nested_snippets_keep_their_tabstops() {
         {trigger: "_", replacement: "_{$0}$1", options: "mA"},
         {trigger: "cal", replacement: "\\mathcal{$0}", options: "mA"},
     ]"#,
-    );
-    assert!(e.errors.is_empty(), "{:?}", e.errors);
+    ) else { return };
+    assert!(errors(&e).is_empty(), "{:?}", errors(&e));
     let m = |s: &str| format!("$$\n{s}\n$$");
     // a regex snippet that also matched the `(` before it leaves the bracket snippet's tabstops alone
     assert_eq!(run(&e, &m("|"), "set f(pi'<Tab>"), m("\\{  f(\\pi')| \\}"));
@@ -285,4 +257,95 @@ fn nested_snippets_keep_their_tabstops() {
     // a nested snippet with a single tabstop: Tab leaves it, then the outer snippet
     assert_eq!(run(&e, &m("|"), "x_calT<Tab>"), m("x_{\\mathcal{T}|}"));
     assert_eq!(run(&e, &m("|"), "x_calT<Tab><Tab>"), m("x_{\\mathcal{T}}|"));
+}
+
+
+#[test]
+fn math_preview_setting_shows_the_popup() {
+    for (on, above) in [(true, true), (true, false), (false, true)] {
+        let Some(e) = engine("", &[("mathPreviewEnabled", on.into()), ("mathPreviewPositionIsAbove", above.into())]) else { return };
+        let popup = e.popup("x $y$", 3);
+        assert_eq!(popup.map(|p| (p.markdown, p.anchor, p.above)), on.then(|| ("$y$".to_string(), 2..5, above)));
+    }
+}
+
+#[test]
+fn settings_come_from_obsidian() {
+    let vault = folder();
+    let theirs = vault.join(".obsidian/plugins/obsidian-latex-suite");
+    std::fs::create_dir_all(&theirs).unwrap();
+    for from_file in [true, false] {
+        let data = serde_json::json!({"loadSnippetsFromFile": from_file, "snippetsFileLocation": "s.js", "taboutEnabled": false, "snippetRecursion": 2});
+        std::fs::write(theirs.join("data.json"), data.to_string()).unwrap();
+        let Some(p) = plugin(&vault) else { return };
+        let d = defaults(&p);
+        assert_eq!(d["snippetsFileLocation"], if from_file { "s.js" } else { "" });
+        assert_eq!((&d["taboutEnabled"], &d["snippetRecursion"]), (&Value::from(false), &Value::from(2)));
+    }
+    std::fs::remove_dir_all(&vault).unwrap();
+}
+
+#[test]
+fn a_snippets_file_outside_the_vault_is_not_read() {
+    let outside = folder().join("s.js");
+    std::fs::write(&outside, "export default []").unwrap();
+    let Some(e) = engine("", &[("snippetsFileLocation", outside.to_str().unwrap().into())]) else { return };
+    assert!(errors(&e)[0].contains("not found"), "{:?}", errors(&e));
+}
+
+#[test]
+fn triggers_that_look_around_or_back() {
+    let e = engine_with(
+        r#"export default [
+        {trigger: /(?<!\\)sum/, replacement: "\\sum", options: "mA"},
+        {trigger: /(?<!q)\bint/, replacement: "\\int", options: "mA"},
+        {trigger: /([a-z])\1\1/, replacement: "[[0]]^{3}", options: "mA"},
+    ]"#,
+    );
+    let Some(e) = e else { return };
+    assert!(errors(&e).is_empty(), "{:?}", errors(&e));
+    assert_eq!(run(&e, "$$\n|\n$$", "sum"), "$$\n\\sum|\n$$");
+    assert_eq!(run(&e, "$$\n|\n$$", "\\sum"), "$$\n\\sum|\n$$");
+    assert_eq!(run(&e, "$$\n|\n$$", "x int pint"), "$$\nx \\int pint|\n$$");
+    assert_eq!(run(&e, "$$\nè|\n$$", "xxx"), "$$\nèx^{3}|\n$$");
+}
+
+#[test]
+fn snippets_expand_inside_what_others_inserted() {
+    let src = r#"export default [{trigger: "a", replacement: "xb", options: "mA"}, {trigger: "xb", replacement: "(\\sum c)", options: "mA"}]"#;
+    let file = ("snippetsFileLocation", Value::from("snippets.js"));
+    let Some(once) = engine(src, std::slice::from_ref(&file)) else { return };
+    assert_eq!(run(&once, "$$\n|\n$$", "a"), "$$\nxb|\n$$");
+    let twice = engine(src, &[file, ("snippetRecursion", 1.into())]).unwrap();
+    assert_eq!(run(&twice, "$$\n|\n$$", "a"), "$$\n\\left( \\sum c \\right)|\n$$");
+}
+
+#[test]
+fn a_function_that_fails_or_never_ends_leaves_the_key_alone() {
+    let e = engine_with(
+        r#"export default [
+        {trigger: "loop", replacement: () => { for (;;); }, options: "tA"},
+        {trigger: "deep", replacement: () => { const f = () => f() + 1; return f(); }, options: "tA"},
+        {trigger: "throw", replacement: () => { throw new Error("no"); }, options: "tA"},
+        {trigger: "date", replacement: () => String(new Date().getFullYear()), options: "tA"},
+    ]"#,
+    );
+    let Some(e) = e else { return };
+    for word in ["loop", "deep", "throw"] {
+        let t = std::time::Instant::now();
+        assert_eq!(run(&e, "|", word), format!("{word}|"));
+        println!("{word}: {:?}", t.elapsed());
+    }
+    use chrono::Datelike as _;
+    let year = chrono::Local::now().year();
+    assert_eq!(run(&e, "|", "date"), format!("{year}|"), "the same instance still answers");
+}
+
+#[test]
+#[ignore = "a benchmark"]
+fn typing_bench() {
+    super::typing_bench::run(&|| {
+        let e = engine("", &[]).expect("make plugins");
+        Box::new(e)
+    });
 }

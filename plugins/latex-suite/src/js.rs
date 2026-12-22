@@ -6,19 +6,41 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rquickjs::{CatchResultExt as _, Context, Function, Object, Runtime, Value};
+use rquickjs::{CatchResultExt as _, Context, Function, Module, Object, Runtime, Value};
 use serde_json::Value as Json;
-use tephra_core::markdown::{parse_blocks, BlockKind};
 
 static SHIM: &str = include_str!("shim.js");
-static CM6_BUNDLE: &str = include_str!("../../../assets/cm6-headless.js");
+/// Bytecode of the CodeMirror bundle (build.rs).
+static CM6: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cm6.bin"));
 pub static ALL_MACROS: &str = include_str!("all_macros.txt");
 
 pub struct Js {
     _rt: Runtime,
     ctx: Context,
     cm6_loaded: Cell<bool>,
+    /// Interrupts left to the function that runs.
+    left: Rc<Cell<u32>>,
 }
+
+thread_local! {
+    static CLOCK: Cell<f64> = const { Cell::new(0.0) };
+}
+
+/// Sets the time that JavaScript sees, in milliseconds. A module has no clock of its own.
+pub fn set_clock(ms: f64) {
+    CLOCK.with(|c| c.set(ms));
+}
+
+/// The clock that QuickJS asks for on this target, in microseconds.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+extern "C" fn __rquickjs_host_now_us() -> f64 {
+    CLOCK.with(|c| c.get() * 1000.0)
+}
+
+/// How often QuickJS may look at a function snippet before it is stopped: every 10,000 turns of a
+/// loop. Without a limit, an endless loop would only end with the whole plugin.
+const MAX_INTERRUPTS: u32 = 20;
 
 /// What a function snippet receives as its first argument.
 pub enum CallArg<'a> {
@@ -38,27 +60,17 @@ fn as_script(src: &str, global: &str) -> String {
     }
 }
 
-/// The lines around byte offset `pos` that decide its Markdown syntax: from the paragraph, quote
-/// or whole list it is in to the next blank line. Parsing a long note in QuickJS takes tens of
-/// milliseconds, so function snippets get a syntax tree of this part only.
-pub fn syntax_region(text: &str, pos: usize) -> Range<usize> {
-    let blocks = parse_blocks(text);
-    let Some(at) = blocks.iter().position(|b| b.range.start <= pos && pos <= b.range.end) else { return 0..text.len() };
-    let blank = |i: usize| blocks[i].kind == BlockKind::Blank;
-    // an indented block or a list item may belong to a list that starts further up
-    let starts = |i: usize| {
-        let b = &blocks[i];
-        !blank(i) && (i == 0 || blank(i - 1)) && !matches!(b.kind, BlockKind::ListItem { .. }) && !text[b.range.clone()].starts_with([' ', '\t'])
-    };
-    let first = (0..=at).rev().find(|&i| starts(i)).unwrap_or(0);
-    let last = (at..blocks.len()).find(|&i| blank(i)).unwrap_or(blocks.len() - 1);
-    blocks[first].range.start..blocks[last].range.end.max(pos)
-}
-
 impl Js {
     pub fn new() -> Result<Self, String> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
-        rt.set_memory_limit(256 << 20);
+        rt.set_memory_limit(40 << 20);
+        rt.set_max_stack_size(256 << 10);
+        let left = Rc::new(Cell::new(u32::MAX));
+        let n = left.clone();
+        rt.set_interrupt_handler(Some(Box::new(move || {
+            n.set(n.get().saturating_sub(1));
+            n.get() == 0
+        })));
         let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
         ctx.with(|ctx| -> Result<(), String> {
             ctx.eval::<(), _>(SHIM).catch(&ctx).map_err(|e| e.to_string())?;
@@ -67,7 +79,7 @@ impl Js {
             ls.set("ALL_MACROS", macros).map_err(|e| e.to_string())?;
             Ok(())
         })?;
-        Ok(Self { _rt: rt, ctx, cm6_loaded: Cell::new(false) })
+        Ok(Self { _rt: rt, ctx, cm6_loaded: Cell::new(false), left })
     }
 
     /// Evaluates a variables file (`export default {...}`) and returns `{"${NAME}": value}`.
@@ -96,23 +108,29 @@ impl Js {
         })
     }
 
-    fn ensure_cm6(&self) -> Result<(), String> {
+    /// Loads what `view.state` needs. Done by the first snippet that reads it, unless it is done before.
+    pub fn ensure_cm6(&self) -> Result<(), String> {
         if self.cm6_loaded.get() {
             return Ok(());
         }
-        self.ctx.with(|ctx| ctx.eval::<(), _>(CM6_BUNDLE).catch(&ctx).map_err(|e| format!("cm6 bundle: {e}")))?;
+        self.ctx.with(|ctx| {
+            // SAFETY: build.rs wrote it with the same version of QuickJS
+            let module = unsafe { Module::load(ctx.clone(), CM6) };
+            module.and_then(Module::eval).catch(&ctx).map(|_| ()).map_err(|e| format!("cm6 bundle: {e}"))
+        })?;
         self.cm6_loaded.set(true);
         Ok(())
     }
 
-    /// Runs function snippet `i`. `from`/`to` are UTF-16 offsets into `doc`, `region` the part of
-    /// it the syntax tree covers (see [`syntax_region`]). Ok(None) = the function declined
+    /// Runs function snippet `i`. `range` (the selection) and `region` (the part the syntax tree
+    /// covers) are UTF-16 offsets into `doc`. Ok(None) = the function declined
     /// (returned false).
     #[allow(clippy::too_many_arguments)]
-    pub fn call(&self, i: usize, arg: CallArg, from: usize, to: usize, doc: Rc<String>, region: Range<usize>, needs_state: bool) -> Result<Option<String>, String> {
+    pub fn call(&self, i: usize, arg: CallArg, range: Range<usize>, doc: Rc<String>, region: Range<usize>, needs_state: bool) -> Result<Option<String>, String> {
         if needs_state {
             self.ensure_cm6()?;
         }
+        self.left.set(MAX_INTERRUPTS);
         self.ctx.with(|ctx| {
             let a = Object::new(ctx.clone()).map_err(|e| e.to_string())?;
             fn set_on<'js>(a: &Object<'js>, k: &str, v: Value<'js>) -> Result<(), String> {
@@ -145,8 +163,8 @@ impl Js {
                     set("match", s(t)?)?;
                 }
             }
-            set("from", Value::new_int(ctx.clone(), from as i32))?;
-            set("to", Value::new_int(ctx.clone(), to as i32))?;
+            set("from", Value::new_int(ctx.clone(), range.start as i32))?;
+            set("to", Value::new_int(ctx.clone(), range.end as i32))?;
             set("regionFrom", Value::new_int(ctx.clone(), region.start as i32))?;
             set("regionTo", Value::new_int(ctx.clone(), region.end as i32))?;
             let doc_fn = Function::new(ctx.clone(), move || doc.as_str().to_string()).map_err(|e| e.to_string())?;
@@ -195,28 +213,16 @@ mod tests {
         assert_eq!(s[1]["regex"], "iden(\\d)");
         assert_eq!(s[1]["fn"], true);
         let g = [Some("iden3".to_string()), Some("3".to_string())];
-        let r = js.call(1, CallArg::Regex { groups: &g, index: 0, input: "iden3" }, 0, 5, Rc::new(String::new()), 0..0, false).unwrap();
+        let r = js.call(1, CallArg::Regex { groups: &g, index: 0, input: "iden3" }, 0..5, Rc::new(String::new()), 0..0, false).unwrap();
         assert_eq!(r.as_deref(), Some("I_3!"));
         let g = [Some("\\alph".to_string())];
-        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), 0..0, false).unwrap(), None);
+        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0..0, Rc::new(String::new()), 0..0, false).unwrap(), None);
         let g = [Some("\\alpha".to_string())];
-        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0, 0, Rc::new(String::new()), 0..0, false).unwrap().as_deref(), Some("\\alpha"));
+        assert_eq!(js.call(2, CallArg::Regex { groups: &g, index: 0, input: "" }, 0..0, Rc::new(String::new()), 0..0, false).unwrap().as_deref(), Some("\\alpha"));
         let doc = Rc::new("# T\n\nsome text li".to_string());
-        let r = js.call(3, CallArg::Str("lin"), 15, 17, doc, 0..17, true).unwrap();
+        let r = js.call(3, CallArg::Str("lin"), 15..17, doc, 0..17, true).unwrap();
         assert_eq!(r.as_deref(), Some("some text li|Paragraph"));
         assert_eq!(js.exec("a(b)?", "", "xxab"), Some((2, vec![Some("ab".into()), Some("b".into())])));
-    }
-
-    #[test]
-    fn syntax_region_is_the_surrounding_block_or_list() {
-        let region = |t: &str| {
-            let pos = t.find('|').unwrap();
-            let t = t.replacen('|', "", 1);
-            t[syntax_region(&t, pos)].to_string()
-        };
-        assert_eq!(region("# T\n\nold\n\n> q\n> x|\n\nafter"), "> q\n> x\n");
-        assert_eq!(region("a\n\n- one\n\n  dm|\n- two\n\nz"), "a\n\n- one\n\n  dm\n- two\n");
-        assert_eq!(region("|"), "");
     }
 
     #[test]
@@ -230,11 +236,47 @@ mod tests {
         let text = "# Tè\n\nold\n\nsome text\n\nafter";
         let at = text.find("text").unwrap();
         let utf16 = |b| text[..b].encode_utf16().count();
-        let r = syntax_region(text, at);
-        let part = js.call(0, CallArg::Str("x"), utf16(at), utf16(at), Rc::new(text.into()), utf16(r.start)..utf16(r.end), true).unwrap();
-        let whole = js.call(0, CallArg::Str("x"), utf16(at), utf16(at), Rc::new(text.into()), 0..utf16(text.len()), true).unwrap();
+        let r = 11..20;
+        let part = js.call(0, CallArg::Str("x"), utf16(at)..utf16(at), Rc::new(text.into()), r, true).unwrap();
+        let whole = js.call(0, CallArg::Str("x"), utf16(at)..utf16(at), Rc::new(text.into()), 0..utf16(text.len()), true).unwrap();
         assert_eq!(part.as_deref(), Some("Paragraph,11,20,5"));
         assert_eq!(part, whole);
+    }
+
+    /// What `view.state` answers without building CodeMirror's document is what that one says.
+    #[test]
+    fn the_quick_document_is_like_codemirrors() {
+        let js = Js::new().unwrap();
+        js.ensure_cm6().unwrap();
+        let same: String = js.ctx.with(|ctx| {
+            ctx.eval(
+                r#"(() => {
+                    for (const text of ["", "\n", "a\n\nb\u00e8\n", "one line", "\nx", "a\r\nb"]) {
+                        const quick = __cm6.state(text), real = __cm6.state(text + "\r").doc.slice(0, text.replace(/\r/g, "").length);
+                        if (quick.doc.length !== real.length || quick.doc.lines !== real.lines || String(quick.doc) !== String(real)) return "length of " + JSON.stringify(text);
+                        for (let p = 0; p <= real.length; p++) {
+                            const a = quick.doc.lineAt(p), b = real.lineAt(p);
+                            for (const k of ["from", "to", "text", "length", "number"]) if (a[k] !== b[k]) return k + " at " + p + " of " + JSON.stringify(text);
+                            if (quick.doc.sliceString(p) !== real.sliceString(p) || quick.sliceDoc(p) !== real.sliceString(p)) return "slice at " + p;
+                        }
+                    }
+                    try { __cm6.state("ab").doc.lineAt(3); return "no error"; } catch (e) { return e.name; }
+                })()"#,
+            )
+            .catch(&ctx)
+            .map_err(|e| e.to_string())
+            .unwrap()
+        });
+        assert_eq!(same, "RangeError");
+    }
+
+    #[test]
+    fn an_endless_function_is_stopped_and_the_next_one_runs() {
+        let js = Js::new().unwrap();
+        js.load_snippets(r#"export default [{trigger: "a", replacement: () => { for (;;); }}, {trigger: "b", replacement: () => "ok"}]"#).unwrap();
+        let call = |i| js.call(i, CallArg::Str("a"), 0..0, Rc::new(String::new()), 0..0, false);
+        assert!(call(0).is_err());
+        assert_eq!(call(1).unwrap().as_deref(), Some("ok"));
     }
 
     #[test]

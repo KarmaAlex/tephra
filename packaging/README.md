@@ -29,7 +29,7 @@ run's artifacts.
 ## Arch Linux
 
 ```sh
-sudo pacman -S --needed base-devel nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
+sudo pacman -S --needed base-devel clang nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
 ```
 
 ```sh
@@ -55,7 +55,7 @@ Hardware rendering needs a Vulkan driver such as `vulkan-radeon`, `vulkan-intel`
 ## Debian and Ubuntu
 
 ```sh
-sudo apt install build-essential pkg-config dpkg-dev nodejs npm libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+sudo apt install build-essential clang pkg-config dpkg-dev nodejs npm libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
 ```
 
 ```sh
@@ -74,12 +74,13 @@ they install on Debian 12 and later, Ubuntu 22.04 and later, and their derivativ
 
 A portable zip with `tephra.exe`, its `plugins` folder, the licenses and `README.txt`. It needs Windows 10 1903 or later and
 a DirectX 11 GPU. The build uses the MSVC toolchain and the Windows SDK, whose `fxc.exe` compiles
-GPUI's shaders:
+GPUI's shaders, and clang for the C code in the WebAssembly plugins:
 
 ```powershell
 winget install Rustlang.Rustup
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install OpenJS.NodeJS.LTS
+winget install LLVM.LLVM
 powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 ```
 

@@ -18,6 +18,8 @@
                                       winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
     - Node.js, only if the JS bundles (crates\app\assets\*.js, gitignored) are not built yet
                                       winget install OpenJS.NodeJS.LTS
+    - LLVM's clang, for the C code in the WebAssembly plugins (MSVC has no such target)
+                                      winget install LLVM.LLVM
 
 .PARAMETER NoZip
   Only build the exe, skip the zip.
@@ -59,9 +61,14 @@ if (-not $env:GPUI_FXC_PATH) {
     }
 }
 
+# the LLVM installer doesn't add clang to PATH
+if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+    $env:PATH += ";$(Join-Path $env:ProgramFiles 'LLVM\bin')"
+}
+Require clang "It compiles the C code in the WebAssembly plugins: winget install LLVM.LLVM"
+
 # --- JS bundles (embedded with include_str!, gitignored) ------------------------------------------
-$assets = 'crates\app\assets'
-if (-not (Test-Path "$assets\mathjax-svg.js") -or -not (Test-Path "$assets\cm6-headless.js")) {
+if (-not (Test-Path 'crates\app\assets\mathjax-svg.js') -or -not (Test-Path 'plugins\latex-suite\cm6-headless.js')) {
     Require npm 'The JS bundles need Node.js once: winget install OpenJS.NodeJS.LTS'
     Write-Host '==> building JS bundles (tools\js-bundles)'
     Run npm ci --prefix tools/js-bundles --no-audit --no-fund

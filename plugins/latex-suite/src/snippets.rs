@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
-use regex::Regex;
 use serde_json::Value as Json;
+use tephra_plugin_api::{Hit, Place};
 
 use super::context::Mode;
 use super::regex_js;
@@ -64,6 +64,36 @@ impl SnipMode {
         m
     }
 
+    /// Where the app has to look for the trigger; None = everywhere. `runs_in` decides on what
+    /// is inside a formula. `force_math` are languages of code blocks that hold math.
+    pub fn places(&self, force_math: &[String]) -> Option<Vec<Place>> {
+        if self.all {
+            return None;
+        }
+        let mut p = Vec::new();
+        if self.inline_math {
+            p.push(Place::InlineFormula);
+        }
+        if self.block_math {
+            p.push(Place::DisplayFormula);
+        }
+        if self.inline_math || self.block_math {
+            p.extend(force_math.iter().map(|l| Place::CodeBlock(Some(l.clone()))));
+        }
+        if self.text {
+            p.push(Place::Text);
+        }
+        if self.text || self.code {
+            p.push(Place::InlineCode);
+        }
+        match &self.code_block {
+            CodeSel::No => {}
+            CodeSel::Any => p.push(Place::CodeBlock(None)),
+            CodeSel::Lang(l) => p.push(Place::CodeBlock(Some(l.clone()))),
+        }
+        Some(p)
+    }
+
     /// Latex Suite's `snippetShouldRunInMode`.
     pub fn runs_in(&self, m: &Mode) -> bool {
         if m.snippetless_env {
@@ -89,8 +119,8 @@ impl SnipMode {
 #[derive(Debug)]
 pub enum Trigger {
     Str(String),
-    /// Compiled `(?:source)$`; None = runs in QuickJS (`source`, `flags` kept for that).
-    Regex { re: Option<Regex>, source: String, flags: String },
+    /// `pattern` is `(?:source)$` as the app reads it; None = runs in QuickJS (`source`, `flags`).
+    Regex { pattern: Option<String>, source: String, flags: String },
     /// Visual: fires on its trigger key with a selection.
     Visual,
 }
@@ -173,8 +203,8 @@ pub fn build(descs: &[Json], vars: &[(String, String)]) -> (Vec<Snippet>, Vec<St
             let flags = d["flags"].as_str().unwrap_or("").to_string();
             let src = insert_variables(&src, vars);
             let full = format!("(?:{src})$");
-            let re = regex_js::translate(&full, &flags).ok().and_then(|t| Regex::new(&t).ok());
-            out.push(base(Trigger::Regex { re, source: src, flags }, full.len(), automatic, trigger_key));
+            let pattern = regex_js::translate(&full, &flags).ok();
+            out.push(base(Trigger::Regex { pattern, source: src, flags }, full.len(), automatic, trigger_key));
             continue;
         }
         let trigger = insert_variables(d["trigger"].as_str().unwrap_or(""), vars);
@@ -211,33 +241,20 @@ impl Snippet {
         matches!(self.trigger, Trigger::Regex { .. })
     }
 
-    /// Matches against `line` (= document text before the caret + the typed key). `window` is
-    /// where regex searching starts (earlier text is context for `^`/`\b` only). `js` runs
-    /// regexes the Rust engine could not compile.
-    pub fn match_at(&self, line: &str, window: usize, to: usize, js: Option<&super::js::Js>) -> Option<Match> {
-        match &self.trigger {
-            Trigger::Str(t) => {
-                if t.is_empty() || !line.ends_with(t.as_str()) {
-                    return None;
-                }
-                Some(Match { start: line.len() - t.len(), groups: vec![Some(t.clone())] })
-            }
-            Trigger::Regex { re: Some(re), .. } => {
-                let caps = re.captures_at(line, window)?;
-                let m = caps.get(0)?;
-                if m.start() > to {
-                    return None;
-                }
-                Some(Match { start: m.start(), groups: caps.iter().map(|g| g.map(|g| g.as_str().to_string())).collect() })
-            }
-            Trigger::Regex { re: None, source, flags } => {
-                let hay = &line[window..];
-                let (idx16, groups) = js?.exec(source, flags, hay)?;
-                let start = window + utf16_to_byte(hay, idx16);
-                (start <= to).then_some(Match { start, groups })
-            }
-            Trigger::Visual => None,
+    /// The match the app found; or, when it couldn't use the pattern, the one QuickJS finds at the
+    /// end of `line` (the text before the caret and the typed key). `to` is the caret.
+    pub fn matched(&self, hit: &Hit, line: &str, to: usize, js: Option<&super::js::Js>) -> Option<Match> {
+        if let Some(start) = hit.start {
+            return Some(Match { start, groups: hit.groups.clone() });
         }
+        let Trigger::Regex { source, flags, .. } = &self.trigger else { return None };
+        // from the previous line on, like the app
+        let ls = line[..to].rfind('\n').map_or(0, |i| i + 1);
+        let window = line[..ls.saturating_sub(1)].rfind('\n').map_or(0, |i| i + 1);
+        let hay = &line[window..];
+        let (idx16, groups) = js?.exec(source, flags, hay)?;
+        let start = window + utf16_to_byte(hay, idx16);
+        (start <= to).then_some(Match { start, groups })
     }
 }
 
@@ -414,12 +431,21 @@ mod tests {
         let (s, w) = build(&d, &vars);
         assert!(w.is_empty());
         assert!(matches!(&s[0].trigger, Trigger::Str(t) if t == "q"), "priority first");
-        assert!(matches!(&s[1].trigger, Trigger::Regex { re: Some(_), .. }), "then longer triggers (regex source)");
+        assert!(matches!(&s[1].trigger, Trigger::Regex { pattern: Some(_), .. }), "then longer triggers (regex source)");
         let vis = s.iter().find(|x| matches!(x.trigger, Trigger::Visual)).unwrap();
         assert_eq!((vis.trigger_key.as_str(), vis.automatic), ("U", false));
-        let re = &s[1];
-        let m = re.match_at("x \\beta", 0, 7, None).unwrap();
-        assert_eq!((m.start, m.groups[1].as_deref()), (2, Some("beta")));
+    }
+
+    #[test]
+    fn a_pattern_the_app_cannot_use_runs_in_javascript() {
+        let js = crate::js::Js::new().unwrap();
+        let (s, _) = build(&[json!({"i":0,"regex":"(a|b)\\1","replacement":"y","options":"mA"})], &[]);
+        assert!(matches!(&s[0].trigger, Trigger::Regex { pattern: None, .. }));
+        let hit = Hit { trigger: 0, start: None, groups: Vec::new() };
+        let line = "\u{e8}\nold\nxbb";
+        let m = s[0].matched(&hit, line, line.len() - 1, Some(&js)).unwrap();
+        assert_eq!((m.start, m.groups[1].as_deref()), (line.len() - 2, Some("b")));
+        assert!(s[0].matched(&hit, "xab", 2, Some(&js)).is_none());
     }
 
     #[test]
