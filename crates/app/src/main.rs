@@ -73,6 +73,9 @@ fn main() {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     gpui_kit::application().with_assets(icons::AppAssets).run(move |cx| {
         gpui_kit::init(cx);
+        // The move transition only runs between buttons in the same row, and leaves an empty gap
+        // in the tooltip while it shrinks to a shorter text.
+        gpui_kit::component::tooltip::TooltipDefaults::new().with_move_transition(false).install(cx);
         fonts::load(cx);
         editor::render::register_languages();
         editor::bind_keys(cx);
