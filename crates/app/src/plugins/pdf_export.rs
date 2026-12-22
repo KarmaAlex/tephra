@@ -542,7 +542,7 @@ impl Render for ExportView {
         v_flex()
             .gap_2()
             .child(div().text_xs().text_color(theme.muted_foreground).child(if info.is_empty() { " ".to_string() } else { info }))
-            .child(h_flex().items_start().gap_4().child(options).child(div().flex_1().h(px(560.)).bg(theme.muted).pt_3().child(body)))
+            .child(h_flex().items_start().gap_4().child(options).child(div().flex_1().h(px(560.)).bg(theme.muted).pt_3().child(crate::touch::vertical_scroll_area()).child(body)))
             .child(
                 h_flex()
                     .justify_end()

@@ -104,7 +104,7 @@ impl Plugin for Outline {
                             });
                         })
                 });
-                v_flex().id("outline").size_full().overflow_y_scroll().children(rows).into_any_element()
+                v_flex().id("outline").size_full().overflow_y_scroll().restrict_scroll_to_axis().children(rows).into_any_element()
             }),
         });
     }
@@ -218,7 +218,7 @@ impl Plugin for TagPane {
                         .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string()))
                         .on_click(move |_, _, cx| ws.show_view(super::search::VIEW, Some(q.clone()), cx))
                 });
-                v_flex().id("tags").size_full().overflow_y_scroll().children(items).into_any_element()
+                v_flex().id("tags").size_full().overflow_y_scroll().restrict_scroll_to_axis().children(items).into_any_element()
             }),
         });
     }

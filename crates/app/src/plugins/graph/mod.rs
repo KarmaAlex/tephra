@@ -3,7 +3,7 @@
 //! note's neighbourhood) is a right-sidebar view. Filters (tags, attachments, unresolved links,
 //! orphans) and forces start from your `.obsidian/graph.json` (read, never written).
 //!
-//! Drag the background to pan, scroll to zoom, drag a node to move it, click a node to open
+//! Drag the background to pan, scroll or pinch to zoom, drag a node to move it, click a node to open
 //! it (Ctrl+click: new tab), hover to highlight its links (Ctrl+hover previews the note).
 
 pub mod sim;
@@ -182,6 +182,8 @@ fn obsidian_graph(vault: &Path) -> Map<String, Value> {
 enum Drag {
     None,
     Pan(Point<Pixels>),
+    /// Two fingers, last centred here.
+    Pinch(Point<Pixels>),
     Node { i: usize, at: Point<Pixels>, moved: bool },
 }
 
@@ -245,6 +247,11 @@ impl GraphView {
         let i = self.data.nodes.iter().position(|n| n.id == id)?;
         let p = self.to_screen(i);
         Some(point(px(p.x), px(p.y)))
+    }
+
+    /// Zoom and pan, for UI tests.
+    pub fn debug_view(&self) -> String {
+        format!("scale={:.3} pan={:.0},{:.0}", self.scale, self.pan.x, self.pan.y)
     }
 
     pub fn set_center(&mut self, c: Option<String>) {
@@ -421,18 +428,56 @@ impl GraphView {
         cx.notify();
     }
 
+    /// One finger does what the left button does.
+    fn on_touch_drag(&mut self, ev: &TouchDragEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (button, position) = (MouseButton::Left, ev.position);
+        match ev.phase {
+            TouchPhase::Started => self.on_down(&MouseDownEvent { button, position, click_count: 1, ..Default::default() }, window, cx),
+            TouchPhase::Moved => self.on_move(&MouseMoveEvent { position, pressed_button: Some(button), ..Default::default() }, window, cx),
+            TouchPhase::Ended => self.on_up(&MouseUpEvent { button, position, click_count: 1, ..Default::default() }, window, cx),
+            TouchPhase::Cancelled => {
+                // a second finger landed: let go of the node without opening it
+                if let Drag::Node { i, .. } = self.drag {
+                    self.sim.fixed[i] = None;
+                    self.sim.set_alpha_target(0.0);
+                }
+                self.drag = Drag::None;
+                cx.notify();
+            }
+        }
+    }
+
+    fn on_pinch(&mut self, ev: &PinchEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match ev.phase {
+            TouchPhase::Started => self.drag = Drag::Pinch(ev.position),
+            TouchPhase::Moved => {
+                // the graph follows the fingers as they move together
+                if let Drag::Pinch(last) = self.drag {
+                    self.pan.x += f32::from(ev.position.x - last.x);
+                    self.pan.y += f32::from(ev.position.y - last.y);
+                    self.drag = Drag::Pinch(ev.position);
+                }
+                self.zoom(1.0 + ev.delta, ev.position, cx);
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => self.drag = Drag::None,
+        }
+    }
+
     fn on_scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let dy = f32::from(ev.delta.pixel_delta(px(20.)).y);
-        let factor = (dy * 0.002).exp();
+        self.zoom((dy * 0.002).exp(), ev.position, cx);
+    }
+
+    /// Zooms around `at`: the world point under it stays put.
+    fn zoom(&mut self, factor: f32, at: Point<Pixels>, cx: &mut Context<Self>) {
         let new = (self.scale * factor).clamp(0.02, 8.0);
         self.auto_fit = false;
-        // zoom around the mouse: the world point under it stays put
-        let (wx, wy) = self.to_world(ev.position);
+        let (wx, wy) = self.to_world(at);
         self.scale = new;
         let o = self.origin();
         let (sx, sy) = (o.x + wx * new, o.y + wy * new);
-        self.pan.x += f32::from(ev.position.x) - sx;
-        self.pan.y += f32::from(ev.position.y) - sy;
+        self.pan.x += f32::from(at.x) - sx;
+        self.pan.y += f32::from(at.y) - sy;
         cx.notify();
     }
 
@@ -449,6 +494,7 @@ impl GraphView {
         };
         let depth = setting_f32(cx, "localDepth", 1.0) as i64;
         h_flex()
+            .occlude()
             .absolute()
             .top_1()
             .right_1()
@@ -548,16 +594,21 @@ impl Render for GraphView {
         let font = window.text_style().font();
         let fg = theme.foreground;
         let this = cx.entity().downgrade();
+        let touched = this.clone();
         if !self.local {
             LAST.with(|l| *l.borrow_mut() = Some(this.clone()));
         }
         let paint_ms = self.paint_ms.clone();
         let label_scale = crate::theme::ui_scale(cx);
         let painter = canvas(
-            move |bounds, _, cx| {
+            move |bounds, window, cx| {
                 let _ = this.update(cx, |g, _| g.bounds = bounds);
+                window.insert_hitbox(bounds, HitboxBehavior::Normal)
             },
-            move |bounds, _, window, cx| {
+            move |bounds, hitbox, window, cx| {
+                crate::touch::on_drag(hitbox, window, move |ev, window, cx| {
+                    let _ = touched.update(cx, |g, cx| g.on_touch_drag(ev, window, cx));
+                });
                 let started = Instant::now();
                 let inside = |p: Point<f32>, r: f32| p.x + r >= f32::from(bounds.left()) && p.x - r <= f32::from(bounds.right()) && p.y + r >= f32::from(bounds.top()) && p.y - r <= f32::from(bounds.bottom());
                 let (note_c, accent, attach_c, tag_c, unres_c, line_c) = colors;
@@ -636,6 +687,7 @@ impl Render for GraphView {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .on_pinch(cx.listener(Self::on_pinch))
             .on_hover(cx.listener(|g, hovered: &bool, window, cx| {
                 if !*hovered {
                     g.hover = None;

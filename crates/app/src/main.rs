@@ -37,6 +37,7 @@ mod script;
 mod settings_row;
 mod settings_ui;
 mod theme;
+mod touch;
 mod ui;
 mod vaults;
 mod watcher;
@@ -134,6 +135,7 @@ pub fn open_vault(root: PathBuf, note: Option<PathBuf>, t0: Instant, replaces: O
     let result = gpui_kit::open_window(opts, cx, move |window, cx| {
         // follow the system's light/dark switch (when the base theme is "system")
         window.observe_window_appearance(|window, cx| theme::apply(Some(window), cx)).detach();
+        touch::attach(window, cx);
         theme::apply(Some(window), cx);
         let ws = cx.new(|cx| workspace::Workspace::new(root, window, cx));
         window.on_next_frame(move |window, _| {
