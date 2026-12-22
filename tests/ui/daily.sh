@@ -11,6 +11,8 @@ echo '{"dateFormat": "DD-MM-YY", "folder": "Templates"}' > "$TMP/.obsidian/templ
 printf '# {{title}}\nCreated {{date:YYYY}}\n' > "$TMP/Templates/Day.md"
 printf 'by {{title}} at {{time:HH}}' > "$TMP/Templates/Sign.md"
 printf 'start\n' > "$TMP/A.md"
+# the expected date and hour must still be current when the app writes them
+while [ "$(date +%H)" != "$(date -d '+30 seconds' +%H)" ]; do sleep 1; done
 TODAY=$(date +%d-%m-%y)
 cat > "$TMP/s.script" <<'SCRIPT'
 wait 800

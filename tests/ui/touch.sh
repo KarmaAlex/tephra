@@ -44,7 +44,7 @@ wait 300
 state
 key escape
 key ctrl-g
-wait 3500
+waitgraph
 graph-view
 swipe 500 700 600 740
 graph-view

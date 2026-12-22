@@ -83,6 +83,9 @@ pub struct FileWatcher {
     watcher: std::cell::RefCell<notify::RecommendedWatcher>,
     files: std::cell::RefCell<Vec<PathBuf>>,
     dirs: std::cell::RefCell<Vec<PathBuf>>,
+    /// Files whose watch has just begun. A change between reading a file and watching it raises
+    /// no event, so each is reported once for its tab to compare with the disk.
+    unchecked: std::cell::RefCell<Vec<PathBuf>>,
 }
 
 impl FileWatcher {
@@ -99,7 +102,7 @@ impl FileWatcher {
                 }
             }
         })?;
-        Ok(Self { rx, watcher: std::cell::RefCell::new(w), files: Default::default(), dirs: Default::default() })
+        Ok(Self { rx, watcher: std::cell::RefCell::new(w), files: Default::default(), dirs: Default::default(), unchecked: Default::default() })
     }
 
     /// Watches exactly these files from now on (folders no longer needed are let go).
@@ -126,13 +129,16 @@ impl FileWatcher {
                 Err(e) => log::warn!("could not watch {}: {e}", d.display()),
             }
         }
-        *self.files.borrow_mut() = files.to_vec();
+        let old = self.files.replace(files.to_vec());
+        self.unchecked.borrow_mut().extend(files.iter().filter(|f| !old.contains(f)).cloned());
     }
 
-    /// The watched files changed since the last call, each once.
+    /// The watched files that changed since the last call, or may have before their watch began,
+    /// each once.
     pub fn drain(&self) -> Vec<PathBuf> {
         let files = self.files.borrow();
-        let mut changed: Vec<PathBuf> = Vec::new();
+        let mut changed = self.unchecked.take();
+        changed.retain(|p| files.contains(p));
         while let Ok(p) = self.rx.try_recv() {
             if files.contains(&p) && !changed.contains(&p) {
                 changed.push(p);
@@ -295,6 +301,9 @@ mod tests {
         std::fs::write(&b, "b").unwrap();
         let w = FileWatcher::new().unwrap();
         w.set_files(&[a.clone()]);
+        assert_eq!(w.drain(), vec![a.clone()], "may have changed before it was watched");
+        w.set_files(&[a.clone()]);
+        assert!(w.drain().is_empty(), "already watched");
         std::thread::sleep(Duration::from_millis(100));
         std::fs::write(&b, "b2").unwrap();
         // another editor's atomic save: a temp file renamed over the watched one

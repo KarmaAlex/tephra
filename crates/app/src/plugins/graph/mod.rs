@@ -254,6 +254,11 @@ impl GraphView {
         format!("scale={:.3} pan={:.0},{:.0}", self.scale, self.pan.x, self.pan.y)
     }
 
+    /// Whether the layout has come to rest, for UI tests.
+    pub fn settled(&self) -> bool {
+        self.reported
+    }
+
     pub fn set_center(&mut self, c: Option<String>) {
         self.center = c;
     }
