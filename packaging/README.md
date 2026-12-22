@@ -67,11 +67,11 @@ Windows system DLLs) + licenses + `README.txt`. Requires Windows 10 1903+ and a 
 
 **Cross-compiling from Linux (`make windows`).** Target `x86_64-pc-windows-gnu`, linked with
 mingw-w64, in an Arch-based container. The hard part is GPUI's Direct3D shaders: the
-`gpui-pre-d3d11` build script compiles them with the Windows SDK's `fxc.exe` on a Windows host
+`gpui_renderer_d3d11` build script compiles them with the Windows SDK's `fxc.exe` on a Windows host
 only, and otherwise reads compiled objects from `GPUI_SHADERS_DIR`. `build.sh` compiles them with
 **vkd3d-compiler**, an open-source HLSL → DXBC compiler, using fxc's entry points and profiles
 (`vs_4_1`/`ps_4_1`), and points `GPUI_SHADERS_DIR` at the result. It follows whatever
-gpui-pre-d3d11 version the lockfile pins.
+gpui_renderer_d3d11 version the lockfile pins.
 
 **Native build on Windows (`packaging\windows\build.ps1`).** This is the normal MSVC
 toolchain, and upstream's build script uses the real `fxc.exe`. On a fresh clone:

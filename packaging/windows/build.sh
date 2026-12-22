@@ -15,10 +15,10 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-stat
 # GPUI's Direct3D 11 renderer embeds precompiled HLSL shaders. Its build script runs fxc.exe on
 # a Windows host only; elsewhere it takes the compiled objects from GPUI_SHADERS_DIR. Compile
 # them here with vkd3d-compiler (open-source HLSL -> DXBC), with fxc's entry points and profiles.
-ver=$(awk '/^name = "gpui-pre-d3d11"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
-[[ -n $ver ]] || { echo "gpui-pre-d3d11 not found in Cargo.lock" >&2; exit 1; }
+ver=$(awk '/^name = "gpui_renderer_d3d11"$/ { getline; gsub(/version = |"/, ""); print }' Cargo.lock)
+[[ -n $ver ]] || { echo "gpui_renderer_d3d11 not found in Cargo.lock" >&2; exit 1; }
 cargo fetch --locked --target "$TARGET" >/dev/null
-hlsl=$(echo "$CARGO_HOME"/registry/src/*/gpui-pre-d3d11-"$ver"/src/shaders.hlsl)
+hlsl=$(echo "$CARGO_HOME"/registry/src/*/gpui_renderer_d3d11-"$ver"/src/shaders.hlsl)
 export GPUI_SHADERS_DIR=$PWD/$CARGO_TARGET_DIR/shaders-$ver
 mkdir -p "$GPUI_SHADERS_DIR"
 for module in quad opaque_quad shadow path_tile underline monochrome_sprite subpixel_sprite polychrome_sprite; do
