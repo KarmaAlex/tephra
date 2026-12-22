@@ -324,7 +324,12 @@ impl Render for RecoveryView {
                         cx.write_to_clipboard(ClipboardItem::new_string(v.text.clone()));
                         window.push_notification("Snapshot copied.", cx);
                     })))
-                    .child(Button::new("restore-snapshot").label("Restore this version").primary().small().on_click(cx.listener(|v, _, window, cx| v.restore(window, cx)))),
+                    .child(
+                        div()
+                            .relative()
+                            .child(Button::new("restore-snapshot").label("Restore this version").primary().small().on_click(cx.listener(|v, _, window, cx| v.restore(window, cx))))
+                            .children(crate::script::probe(|| "recovery:restore".into(), cx)),
+                    ),
             )
     }
 }
