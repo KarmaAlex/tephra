@@ -21,12 +21,22 @@ type open local history
 key enter
 wait 500
 ${SHOT:+shot $SHOT}
-click 982 623
+clickk recovery:restore
 wait 1500
 quit
 SCRIPT
-# Syncthing-like outside change while the app runs (after the autosave)
-( sleep 5.0; printf 'from the phone\n' > "$TMP/A.md" ) &
+# Syncthing-like outside change while the app runs, once the autosave has written the last edit:
+# any earlier it would be a conflict with unsaved text
+(
+  for _ in $(seq 200); do
+    if grep -q editedX "$TMP/A.md"; then
+      sleep 0.2
+      printf 'from the phone\n' > "$TMP/A.md"
+      break
+    fi
+    sleep 0.05
+  done
+) &
 OUT=$(TEPHRA_SCRIPT="$TMP/s.script" timeout 30 target/release/tephra "$TMP/A.md" | grep -E "^(RECOVERY|SHOT)")
 echo "$OUT"
 wait
