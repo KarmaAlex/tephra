@@ -17,35 +17,27 @@ use super::projection::{capitalize, project, CalloutView, CodeMode, Palette, Pro
 use super::Editor;
 use crate::plugins::{CalloutLook, CalloutStyle, PluginHost};
 
-fn rgb_of(r: u8, g: u8, b: u8) -> Hsla {
-    rgb(((r as u32) << 16) | ((g as u32) << 8) | b as u32).into()
-}
-
-/// Obsidian's built-in callout types (aliases included): colour (light, dark) and icon.
-/// Unknown types look like `note`.
-pub fn obsidian_style(kind: &str, dark: bool) -> CalloutStyle {
-    // Obsidian's --color-*-rgb in the light and dark base themes
-    let (blue, cyan, green, orange, red, purple, grey) = if dark {
-        ((2, 122, 255), (83, 223, 221), (68, 207, 110), (233, 151, 63), (251, 70, 76), (168, 130, 255), (158, 158, 158))
-    } else {
-        ((8, 109, 221), (0, 191, 188), (8, 185, 78), (236, 117, 0), (233, 49, 71), (120, 82, 238), (158, 158, 158))
+/// Obsidian's built-in callout types (aliases included): the theme variable holding the colour, and
+/// the icon. Unknown types look like `note`.
+fn obsidian_style(kind: &str, dark: bool, cx: &App) -> CalloutStyle {
+    let (var, icon) = match kind {
+        "abstract" | "summary" | "tldr" => ("--callout-summary", IconName::ClipboardList),
+        "info" => ("--callout-info", IconName::Info),
+        "todo" => ("--callout-todo", IconName::CircleCheck),
+        "tip" | "hint" => ("--callout-tip", IconName::Flame),
+        "important" => ("--callout-important", IconName::Flame),
+        "success" | "check" | "done" => ("--callout-success", IconName::Check),
+        "question" | "help" | "faq" => ("--callout-question", IconName::CircleQuestionMark),
+        "warning" | "caution" | "attention" => ("--callout-warning", IconName::TriangleAlert),
+        "failure" | "fail" | "missing" => ("--callout-fail", IconName::X),
+        "danger" | "error" => ("--callout-error", IconName::Zap),
+        "bug" => ("--callout-bug", IconName::Bug),
+        "example" => ("--callout-example", IconName::List),
+        "quote" | "cite" => ("--callout-quote", IconName::Quote),
+        _ => ("--callout-default", IconName::Pencil), // note and unknown types
     };
-    let (c, icon) = match kind {
-        "abstract" | "summary" | "tldr" => (cyan, IconName::ClipboardList),
-        "info" => (blue, IconName::Info),
-        "todo" => (blue, IconName::CircleCheck),
-        "tip" | "hint" | "important" => (cyan, IconName::Flame),
-        "success" | "check" | "done" => (green, IconName::Check),
-        "question" | "help" | "faq" => (orange, IconName::CircleQuestionMark),
-        "warning" | "caution" | "attention" => (orange, IconName::TriangleAlert),
-        "failure" | "fail" | "missing" => (red, IconName::X),
-        "danger" | "error" => (red, IconName::Zap),
-        "bug" => (red, IconName::Bug),
-        "example" => (purple, IconName::List),
-        "quote" | "cite" => (grey, IconName::Quote),
-        _ => (blue, IconName::Pencil), // note and unknown types
-    };
-    CalloutStyle { color: rgb_of(c.0, c.1, c.2), look: CalloutLook::Obsidian, icon: Some(icon), label: None }
+    let color = cx.try_global::<crate::theme::ThemeCss>().and_then(|t| t.color(var, dark, &[])).unwrap_or(cx.theme().blue);
+    CalloutStyle { color, look: CalloutLook::Obsidian, icon: Some(icon), label: None }
 }
 
 /// The style in effect: the first plugin claiming the type, else Obsidian's.
@@ -55,7 +47,7 @@ pub fn callout_style(kind: &str, meta: &str, cx: &App) -> CalloutStyle {
 
 /// The style in the light or dark colours, whatever the app shows (PDFs are always light).
 pub fn callout_style_for(kind: &str, meta: &str, dark: bool, cx: &App) -> CalloutStyle {
-    let mut s = cx.try_global::<PluginHost>().and_then(|h| h.reg.callout_style(kind, meta, dark)).unwrap_or_else(|| obsidian_style(kind, dark));
+    let mut s = cx.try_global::<PluginHost>().and_then(|h| h.reg.callout_style(kind, meta, dark)).unwrap_or_else(|| obsidian_style(kind, dark, cx));
     // a snippet's `.callout[data-callout="kind"] { --callout-color }` wins, as it would in CSS
     if let Some(c) = cx.try_global::<crate::theme::ThemeCss>().and_then(|t| t.callout_color(kind, dark)) {
         s.color = c;

@@ -4,6 +4,7 @@
 # (switch, dropdown, text box, number box, hotkey chips) starts and ends at the same x, and none of
 # them can be pushed past the page's edge or overlap its description. Each kind of control also
 # writes what it is given: the switch, the dropdown, the text box and the number box's stepper.
+# A theme is chosen by clicking its preview.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 TMP=$(mktemp -d)
@@ -27,13 +28,17 @@ click 268 225
 wait 1200
 bounds settings:base-color-scheme:field
 bounds settings:interface-scale:field
-bounds settings:theme:field
 clickk settings:base-color-scheme:field
 wait 400
 key down
 key down
 key enter
 wait 600
+bounds theme:default
+bounds theme:catppuccin-macchiato
+clickk theme:tidepool
+wait 600
+theme
 # Hotkeys: the chips right-aligned in the very same column
 click 268 297
 wait 1200
@@ -63,14 +68,14 @@ bounds about:app
 bounds about:attributions
 quit
 SCRIPT
-run() { TEPHRA_SCRIPT="$TMP/s.script" timeout 30 target/release/tephra "$TMP" | grep -E "^BOUNDS"; }
+run() { TEPHRA_SCRIPT="$TMP/s.script" timeout 30 target/release/tephra "$TMP" | grep -E "^(BOUNDS|THEME )"; }
 OUT=$(run); echo "$OUT"
 fail() { echo "ui-settings: $1"; exit 1; }
 
 # every row measured (each page was really open: a row that isn't on screen reads `none`)
 grep -q ':field none' <<<"$OUT" && fail "a row was not on screen: $(grep ':field none' <<<"$OUT" | tr '\n' ' ')"
 ROWS=$(grep -cE 'BOUNDS .*:field ' <<<"$OUT") || true
-[ "$ROWS" -ge 10 ] || fail "only $ROWS rows were drawn"
+[ "$ROWS" -ge 9 ] || fail "only $ROWS rows were drawn"
 
 # one column for every page: the same x and the same width everywhere
 X=$(awk '/:field /{print $3}' <<<"$OUT" | sort -u)
@@ -87,6 +92,8 @@ done < <(grep -E 'BOUNDS .*:control ' <<<"$OUT" | sed 's/^BOUNDS //')
 # and each kind of control saves what it was given
 grep -q '"autoPairBrackets": false' "$TMP/.tephra/app.json" || fail "the switch did not save"
 grep -q '"baseTheme": "light"' "$TMP/.tephra/app.json" || fail "the dropdown did not save"
+grep -q '"cssTheme": "Tidepool"' "$TMP/.tephra/app.json" || fail "the theme preview did not save"
+grep -qF 'THEME dark=false bg=#f4faf9' <<<"$OUT" || fail "the chosen theme did not apply"
 grep -q '"folder": "tmpl"' "$TMP/.tephra/plugins/templates.json" || fail "the text box did not save"
 grep -q '"centerStrength": 1.52' "$TMP/.tephra/plugins/graph.json" || fail "the number box's + did not save"
 

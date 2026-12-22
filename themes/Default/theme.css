@@ -1,0 +1,30 @@
+/* Default: Obsidian's own look, adjusted so that everything can be read.
+ *
+ * Applies when no theme is chosen, on top of the variables in `theme.rs`. An
+ * installed theme never sees these, because it is written against Obsidian's
+ * own values.
+ */
+
+.theme-dark {
+  --accent-h: 258; --accent-s: 70%; --accent-l: 61%;
+  /* lighter than the accent, which is dark enough for white text */
+  --link-color: hsl(var(--accent-h), 92%, 78%);
+  --text-faint: #969696;
+  --background-modifier-border-hover: #767676;
+  --color-red-rgb: 251, 91, 97; --color-orange-rgb: 233, 151, 63; --color-yellow-rgb: 224, 222, 113;
+  --color-green-rgb: 68, 207, 110; --color-cyan-rgb: 83, 223, 221; --color-blue-rgb: 53, 149, 255;
+  --color-purple-rgb: 168, 130, 255; --color-pink-rgb: 250, 153, 205;
+  --callout-quote: 150, 150, 150;
+  --text-highlight-bg: rgba(255, 208, 0, 0.32);
+}
+
+.theme-light {
+  --accent-h: 258; --accent-s: 70%; --accent-l: 54%;
+  --text-faint: #6b6b6b;
+  --background-modifier-border-hover: #8a8a8a;
+  --color-red-rgb: 204, 22, 44; --color-orange-rgb: 166, 82, 0; --color-yellow-rgb: 132, 102, 0;
+  --color-green-rgb: 5, 121, 51; --color-cyan-rgb: 0, 118, 116; --color-blue-rgb: 8, 102, 207;
+  --color-purple-rgb: 112, 72, 237; --color-pink-rgb: 191, 41, 113;
+  --callout-quote: 106, 106, 106;
+  --text-highlight-bg: rgba(255, 208, 0, 0.42);
+}

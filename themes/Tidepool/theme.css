@@ -1,0 +1,49 @@
+/* Tidepool: deep teal water with coral, and sea-glass white in the light.
+ *
+ * One theme, two variants: the base color scheme picks which applies.
+ * Like every Obsidian theme it only sets CSS variables, and `docs/themes.md`
+ * explains which ones count. Text, links and callout titles read at 4.5:1 or
+ * better, outlines of controls at 3:1; a test in `theme.rs` checks this.
+ */
+
+.theme-dark {
+  --mono-rgb-0: 0, 0, 0; --mono-rgb-100: 255, 255, 255;
+  /* deep water, from the pool to the foam */
+  --color-base-00: #10232b; --color-base-05: #0f2028; --color-base-10: #0d1d25; --color-base-20: #0c1b22;
+  --color-base-25: #162e36; --color-base-30: #20404b; --color-base-35: #30525c; --color-base-40: #466b74;
+  --color-base-50: #8aa8ac; --color-base-60: #9ab6b8; --color-base-70: #a9c3c5; --color-base-100: #dcebea;
+  /* coral */
+  --accent-h: 11; --accent-s: 100%; --accent-l: 72%;
+  --link-color: hsl(var(--accent-h), 100%, 76%);
+  --text-on-accent: #10232b;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #5f8790;
+  --color-red-rgb: 255, 138, 128; --color-orange-rgb: 244, 189, 98; --color-yellow-rgb: 236, 217, 128;
+  --color-green-rgb: 143, 214, 148; --color-cyan-rgb: 111, 220, 192; --color-blue-rgb: 124, 196, 242;
+  --color-purple-rgb: 195, 174, 245; --color-pink-rgb: 245, 163, 199;
+  --callout-quote: 138, 168, 172;
+  --text-highlight-bg: rgba(244, 189, 98, 0.40);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.3);
+}
+
+.theme-light {
+  --mono-rgb-0: 255, 255, 255; --mono-rgb-100: 0, 0, 0;
+  /* sea glass, from the page to the darkest ink */
+  --color-base-00: #f4faf9; --color-base-05: #eff7f6; --color-base-10: #eaf4f3; --color-base-20: #e5f1f0;
+  --color-base-25: #d6e6e6; --color-base-30: #c6dcdb; --color-base-35: #b0c9c9; --color-base-40: #90aeb0;
+  --color-base-50: #4d6b72; --color-base-60: #44636a; --color-base-70: #3b5b63; --color-base-100: #12313a;
+  /* coral, dark enough to read on white */
+  --accent-h: 10; --accent-s: 66%; --accent-l: 44%;
+  --link-color: hsl(var(--accent-h), 68%, 41%);
+  --text-on-accent: #ffffff;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #6c8f94;
+  --color-red-rgb: 184, 55, 41; --color-orange-rgb: 150, 86, 0; --color-yellow-rgb: 125, 99, 0;
+  --color-green-rgb: 42, 116, 65; --color-cyan-rgb: 9, 115, 97; --color-blue-rgb: 12, 106, 168;
+  --color-purple-rgb: 112, 72, 182; --color-pink-rgb: 173, 57, 118;
+  --callout-quote: 77, 107, 114;
+  --text-highlight-bg: rgba(244, 189, 98, 0.42);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.22);
+}

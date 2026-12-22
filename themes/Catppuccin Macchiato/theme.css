@@ -1,0 +1,50 @@
+/* Catppuccin Macchiato: soft pastels on a deep blue-violet, with Catppuccin
+ * Latte as its light variant. Colours from https://catppuccin.com (MIT
+ * license), some darkened in the light variant so that text stays readable.
+ *
+ * One theme, two variants: the base color scheme picks which applies.
+ * Like every Obsidian theme it only sets CSS variables, and `docs/themes.md`
+ * explains which ones count. Text, links and callout titles read at 4.5:1 or
+ * better, outlines of controls at 3:1; a test in `theme.rs` checks this.
+ */
+
+.theme-dark {
+  --mono-rgb-0: 0, 0, 0; --mono-rgb-100: 255, 255, 255;
+  /* Macchiato: base, mantle, surfaces, overlays and text */
+  --color-base-00: #24273a; --color-base-05: #222536; --color-base-10: #202233; --color-base-20: #1e2030;
+  --color-base-25: #2a2d40; --color-base-30: #363a4f; --color-base-35: #44485e; --color-base-40: #585c74;
+  --color-base-50: #939ab7; --color-base-60: #a6adcc; --color-base-70: #b8c0e0; --color-base-100: #cad3f5;
+  /* mauve */
+  --accent-h: 267; --accent-s: 83%; --accent-l: 80%;
+  --text-on-accent: #181926;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #6e738d;
+  --color-red-rgb: 237, 135, 150; --color-orange-rgb: 245, 169, 127; --color-yellow-rgb: 238, 212, 159;
+  --color-green-rgb: 166, 218, 149; --color-cyan-rgb: 139, 213, 202; --color-blue-rgb: 138, 173, 244;
+  --color-purple-rgb: 198, 160, 246; --color-pink-rgb: 245, 189, 230;
+  --callout-quote: 152, 159, 187;
+  --text-highlight-bg: rgba(238, 212, 159, 0.26);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.3);
+}
+
+.theme-light {
+  --mono-rgb-0: 255, 255, 255; --mono-rgb-100: 0, 0, 0;
+  /* Latte: base, mantle, surfaces, overlays and text */
+  --color-base-00: #eff1f5; --color-base-05: #eceef3; --color-base-10: #e9ebf1; --color-base-20: #e6e9ef;
+  --color-base-25: #d9dce4; --color-base-30: #ccd0da; --color-base-35: #b8bcc8; --color-base-40: #9c9faf;
+  --color-base-50: #63667d; --color-base-60: #60627a; --color-base-70: #5c5f77; --color-base-100: #4c4f69;
+  /* mauve */
+  --accent-h: 266; --accent-s: 85%; --accent-l: 58%;
+  --link-color: hsl(var(--accent-h), 74%, 53%);
+  --text-on-accent: #ffffff;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #7c7f93;
+  --color-red-rgb: 189, 13, 51; --color-orange-rgb: 169, 62, 1; --color-yellow-rgb: 137, 87, 18;
+  --color-green-rgb: 44, 111, 30; --color-cyan-rgb: 17, 108, 113; --color-blue-rgb: 10, 83, 228;
+  --color-purple-rgb: 124, 37, 237; --color-pink-rgb: 174, 27, 134;
+  --callout-quote: 94, 97, 119;
+  --text-highlight-bg: rgba(223, 142, 29, 0.41);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.22);
+}

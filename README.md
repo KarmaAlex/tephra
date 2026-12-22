@@ -10,8 +10,8 @@ existing Obsidian vaults in place and reads `.obsidian/`, keeping its own settin
 in `.tephra/` inside the vault. It has a live-preview Markdown editor, typeset math (RaTeX, MathJax fallback), and the features Obsidian gets from plugins — search, graph,
 backlinks, daily notes, templates, spellcheck, PDF export and more — built in as toggleable
 plugins (see [docs/plugins.md](docs/plugins.md)). Appearance follows Obsidian themes and CSS
-snippets (only their CSS variables apply), plus a bundled **Tephra** theme on top of the
-default look (see [docs/themes.md](docs/themes.md)).
+snippets (only their CSS variables apply), plus four bundled themes: **Tephra**, **Catppuccin
+Macchiato**, **Tidepool** and **Heather** (see [docs/themes.md](docs/themes.md)).
 
 ## Build
 
@@ -91,9 +91,9 @@ crates/core    tephra-core — platform-agnostic core: document buffer, file I/O
 crates/app     tephra      — the GPUI app: editor, plugins, themes, vault UI
 tools/winshot              — KWin screenshot tool used by the UI tests
 tools/js-bundles           — builds the embedded MathJax/CM6 bundles (Node.js)
-themes/                    — the bundled Tephra theme (dark & light variants in one file)
+themes/                    — the bundled themes (dark & light variants in one file each)
 assets/                    — logo (SVG) and banner
-docs/                      — plugin system, themes and GPUI workarounds documentation
+docs/                      — plugin system, themes, UI conventions and GPUI workarounds documentation
 packaging/                 — Arch / Debian / Windows packages
 tests/ui/                  — scripted UI tests
 ```
@@ -119,6 +119,7 @@ after the time they began (`2026-12-15_14-36-01.log`). Settings → Logging sets
 
 - [docs/plugins.md](docs/plugins.md) — the plugin system: API, bundled plugins, adding one
 - [docs/themes.md](docs/themes.md) — themes and CSS snippets: what applies, where from, how to write one
+- [docs/ui-conventions.md](docs/ui-conventions.md) — how the interface is laid out, worded and drawn
 - [docs/gpui-workarounds.md](docs/gpui-workarounds.md) — code to remove as GPUI and gpui-kit improve
 - [packaging/README.md](packaging/README.md) — building the Arch / Debian / Windows packages
 - [AGENTS.md](AGENTS.md) — contributor guide: mission, architecture, working on the repo, performance targets

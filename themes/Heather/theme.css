@@ -1,0 +1,49 @@
+/* Heather: dusky plum with moorland pink, and pale lilac in the light.
+ *
+ * One theme, two variants: the base color scheme picks which applies.
+ * Like every Obsidian theme it only sets CSS variables, and `docs/themes.md`
+ * explains which ones count. Text, links and callout titles read at 4.5:1 or
+ * better, outlines of controls at 3:1; a test in `theme.rs` checks this.
+ */
+
+.theme-dark {
+  --mono-rgb-0: 0, 0, 0; --mono-rgb-100: 255, 255, 255;
+  /* dusk on the moor: plum greys */
+  --color-base-00: #231f29; --color-base-05: #211d26; --color-base-10: #1e1b23; --color-base-20: #1c1921;
+  --color-base-25: #2c2632; --color-base-30: #3b3344; --color-base-35: #4c4255; --color-base-40: #64586d;
+  --color-base-50: #a497ac; --color-base-60: #b4a8bb; --color-base-70: #c4b8ca; --color-base-100: #ebe4ee;
+  /* heather in flower */
+  --accent-h: 327; --accent-s: 52%; --accent-l: 72%;
+  --link-color: hsl(var(--accent-h), 57%, 77%);
+  --text-on-accent: #231f29;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #7f7189;
+  --color-red-rgb: 242, 139, 155; --color-orange-rgb: 236, 181, 122; --color-yellow-rgb: 229, 208, 138;
+  --color-green-rgb: 169, 207, 150; --color-cyan-rgb: 143, 208, 194; --color-blue-rgb: 163, 182, 245;
+  --color-purple-rgb: 201, 166, 240; --color-pink-rgb: 230, 163, 200;
+  --callout-quote: 164, 151, 172;
+  --text-highlight-bg: rgba(236, 181, 122, 0.40);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.3);
+}
+
+.theme-light {
+  --mono-rgb-0: 255, 255, 255; --mono-rgb-100: 0, 0, 0;
+  /* pale lilac, from the page to the darkest ink */
+  --color-base-00: #fbf8fb; --color-base-05: #f8f4f8; --color-base-10: #f5f0f5; --color-base-20: #f2ecf3;
+  --color-base-25: #e8e0ea; --color-base-30: #ded3e1; --color-base-35: #cabece; --color-base-40: #ada0b3;
+  --color-base-50: #6d6076; --color-base-60: #65586e; --color-base-70: #5d5166; --color-base-100: #332a3a;
+  /* heather, dark enough to read on white */
+  --accent-h: 325; --accent-s: 50%; --accent-l: 42%;
+  --link-color: hsl(var(--accent-h), 52%, 39%);
+  --text-on-accent: #ffffff;
+  /* outlines of controls: 3:1 on the page */
+  --background-modifier-border-hover: #8c7e95;
+  --color-red-rgb: 184, 50, 74; --color-orange-rgb: 156, 83, 14; --color-yellow-rgb: 124, 99, 16;
+  --color-green-rgb: 67, 114, 46; --color-cyan-rgb: 29, 114, 102; --color-blue-rgb: 74, 92, 196;
+  --color-purple-rgb: 125, 69, 176; --color-pink-rgb: 161, 54, 116;
+  --callout-quote: 109, 96, 118;
+  --text-highlight-bg: rgba(236, 181, 122, 0.42);
+  --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
+  --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.22);
+}

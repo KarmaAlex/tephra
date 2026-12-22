@@ -75,7 +75,8 @@ tools/perf         `make perf` harness: proctree.py (process-tree memory), run_p
 tools/winshot      KWin screenshot tool used by the scripted UI tests
 tests/ui/          scripted UI tests: they drive the real binary with TEPHRA_SCRIPT=<file>
 packaging/         Arch / Debian / Windows packages (see packaging/README.md)
-themes/            the bundled Tephra theme (dark/light variants follow the base scheme)
+themes/            the default look's adjustments and the bundled themes (dark/light variants follow
+                   the base scheme)
 ```
 
 **Plugin system.** Every feature — including the "core" ones like search, backlinks and the
@@ -120,6 +121,9 @@ on every machine.
   applies, where themes are loaded from, how to write one — reference
   `crates/app/src/theme.rs`). Keep both docs current when the plugin API or the theming
   rules change.
+- **Interface:** anything a user can see follows [docs/ui-conventions.md](docs/ui-conventions.md):
+  layout, controls, sizes, colour roles and contrast, wording, narrow windows. It ends with a list
+  of where the code differs; remove a line when you close that gap.
 - **GPUI workarounds:** code that works around a bug or gap in GPUI or gpui-kit is listed in
   [docs/gpui-workarounds.md](docs/gpui-workarounds.md) with the condition for removing it. Add an
   entry with each new one, and go through the list when upgrading either crate.

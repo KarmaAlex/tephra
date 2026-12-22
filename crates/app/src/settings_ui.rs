@@ -212,6 +212,7 @@ const ATTRIBUTIONS: &[(&str, &str, &str)] = &[
     ("Typst", "https://typst.app", "PDF export"),
     ("CodeMirror", "https://codemirror.net", "Source-mode editing engine"),
     ("Spellbook", "https://crates.io/crates/spellbook", "Spell checking with Hunspell dictionaries"),
+    ("Catppuccin", "https://catppuccin.com", "Colours of the Catppuccin Macchiato theme, MIT license"),
     ("IBM Plex Sans", "https://github.com/IBM/plex", "Interface font, SIL Open Font License 1.1"),
     ("DejaVu", "https://dejavu-fonts.github.io", "Interface font, Bitstream Vera license"),
 ];
@@ -261,6 +262,85 @@ fn about_page() -> SettingPage {
     SettingPage::new("About").resettable(false).group(SettingGroup::new().item(item))
 }
 
+/// The themes as small previews, in the light or dark colours in use; clicking one applies it.
+/// `installed_in`: where the user puts themes of their own.
+fn theme_picker(installed_in: String) -> SettingItem {
+    use crate::ui::r;
+    use gpui_kit::component::{Icon, IconName, Selectable as _, Sizable as _};
+    let mut keywords: Vec<SharedString> = ["Theme", "cssTheme", "Default", "colours", "colors"].map(SharedString::from).to_vec();
+    keywords.extend(crate::theme::BUILTIN_THEMES.iter().map(|(n, _)| SharedString::from(*n)));
+    SettingItem::render(move |_, _, cx| {
+        let theme = cx.theme();
+        let (muted, accent) = (theme.muted_foreground, theme.primary);
+        let root = cx.try_global::<crate::theme::ThemeCss>().map(|t| t.root.clone()).unwrap_or_default();
+        let current = crate::theme::css_theme(cx, &root);
+        let cards = crate::theme::swatches(cx);
+        v_flex()
+            .w_full()
+            .gap(r(8.))
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(div().text_sm().child("Theme"))
+                    .child(div().text_sm().text_color(muted).child(format!("Obsidian themes in this vault and in {installed_in} are listed too."))),
+            )
+            .child(div().grid().grid_cols(3).gap(r(10.)).children(cards.iter().enumerate().map(|(i, s)| {
+                let on = s.theme == current;
+                let name = if s.theme.is_empty() { SharedString::from("Default") } else { SharedString::from(s.theme.clone()) };
+                let bar = |w: f32, c: Hsla| div().w(r(w)).h(r(5.)).rounded(r(3.)).bg(c);
+                let (value, key) = (s.theme.clone(), settings_row::slug(&name));
+                // the outline keeps its width when the card is chosen, so nothing shifts
+                Button::new(("theme", i))
+                    .ghost()
+                    .selected(on)
+                    .accessibility_label(name.clone())
+                    .tooltip(name.clone())
+                    .h_auto()
+                    .p_0()
+                    .rounded(crate::ui::p(cx, 10.))
+                    .border_2()
+                    .border_color(if on { accent } else { s.edge })
+                    .bg(s.page)
+                    .overflow_hidden()
+                    .child(
+                        v_flex()
+                            .relative()
+                            .w_full()
+                            .child(h_flex().h(r(22.)).px(r(9.)).gap(r(5.)).bg(s.side).child(bar(24., s.accent)).child(bar(16., s.edge)))
+                            .child(
+                                v_flex()
+                                    .px(r(9.))
+                                    .py(r(8.))
+                                    .gap(r(2.))
+                                    .items_start()
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .gap_1()
+                                            .child(div().flex_1().min_w_0().truncate().text_size(r(13.)).font_weight(FontWeight::SEMIBOLD).text_color(s.text).child(name))
+                                            .children(on.then(|| Icon::new(IconName::Check).small().text_color(s.link))),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap_1()
+                                            .text_size(r(12.))
+                                            .text_color(s.text)
+                                            .child(div().text_color(s.link).underline().child("Link"))
+                                            .child("and text"),
+                                    ),
+                            )
+                            .children(crate::script::probe(move || format!("theme:{key}"), cx)),
+                    )
+                    .on_click(move |_, _, cx| {
+                        crate::app_settings::AppSettings::set(cx, "cssTheme", Value::from(value.clone()));
+                        crate::theme::reload(cx);
+                    })
+            })))
+            .into_any_element()
+    })
+    .keywords(keywords)
+}
+
 /// Settings → Appearance: light/dark, the Obsidian theme, CSS snippets, and what each file
 /// contributed (GPUI has no CSS engine: only variables apply; see `theme.rs`).
 fn appearance_page(cx: &App) -> SettingPage {
@@ -270,18 +350,9 @@ fn appearance_page(cx: &App) -> SettingPage {
         crate::app_settings::AppSettings::set(cx, key, v);
         crate::theme::reload(cx);
     };
-    let bundled: Vec<&str> = crate::theme::BUILTIN_THEMES.iter().map(|(n, _)| *n).collect();
     let installed_in = crate::theme::themes_dir()
         .map(|d| home_relative(&d))
         .unwrap_or_else(|| "the app's global settings folder, in themes/".to_string());
-    let theme_desc = format!(
-        "Default (Obsidian's own), the built-in Tephra (its dark or light variant follows the base color scheme), or a theme installed in {installed_in} — one folder for every vault — or one Obsidian installed in this vault's .obsidian/themes. Its CSS variables apply (colours, fonts, sizes); other rules can't."
-    );
-    let mut themes: Vec<(SharedString, SharedString)> = vec![("".into(), "Default".into())];
-    themes.extend(t.themes.iter().map(|n| {
-        let label = if bundled.contains(&n.as_str()) { format!("{n}") } else { n.clone() };
-        (SharedString::from(n.clone()), SharedString::from(label))
-    }));
     let mut items = vec![
         settings_row::item(
             "Base color scheme",
@@ -293,6 +364,7 @@ fn appearance_page(cx: &App) -> SettingPage {
                 move |v: SharedString, cx: &mut App| set_and_reload("baseTheme", Value::from(v.to_string()), cx),
             ),
         ),
+        theme_picker(installed_in),
         settings_row::item(
             "Interface scale",
             "Size of everything: text, icons, panels, images. 100% matches Obsidian's default sizes.",
@@ -306,19 +378,6 @@ fn appearance_page(cx: &App) -> SettingPage {
                         crate::theme::apply(None, cx);
                     }
                 },
-            ),
-        ),
-        settings_row::item(
-            "Theme",
-            theme_desc,
-            vec!["cssTheme".into()],
-            settings_row::dropdown(
-                themes,
-                |cx: &App| {
-                    let root = cx.try_global::<crate::theme::ThemeCss>().map(|t| t.root.clone()).unwrap_or_default();
-                    SharedString::from(crate::theme::css_theme(cx, &root))
-                },
-                move |v: SharedString, cx: &mut App| set_and_reload("cssTheme", Value::from(v.to_string()), cx),
             ),
         ),
     ];
