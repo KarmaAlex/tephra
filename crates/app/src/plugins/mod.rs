@@ -261,6 +261,12 @@ impl PluginHost {
         }
     }
 
+    /// The shortcut of a command as shown to people ("Ctrl+B"), if it has one.
+    pub fn shortcut(&self, command: &str) -> Option<String> {
+        let c = self.reg.commands.iter().map(|(_, c)| c).find(|c| c.id == command)?;
+        self.hotkeys_of(c).first().map(|k| picker::hotkey_label(k))
+    }
+
     pub fn setting(&self, id: &str, key: &str) -> Value {
         self.settings.get(id).and_then(|m| m.get(key)).cloned().unwrap_or(Value::Null)
     }
@@ -430,7 +436,7 @@ mod tests {
             r.command(Command { id: "c".into(), name: "C".into(), hotkey: Some("ctrl-alt-k".into()), run: run.clone() });
             r.nav_item(NavItem { id: "r".into(), icon: gpui_kit::assets::IconName::Star, label: "R".into(), run: run.clone() });
             r.status_item(StatusItem { id: "s".into(), text: Rc::new(|_| None) });
-            r.sidebar_view(SidebarView { id: "v".into(), title: "V".into(), icon: gpui_kit::assets::IconName::Star, side: Side::Right, tab: Some("V"), render: Rc::new(|_, _, _| div().into_any_element()) });
+            r.sidebar_view(SidebarView { id: "v".into(), title: "V".into(), icon: gpui_kit::assets::IconName::Star, side: Side::Right, tab: Some("V"), count: None, extra: false, render: Rc::new(|_, _, _| div().into_any_element()) });
             r.menu_item(MenuItem { id: "m".into(), label: "M".into(), target: MenuTarget::File, run: Rc::new(|_, _| {}) });
             r.settings_tab(SettingsTab { id: "t".into(), title: "T".into(), render: Rc::new(|_, _| div().into_any_element()) });
             r.text_decorator(Rc::new(Nop));
@@ -438,13 +444,14 @@ mod tests {
             r.editor_menu(Rc::new(|_, _| Vec::new()));
             r.vault_listener(Rc::new(Nop));
             r.toolbar(ToolbarSlot { id: "t".into(), shown: true, toggle: run.clone(), render: Rc::new(|_, _, _| div().into_any_element()) });
+            r.editor_bar(EditorBar { id: "b".into(), place: BarPlace::Selection, render: Rc::new(|_, _, _, _| None) });
             r.hover_policy(Rc::new(Nop));
             r.tab_view(TabViewType { id: "tv".into(), title: "TV".into(), title_from_arg: false, create: Rc::new(|_, _, cx| (gpui_kit::AnyView::from(gpui_kit::AppContext::new(cx, |_| Empty)), cx.focus_handle())) });
         }
     }
 
     fn manifest(id: &'static str, on: bool) -> PluginManifest {
-        PluginManifest { id, name: id, version: "0", description: "", enabled_by_default: on, settings: vec![SettingSpec { key: "k", label: "K", description: "", kind: SettingKind::Toggle, default: Value::Bool(true) }], code_languages: &[] }
+        PluginManifest { id, name: id, version: "0", group: PluginGroup::Writing, description: "", enabled_by_default: on, settings: vec![SettingSpec { key: "k", label: "K", description: "", kind: SettingKind::Toggle, default: Value::Bool(true) }], code_languages: &[] }
     }
 
     #[test]
@@ -452,18 +459,18 @@ mod tests {
         let mut h = PluginHost::new(None, vec![Box::new(KitchenSink(manifest("a", true))), Box::new(KitchenSink(manifest("b", false)))]);
         assert!(h.load_plugin("a"));
         assert!(!h.load_plugin("a"), "loading twice is a no-op");
-        assert_eq!(h.reg.count("a"), 16);
+        assert_eq!(h.reg.count("a"), 17);
         assert_eq!(h.reg.commands[0].1.id, "a:c");
         h.apply_enabled("b", true);
-        assert_eq!(h.reg.count("b"), 16);
+        assert_eq!(h.reg.count("b"), 17);
         let g = h.generation;
         h.apply_enabled("a", false);
         assert_eq!(h.reg.count("a"), 0, "unload must remove every registration");
-        assert_eq!(h.reg.count("b"), 16, "other plugins untouched");
+        assert_eq!(h.reg.count("b"), 17, "other plugins untouched");
         assert!(!h.is_loaded("a") && h.is_loaded("b") && !h.is_enabled("a"));
         assert!(h.generation > g);
         h.apply_setting("b", "k", Value::Bool(false)); // reloads b
-        assert_eq!((h.reg.count("b"), h.setting("b", "k")), (16, Value::Bool(false)));
+        assert_eq!((h.reg.count("b"), h.setting("b", "k")), (17, Value::Bool(false)));
     }
 
     #[test]

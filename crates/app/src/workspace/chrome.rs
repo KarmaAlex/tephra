@@ -9,15 +9,12 @@ use super::*;
 use crate::editor::ViewMode;
 use crate::plugins::api::{NavItem, ToolbarSlot};
 use crate::plugins::SidebarView;
-use crate::ui::{p, r};
+use crate::ui::{p, r, segment, segments};
 use crate::vaults::{self, OpenAs};
 
-/// Widths at 100% interface scale.
-const LEFT: f32 = 264.0;
-const RIGHT: f32 = 300.0;
 /// Height of the topmost row of each column, so that they line up.
 const TOP: f32 = 44.0;
-/// Narrower windows show the left (right) sidebar over the note instead of beside it.
+/// Narrower windows (at 100% interface scale) show the left (right) sidebar over the note instead of beside it.
 const LEFT_FITS: f32 = 720.0;
 const RIGHT_FITS: f32 = 1100.0;
 
@@ -25,6 +22,15 @@ const RIGHT_FITS: f32 = 1100.0;
 struct Panel {
     label: &'static str,
     views: Vec<SidebarView>,
+}
+
+/// A tab at the top of a sidebar.
+struct SideTab {
+    label: &'static str,
+    /// The view it shows; None = the files.
+    view: Option<String>,
+    /// Shown beside the label unless zero.
+    count: usize,
 }
 
 /// How much of a note's header fits its pane.
@@ -54,13 +60,15 @@ const MODES: [(ViewMode, &str, Lucide, &str); 3] = [
     (ViewMode::Source, "Source", Lucide::Code, "Markdown source"),
 ];
 
-/// The views of one sidebar, by tab, in plugin order. Views without a tab are left out.
+/// The views of one sidebar, by tab, in plugin order, extra ones last. Views without a tab are
+/// left out.
 fn panels(views: &[SidebarView]) -> Vec<Panel> {
     let mut out: Vec<Panel> = Vec::new();
-    for v in views {
+    for v in views.iter().filter(|v| !v.extra).chain(views.iter().filter(|v| v.extra)) {
         let Some(label) = v.tab else { continue };
         match out.iter_mut().find(|p| p.label == label) {
             Some(p) => p.views.push(v.clone()),
+            None if v.extra => {}
             None => out.push(Panel { label, views: vec![v.clone()] }),
         }
     }
@@ -76,9 +84,7 @@ fn tip(label: &str, command: &str, cx: &App) -> String {
 }
 
 fn shortcut(command: &str, cx: &App) -> Option<String> {
-    let h = cx.try_global::<PluginHost>()?;
-    let c = h.reg.commands.iter().map(|(_, c)| c).find(|c| c.id == command)?;
-    h.hotkeys_of(c).first().map(|k| crate::plugins::picker::hotkey_label(k))
+    cx.try_global::<PluginHost>()?.shortcut(command)
 }
 
 fn has_command(id: &str, cx: &App) -> bool {
@@ -104,27 +110,10 @@ fn button(id: impl Into<ElementId>, icon: impl Into<Icon>) -> Button {
     crate::ui::icon_button(id, icon).w(r(30.)).h(r(30.))
 }
 
-/// A row of alternatives of which one is chosen.
-fn segments(children: Vec<AnyElement>, cx: &App) -> Div {
-    h_flex().p(r(3.)).gap(r(2.)).rounded(p(cx, 8.)).bg(cx.theme().foreground.opacity(0.06)).children(children)
-}
-
-/// One of the alternatives in [`segments`]. The chosen one has an outline and bolder text, so it
-/// doesn't rest on a colour.
-fn segment(id: impl Into<ElementId>, on: bool, cx: &App) -> Button {
-    let theme = cx.theme();
-    let b = Button::new(id).ghost().selected(on).h(r(26.)).px(r(9.)).rounded(p(cx, 6.)).border_1().text_size(r(13.));
-    if on {
-        b.bg(theme.background).border_color(theme.input).text_color(theme.foreground).font_weight(FontWeight::SEMIBOLD)
-    } else {
-        b.border_color(theme.transparent).text_color(theme.muted_foreground)
-    }
-}
-
 impl Workspace {
     // ---- sidebars: beside the note, or over it when the window is narrow ----------------
 
-    fn fits(&self, side: Side) -> bool {
+    pub(super) fn fits(&self, side: Side) -> bool {
         self.width
             >= match side {
                 Side::Left => LEFT_FITS,
@@ -139,7 +128,7 @@ impl Workspace {
         }
     }
 
-    fn side_shown(&self, side: Side) -> bool {
+    pub(super) fn side_shown(&self, side: Side) -> bool {
         let wanted = match side {
             Side::Left => self.sidebar,
             Side::Right => self.right_sidebar,
@@ -214,6 +203,7 @@ impl Workspace {
                     Side::Left => place.left_0(),
                     Side::Right => place.right_0(),
                 })
+                .child(self.side_edge(side, cx))
                 .into_any_element(),
         )
     }
@@ -246,8 +236,8 @@ impl Workspace {
             }
             _ => {
                 let current = shown.as_ref().and_then(|v| panels.iter().position(|p| Some(p.label) == v.tab));
-                let mut tabs = vec![("Files", None)];
-                tabs.extend(panels.iter().map(|p| (p.label, Some(p.views[0].id.clone()))));
+                let mut tabs = vec![SideTab { label: "Files", view: None, count: 0 }];
+                tabs.extend(self.panel_tabs(&panels, Side::Left, cx));
                 let tabs = Self::side_tabs(Side::Left, tabs, current.map_or(0, |i| i + 1), 3, cx);
                 let head = h_flex().flex_none().gap(r(4.)).px(r(10.)).pb(r(6.)).child(div().flex_1().min_w_0().child(tabs)).when(current.is_none(), |d| d.child(self.render_sort_button(cx)));
                 let view = match current {
@@ -258,7 +248,7 @@ impl Workspace {
             }
         };
         v_flex()
-            .w(r(LEFT))
+            .w(r(self.side_width(Side::Left)))
             .h_full()
             .flex_none()
             .border_r_1()
@@ -368,10 +358,15 @@ impl Workspace {
         div().relative().min_w_0().child(menu).children(crate::script::probe(|| "vault-menu".into(), cx))
     }
 
-    /// The tabs of a sidebar as (label, view to show; None = the files). At most `max` are drawn;
-    /// the rest are in a menu at the end, and the current one is always drawn.
-    fn side_tabs(side: Side, mut tabs: Vec<(&'static str, Option<String>)>, current: usize, max: usize, cx: &mut Context<Self>) -> Div {
-        let chosen = tabs[current].0;
+    fn panel_tabs(&self, panels: &[Panel], side: Side, cx: &mut Context<Self>) -> Vec<SideTab> {
+        let ctx = self.view_ctx(side, cx);
+        panels.iter().map(|p| SideTab { label: p.label, view: Some(p.views[0].id.clone()), count: p.views.iter().filter_map(|v| v.count.as_ref()).map(|n| n(&ctx, cx)).sum() }).collect()
+    }
+
+    /// The tabs of a sidebar. At most `max` are drawn; the rest are in a menu at the end, and the
+    /// current one is always drawn.
+    fn side_tabs(side: Side, mut tabs: Vec<SideTab>, current: usize, max: usize, cx: &mut Context<Self>) -> Div {
+        let chosen = tabs[current].label;
         let hidden = if tabs.len() > max {
             tabs.swap(current, current.min(max - 2));
             tabs.split_off(max - 1)
@@ -380,12 +375,14 @@ impl Workspace {
         };
         let mut row: Vec<AnyElement> = tabs
             .into_iter()
-            .map(|(label, view)| {
+            .map(|SideTab { label, view, count }| {
                 let on = label == chosen;
+                let small = cx.theme().muted_foreground;
+                let face = h_flex().gap(r(5.)).child(label).when(count > 0, |d| d.child(div().text_size(r(12.)).font_weight(FontWeight::NORMAL).text_color(small).child(count.to_string())));
                 div()
                     .relative()
                     .flex_1()
-                    .child(segment(SharedString::from(format!("side-{label}")), on, cx).w_full().px(r(4.)).label(label).on_click(cx.listener(move |ws, _, _, cx| ws.pick_view(side, view.clone(), cx))))
+                    .child(segment(SharedString::from(format!("side-{label}")), on, cx).w_full().px(r(4.)).accessibility_label(label).child(face).on_click(cx.listener(move |ws, _, _, cx| ws.pick_view(side, view.clone(), cx))))
                     .children(crate::script::probe(move || format!("side:{}", label.to_lowercase()), cx))
                     .into_any_element()
             })
@@ -393,7 +390,7 @@ impl Workspace {
         if !hidden.is_empty() {
             let weak = cx.entity().downgrade();
             let more = crate::ui::icon_button(SharedString::from(format!("side-more-{side:?}")), IconName::Ellipsis).tooltip("More panels").dropdown_menu(move |mut menu, _, _| {
-                for (label, view) in &hidden {
+                for SideTab { label, view, .. } in &hidden {
                     let (weak, view) = (weak.clone(), view.clone());
                     menu = menu.item(PopupMenuItem::new(*label).on_click(move |_, _, cx| {
                         let _ = weak.update(cx, |ws, cx| ws.pick_view(side, view.clone(), cx));
@@ -415,19 +412,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The views of one tab: one fills it, several are stacked under their titles.
+    /// The views of one tab: one fills it, several are stacked, each after the first under its title.
     fn render_panel(&mut self, panel: &Panel, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let [view] = panel.views.as_slice() {
             let view = self.render_view(view, window, cx);
             return div().size_full().overflow_hidden().px(r(10.)).pb(r(8.)).child(view).into_any_element();
         }
         let muted = cx.theme().muted_foreground;
-        let mut stack = v_flex().id(panel.label).size_full().overflow_y_scroll().px(r(10.)).pb(r(12.));
-        for v in &panel.views {
+        let mut stack = v_flex().id(panel.label).size_full().overflow_y_scroll().restrict_scroll_to_axis().px(r(10.)).pb(r(12.));
+        for (i, v) in panel.views.iter().enumerate() {
             let view = self.render_view(v, window, cx);
-            stack = stack
-                .child(div().flex_none().px(r(4.)).pt(r(8.)).pb(r(4.)).text_size(r(12.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(v.title.clone()))
-                .child(div().flex_none().child(view));
+            // the tab names the first
+            let title = (i > 0).then(|| div().flex_none().px(r(8.)).pt(r(18.)).pb(r(6.)).text_size(r(13.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(v.title.clone()));
+            stack = stack.children(title).child(div().flex_none().child(view));
         }
         stack.into_any_element()
     }
@@ -439,13 +436,13 @@ impl Workspace {
             return None;
         }
         let ix = self.right_view.as_ref().and_then(|id| panels.iter().position(|p| p.views.iter().any(|v| &v.id == id))).unwrap_or(0);
-        let tabs = panels.iter().map(|p| (p.label, Some(p.views[0].id.clone()))).collect();
-        let tabs = Self::side_tabs(Side::Right, tabs, ix, 4, cx);
+        let tabs = self.panel_tabs(&panels, Side::Right, cx);
+        let tabs = Self::side_tabs(Side::Right, tabs, ix, if self.side_width(Side::Right) < 290.0 { 3 } else { 4 }, cx);
         let body = self.render_panel(&panels[ix], window, cx);
         let theme = cx.theme();
         Some(
             v_flex()
-                .w(r(RIGHT))
+                .w(r(self.side_width(Side::Right)))
                 .h_full()
                 .flex_none()
                 .border_l_1()
@@ -483,9 +480,11 @@ impl Workspace {
                 Side::Left => ("toggle-left", Lucide::PanelLeft, "Left sidebar", "app:toggle-left-sidebar"),
                 Side::Right => ("toggle-right", Lucide::PanelRight, "Right sidebar", "app:toggle-right-sidebar"),
             };
+            // the left one is open most of the time, so only the right one is marked while open
+            let marked = side == Side::Right && self.side_shown(side);
             div()
                 .relative()
-                .child(crate::ui::toggled(button(key, icon), self.side_shown(side), cx).tooltip(tip(label, command, cx)).on_click(cx.listener(move |ws, _, _, cx| ws.toggle_sidebar(side, cx))))
+                .child(crate::ui::toggled(button(key, icon), marked, cx).tooltip(tip(label, command, cx)).on_click(cx.listener(move |ws, _, _, cx| ws.toggle_sidebar(side, cx))))
                 .children(crate::script::probe(move || key.into(), cx))
         };
         let names: Vec<(SharedString, bool)> = tabs.iter().map(|t| t.label(cx)).collect();
@@ -496,12 +495,15 @@ impl Workspace {
         let suffix = h_flex().flex_none().px(r(8.)).when(id == last && has_right, |d| d.child(toggle(Side::Right)));
         TabBar::new(("tabs", id))
             .folder()
+            // the size whose tabs reach down to the note at this height
+            .large()
             .h(r(TOP))
             .bg(theme.sidebar)
             .max_width(p(cx, 220.))
             .prefix(prefix)
             .suffix(suffix)
-            .last_empty_space(h_flex().flex_none().pl(r(4.)).children(new_tab))
+            // raised to the middle of the row, where the tabs have their names
+            .last_empty_space(h_flex().flex_none().pl(r(4.)).pb(r(8.)).children(new_tab))
             .selected_index(active)
             .on_click(cx.listener(move |ws, ix: &usize, w, cx| {
                 ws.focus_pane(id, w, cx);
@@ -509,7 +511,7 @@ impl Workspace {
             }))
             .children(names.into_iter().enumerate().map(|(ix, (name, unsaved))| {
                 let close = Button::new(SharedString::from(format!("close-tab-{id}-{ix}"))).ghost().xsmall().w(r(24.)).h(r(24.)).icon(IconName::Close).accessibility_label(format!("Close {name}"));
-                TabButton::new().label(if unsaved { format!("{name} •").into() } else { name }).suffix(close.on_click(cx.listener(move |ws, _, w, cx| {
+                TabButton::new().aria_label(name.clone()).child(div().min_w_0().truncate().text_size(r(13.5)).child(if unsaved { format!("{name} •").into() } else { name })).suffix(close.on_click(cx.listener(move |ws, _, w, cx| {
                     ws.focus_pane(id, w, cx);
                     ws.close_tab(ix, w, cx)
                 })))
@@ -517,13 +519,13 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The note's header: where it is, whether it is saved, how it is shown and what can be done
+    /// The note's header: where it is, how it is shown and what can be done
     /// with it.
     pub(super) fn render_note_header(&mut self, id: usize, editor: &Entity<Editor>, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let (path, mode, plain, unsaved) = {
+        let (path, mode, plain) = {
             let e = editor.read(cx);
-            (e.path.clone(), e.mode, e.plain, e.doc.is_dirty())
+            (e.path.clone(), e.mode, e.plain)
         };
         let room = self.room(id);
         let rel = self.rel(&path);
@@ -565,8 +567,7 @@ impl Workspace {
                     .min_w_0()
                     .gap(r(6.))
                     .when_some(folder.filter(|_| room != Room::Narrow), |d, f| d.child(div().min_w_0().flex_shrink(1.).truncate().text_color(theme.muted_foreground).child(f)).child(div().flex_none().text_color(theme.muted_foreground).child("/")))
-                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(name))
-                    .child(div().flex_none().pl(r(6.)).text_size(r(12.)).text_color(theme.muted_foreground).child(if unsaved { "Unsaved" } else { "Saved" })),
+                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(name)),
             )
             .children(toolbars.into_iter().enumerate().map(|(i, t)| {
                 let b = crate::ui::toggled(button(SharedString::from(format!("toolbar-{id}-{i}")), Lucide::PanelTop), t.shown, cx);
@@ -630,19 +631,23 @@ impl Workspace {
     }
 
     fn room(&self, pane: usize) -> Room {
-        // before the pane was first drawn, its share of the window is a guess that is off for one
-        // frame at most
-        Room::of(self.pane_widths.borrow().get(&pane).copied().unwrap_or(self.width - LEFT))
+        Room::of(self.pane_width(pane))
     }
 
-    /// Measures a pane, and draws the window once more when another header fits it.
+    /// A pane's width at 100% scale. Before it was first drawn, its share of the window is a guess
+    /// that is off for one frame at most.
+    pub(super) fn pane_width(&self, pane: usize) -> f32 {
+        self.pane_widths.borrow().get(&pane).copied().unwrap_or(self.width - self.side_width(Side::Left))
+    }
+
+    /// Measures a pane, and draws the window once more when that isn't the width it was drawn for.
     pub(super) fn measure_pane(&self, pane: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        let (widths, drawn, weak) = (self.pane_widths.clone(), self.room(pane), cx.entity().downgrade());
+        let (widths, drawn, weak) = (self.pane_widths.clone(), self.pane_width(pane), cx.entity().downgrade());
         canvas(
             move |bounds, window, cx| {
                 let width = f32::from(bounds.size.width) / crate::theme::ui_scale(cx);
                 widths.borrow_mut().insert(pane, width);
-                if Room::of(width) != drawn {
+                if (width - drawn).abs() > 0.5 {
                     window.on_next_frame(move |_, cx| {
                         let _ = weak.update(cx, |_, cx| cx.notify());
                     });
@@ -688,7 +693,7 @@ mod tests {
     use super::{panels, Lucide, Side, SidebarView};
 
     fn view(id: &str, tab: Option<&'static str>) -> SidebarView {
-        SidebarView { id: id.into(), title: id.into(), icon: Lucide::Star, side: Side::Right, tab, render: Rc::new(|_, _, _| div().into_any_element()) }
+        SidebarView { id: id.into(), title: id.into(), icon: Lucide::Star, side: Side::Right, tab, count: None, extra: false, render: Rc::new(|_, _, _| div().into_any_element()) }
     }
 
     #[test]
@@ -696,5 +701,13 @@ mod tests {
         let p = panels(&[view("back", Some("Links")), view("search", None), view("outline", Some("Outline")), view("out", Some("Links"))]);
         let got: Vec<(&str, Vec<&str>)> = p.iter().map(|p| (p.label, p.views.iter().map(|v| v.id.as_str()).collect())).collect();
         assert_eq!(got, vec![("Links", vec!["back", "out"]), ("Outline", vec!["outline"])]);
+    }
+
+    #[test]
+    fn extra_views_come_last_and_make_no_tab() {
+        let extra = |id, tab| SidebarView { extra: true, ..view(id, Some(tab)) };
+        let p = panels(&[extra("mentions", "Outline"), view("outline", Some("Outline")), extra("alone", "Links")]);
+        let got: Vec<(&str, Vec<&str>)> = p.iter().map(|p| (p.label, p.views.iter().map(|v| v.id.as_str()).collect())).collect();
+        assert_eq!(got, vec![("Outline", vec!["outline", "mentions"])]);
     }
 }

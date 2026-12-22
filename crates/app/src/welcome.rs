@@ -38,6 +38,7 @@ pub fn open(cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(860.), px(580.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some("Tephra".into()), ..Default::default() }),
         app_id: Some("tephra".into()),
+        window_min_size: Some(crate::MIN_WINDOW),
         ..Default::default()
     };
     log::info!("opening the welcome page");

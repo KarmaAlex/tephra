@@ -102,17 +102,18 @@ what it changes. Most themes change the base palette (`--color-base-00` … `--c
 
 | Area | Variables |
 |---|---|
-| Window and UI | `--background-primary`, `--background-secondary`, `--background-modifier-border` (separators), `--background-modifier-border-hover` (outlines of text boxes and dropdowns), `--background-modifier-hover`, `--text-normal`, `--text-muted`, `--text-faint`, `--interactive-accent`, `--interactive-accent-hover`, `--text-on-accent`, `--text-selection`, `--tab-background-active` |
+| Window and UI | `--background-primary`, `--background-secondary`, `--background-modifier-border` (separators), `--background-modifier-border-hover` (outlines of text boxes and dropdowns), `--background-modifier-hover`, `--text-normal`, `--text-muted`, `--text-faint`, `--interactive-accent`, `--interactive-accent-hover`, `--text-on-accent`, `--text-selection`, `--tab-background-active`, `--menu-background` (menus, popups and the chosen item of a segmented control) |
 | Text | `--font-text-size`, `--text-normal`, `--text-muted`, `--link-color`, `--text-highlight-bg` |
 | Headings | `--h1-size` … `--h6-size`, `--h1-color` … `--h6-color`, `--h1-weight` … `--h6-weight` |
 | Code | `--code-background` |
 | Quotes and rules | `--blockquote-border-color`, `--hr-color`, `--hr-thickness` |
-| Tables | `--table-border-width`, `--table-border-color`, `--table-header-background`, `--table-header-weight`, `--table-white-space` (`nowrap` keeps cells on one line) |
+| Tables | `--table-border-width`, `--table-border-color`, `--table-header-background`, `--table-header-weight`, `--table-header-color`, `--table-header-size`, `--table-text-size`, `--table-white-space` (`nowrap` keeps cells on one line), `--table-column-border-width` (Tephra's own: `0` leaves only the lines between rows) |
+| Finished tasks | `--checklist-done-decoration` (`none` leaves them muted, without a line through them) |
 | Callouts | `--color-red-rgb`, `--color-orange-rgb`, `--color-green-rgb`, `--color-cyan-rgb`, `--color-blue-rgb`, `--color-purple-rgb`; or one type at a time with `--callout-default`, `--callout-info`, `--callout-todo`, `--callout-summary`, `--callout-tip`, `--callout-important`, `--callout-success`, `--callout-question`, `--callout-warning`, `--callout-fail`, `--callout-error`, `--callout-bug`, `--callout-example`, `--callout-quote`; `--callout-color` in a callout rule (see above) wins over both |
 
 Hovered buttons, list rows and menu items use a stronger version of a translucent
 `--background-modifier-hover`, so they stay visible on a dim screen; an opaque colour is used as
-it is. Toggles that are on get a border and tint of `--interactive-accent`.
+it is. Selected rows and toggles that are on get a tint of `--interactive-accent`.
 
 Font families from a theme don't apply. The UI and editor fonts are embedded in the app, so
 text renders the same on every machine. Font *sizes* do apply.

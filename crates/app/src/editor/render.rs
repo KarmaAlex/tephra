@@ -13,7 +13,7 @@ use tephra_core::Selection;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use super::projection::{capitalize, project, CalloutView, CodeMode, Palette, ProjNode, ProjectionInput, ViewMode};
+use super::projection::{capitalize, project, CalloutView, CodeMode, Palette, ProjNode, ProjectionInput, Property, ViewMode};
 use super::Editor;
 use crate::plugins::{CalloutLook, CalloutStyle, PluginHost};
 
@@ -136,7 +136,7 @@ impl MarkdownRenderer {
             sel: Selection::caret(0),
             mode: ViewMode::Reading,
             version: 0,
-            palette: Palette { highlight },
+            palette: Palette { highlight, strike_done: crate::theme::strike_done(cx, &classes) },
             resolve: &resolve,
             link_label: &|_| None,
             code_mode: &code_mode,
@@ -155,7 +155,7 @@ impl MarkdownRenderer {
         }
         let inner = MarkdownRenderer { resolve: self.resolve.clone(), depth: self.depth + 1, next: Rc::default(), numbers: None, note: self.note.clone() };
         let folds = HashMap::new();
-        let h = Host { editor: None, folds: &folds, md: &inner, numbers: self.numbers.as_deref(), classes: &classes };
+        let h = Host { editor: None, live: false, folds: &folds, md: &inner, numbers: self.numbers.as_deref(), classes: &classes };
         let children: Vec<AnyElement> = proj
             .blocks
             .iter()
@@ -173,6 +173,8 @@ impl MarkdownRenderer {
 /// nothing (read-only Markdown inside a plugin block).
 pub struct Host<'a> {
     pub editor: Option<WeakEntity<Editor>>,
+    /// Whether that editor is in live preview, so that blocks can offer to edit the note.
+    pub live: bool,
     pub folds: &'a HashMap<String, bool>,
     pub md: &'a MarkdownRenderer,
     /// Plugin callout numbers for this note, by header line.
@@ -215,16 +217,16 @@ pub fn render_node(node: &ProjNode, ix: usize, host: &Host, rcx: &RenderContext,
         ProjNode::Task { checked, at, child } => {
             let el = child.render(ix, FlowPosition::at(&[child], 0, true).first(true).last(true), rcx, window, cx);
             let theme = cx.theme();
-            let (accent, border) = (theme.primary, theme.muted_foreground);
+            let (accent, border) = (theme.primary, theme.input);
             let (checked, at) = (*checked, at.clone());
             let editor = host.editor.clone();
             let mut tick = div()
                 .id(SharedString::from(format!("task-{ix}-{}", at.start)))
                 .flex_none()
-                .mt(px(5.))
-                .size(px(15.))
-                .rounded(px(3.))
-                .border_1()
+                .mt(crate::ui::r(4.))
+                .size(crate::ui::r(18.))
+                .rounded(crate::ui::r(5.))
+                .border(px(1.5))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -239,7 +241,7 @@ pub fn render_node(node: &ProjNode, ix: usize, host: &Host, rcx: &RenderContext,
                     let _ = editor.update(cx, |e, cx| e.toggle_task(at.clone(), cx));
                 });
             }
-            div().flex().items_start().gap_2().child(tick).child(div().flex_1().min_w_0().child(el)).into_any_element()
+            div().flex().items_start().gap(crate::ui::r(10.)).child(tick).child(div().flex_1().min_w_0().child(el)).into_any_element()
         }
         ProjNode::Stack(items) => div()
             .flex()
@@ -249,6 +251,7 @@ pub fn render_node(node: &ProjNode, ix: usize, host: &Host, rcx: &RenderContext,
                 if *indent > 0.0 { div().pl(crate::ui::r(*indent)).child(el).into_any_element() } else { el }
             }))
             .into_any_element(),
+        ProjNode::Properties { items, content } => render_properties(items, content, host, cx),
         ProjNode::Rendered { lang, code, at } => {
             let renderer = cx.try_global::<PluginHost>().and_then(|h| h.reg.code_block_renderer(lang));
             let inner = match renderer {
@@ -271,6 +274,81 @@ pub fn render_node(node: &ProjNode, ix: usize, host: &Host, rcx: &RenderContext,
                 .into_any_element()
         }
     }
+}
+
+/// The note's properties: a tag searches for itself, any other opens the source at its line.
+fn render_properties(items: &[Property], content: &std::ops::Range<usize>, host: &Host, cx: &App) -> AnyElement {
+    use crate::ui::{p, r};
+    let theme = cx.theme();
+    let (muted, fg) = (theme.muted_foreground, theme.foreground);
+    let chip = |id: String| {
+        h_flex()
+            .id(SharedString::from(id))
+            .max_w_full()
+            .h(r(24.))
+            .px(r(9.))
+            .gap(r(5.))
+            .rounded(p(cx, 12.))
+            .bg(fg.opacity(0.08))
+            .text_size(r(13.))
+            .text_color(muted)
+    };
+    let icon = |i: IconName| gpui_kit::component::Icon::new(i).size(r(13.)).text_color(muted);
+    let live = host.editor.as_ref().filter(|_| host.live);
+    let mut chips: Vec<AnyElement> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let el = chip(format!("property-{i}"));
+        chips.push(if item.is_tag() {
+            let query = format!("tag:#{}", item.value);
+            el.cursor_pointer()
+                .hover(|s| s.bg(fg.opacity(0.14)))
+                .child(icon(IconName::Hash))
+                .child(div().min_w_0().truncate().child(item.value.clone()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, cx| {
+                    if let Some(ws) = crate::plugins::WorkspaceHandle::current(cx) {
+                        ws.show_view(crate::plugins::search::VIEW, Some(query.clone()), cx);
+                    }
+                })
+                .into_any_element()
+        } else {
+            let el = el.child(item.name.clone()).child(div().min_w_0().truncate().text_color(fg).child(item.value.clone()));
+            match live.cloned() {
+                Some(editor) => {
+                    let name = item.name.clone();
+                    el.cursor_pointer()
+                        .hover(|s| s.bg(fg.opacity(0.14)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, window, cx| {
+                            let _ = editor.update(cx, |e, cx| e.edit_property(&name, window, cx));
+                        })
+                        .into_any_element()
+                }
+                None => el.into_any_element(),
+            }
+        });
+    }
+    if let Some(editor) = live.cloned() {
+        let content = content.clone();
+        chips.push(
+            div()
+                .relative()
+                .child(
+                    chip("property-add".into())
+                        .cursor_pointer()
+                        .hover(|s| s.bg(fg.opacity(0.14)))
+                        .child(icon(IconName::Plus))
+                        .child("Property")
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, window, cx| {
+                            let _ = editor.update(cx, |e, cx| e.add_property(content.clone(), window, cx));
+                        }),
+                )
+                .children(crate::script::probe(|| "property-add".into(), cx))
+                .into_any_element(),
+        );
+    }
+    h_flex().w_full().flex_wrap().gap(r(6.)).pb(r(10.)).children(chips).into_any_element()
 }
 
 fn render_callout(c: &CalloutView, ix: usize, host: &Host, rcx: &RenderContext, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -379,7 +457,7 @@ fn render_callout(c: &CalloutView, ix: usize, host: &Host, rcx: &RenderContext, 
     }
     let el = div().my_1().flex().flex_col().gap_1().child(header).children(body);
     let el = match style.look {
-        CalloutLook::Obsidian => el.pl(crate::ui::r(24.)).pr(crate::ui::r(12.)).py(crate::ui::r(12.)).rounded(px(4.)).bg(color.opacity(0.1)),
+        CalloutLook::Obsidian => el.px(crate::ui::r(16.)).py(crate::ui::r(12.)).rounded(crate::ui::r(10.)).bg(color.opacity(0.12)),
         CalloutLook::Badge => el.px_3().pt_2().pb_2().border(px(1.4)).border_color(color).rounded(px(6.)).bg(color.opacity(0.06)),
         CalloutLook::Soft => el.pl_3().border_l_2().border_color(color.opacity(0.6)),
         CalloutLook::Rules => el.px_2().py_1().border_t_2().border_b_2().border_color(color),

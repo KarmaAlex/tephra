@@ -1,5 +1,6 @@
 //! The live-preview Markdown editor view.
 
+mod bars;
 pub mod api;
 pub mod assist;
 pub mod element;
@@ -146,6 +147,10 @@ pub struct Editor {
     /// Every block is being measured again for a new text width; the view then returns to
     /// `top_block`.
     remeasuring: bool,
+    /// Runs while the text width keeps changing: measures every block once it stays the same.
+    settling: Option<Task<()>>,
+    /// The width stayed the same: the next frame measures every block.
+    settled: bool,
     pub mode: ViewMode,
     /// Callout fold state by callout identity (true = collapsed); absent = the file's default.
     folds: HashMap<String, bool>,
@@ -169,9 +174,14 @@ pub struct Editor {
     caret_popup: ((u64, usize, u64), Option<crate::plugins::CaretPopup>),
     /// The caret popup was drawn in the last frame (UI tests).
     caret_popup_drawn: bool,
+    /// Plugin controls floating over the text.
+    bars: bars::Bars,
     find: Option<find::FindBar>,
-    /// The scroll area's width the last render laid images out for.
-    pub(crate) laid_out_width: f32,
+    /// The text width the block heights are for; 0 before the first frame.
+    text_width: f32,
+    /// The blocks laid out for the frame being drawn, and which is the first and its y.
+    laid_out: measured::LaidOut,
+    laid_out_from: (usize, f32),
     /// The pointer is at the right edge: the scrollbar is drawn wide.
     scrollbar_wide: bool,
     /// Link suggestions after `[[` (see `assist`).
@@ -237,6 +247,8 @@ impl Editor {
             measured_once: false,
             top_block: None,
             remeasuring: false,
+            settling: None,
+            settled: false,
             folds: HashMap::new(),
             mode: ViewMode::LivePreview,
             tabstops: None,
@@ -249,8 +261,11 @@ impl Editor {
             hover_pending: None,
             caret_popup: ((u64::MAX, 0, 0), None),
             caret_popup_drawn: false,
+            bars: Default::default(),
             find: None,
-            laid_out_width: 0.0,
+            text_width: 0.0,
+            laid_out: Default::default(),
+            laid_out_from: (0, 0.0),
             scrollbar_wide: false,
             suggest: None,
             suggest_dismissed: None,
@@ -261,6 +276,13 @@ impl Editor {
         };
         this.proj.version = u64::MAX;
         this.plain = !tephra_core::index::is_note(&this.path.to_string_lossy());
+        // a note opens with its properties shown as chips, not as source
+        let text = this.doc.text();
+        let blocks = if !this.plain && text.starts_with("---") { tephra_core::markdown::parse_blocks(&text) } else { Vec::new() };
+        if let Some(b) = blocks.first().filter(|b| b.kind == tephra_core::markdown::BlockKind::Frontmatter) {
+            let after = text[b.range.end..].find('\n').map_or(b.range.end, |i| b.range.end + i + 1);
+            this.doc.set_selection(Selection::caret(after));
+        }
         this
     }
 
@@ -469,7 +491,7 @@ impl Editor {
                 sel: self.doc.selection(),
                 mode: self.mode,
                 version: self.doc.version(),
-                palette: Palette { highlight },
+                palette: Palette { highlight, strike_done: crate::theme::strike_done(cx, &classes) },
                 resolve: &resolve,
                 link_label: &link_label,
                 code_mode: &code_mode,
@@ -585,6 +607,30 @@ impl Editor {
         }
         cx.emit(EditorEvent::OpenLink { target: target.to_string(), new_tab });
         cx.notify();
+    }
+
+    /// Puts the caret at the end of a property's line in the frontmatter, which shows its source.
+    pub(crate) fn edit_property(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.doc.text();
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if line.split_once(':').is_some_and(|(k, _)| k.trim() == name) {
+                window.focus(&self.focus, cx);
+                self.set_selection(Selection::caret(at + line.trim_end().len()), true, cx);
+                return;
+            }
+            at += line.len();
+        }
+    }
+
+    /// Starts a new line at the end of the frontmatter for another property. `content` = the source
+    /// between the `---` lines.
+    pub(crate) fn add_property(&mut self, content: Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        let at = self.doc.clamp(content.end);
+        let newline = if self.doc.text()[..at].contains("\r\n") { "\r\n" } else { "\n" };
+        self.edit(at..at, newline, EditKind::Other, cx);
+        self.set_selection(Selection::caret(at + newline.len()), true, cx);
     }
 
     /// Ticks or unticks the task whose `[ ]` / `[x]` is at `at` (clicking its checkbox; works in
@@ -710,6 +756,9 @@ impl Editor {
             }))
             .on_action(cx.listener(|e, _: &Find, window, cx| e.open_find(window, cx)))
             .on_action(cx.listener(|e, _: &Cancel, window, cx| {
+                if e.dismiss_bar(cx) {
+                    return;
+                }
                 if e.suggest.is_none() && e.find.is_some() {
                     return e.close_find(window, cx);
                 }
@@ -1183,25 +1232,62 @@ impl Editor {
         out
     }
 
-    /// Forgets the block heights if the pane's new `width` changes the text width: they no longer
-    /// say which blocks are in view. The next render then measures every block.
-    fn remeasure_for(&mut self, width: f32, scale: f32) {
-        // the first frame wraps text for the real width but sizes images for a wide pane
-        let old = if self.laid_out_width > 0.0 { self.laid_out_width } else { f32::INFINITY };
-        if (text_width(old, scale) - text_width(width, scale)).abs() > 0.5 {
-            self.heights.borrow_mut().clear();
-            self.id_heights.borrow_mut().clear();
-            self.measured_once = false;
+    /// Makes sure the block heights are for this text `width`: if it changed, they no longer say
+    /// which blocks are in view, so they are forgotten and every block is measured. That is too
+    /// slow for every step of dragging an edge, so until the width settles only the blocks near
+    /// the view are measured again, from one step to the next.
+    fn measure_for(&mut self, width: f32, cx: &mut Context<Self>) {
+        const SETTLED: Duration = Duration::from_millis(150);
+        if std::mem::take(&mut self.settled) {
+            self.forget_heights();
             self.remeasuring = true;
+        }
+        // blocks coming near the view may still have a height from an earlier step
+        self.remeasuring |= self.settling.is_some();
+        let first = self.text_width == 0.0;
+        if (std::mem::replace(&mut self.text_width, width) - width).abs() <= 0.5 || first {
+            return;
+        }
+        self.remeasuring = true;
+        let resizing = self.settling.is_some() && self.measured_once;
+        if !resizing {
+            self.forget_heights();
+        }
+        self.settling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLED).await;
+            let _ = this.update(cx, |e, cx| {
+                e.settling = None;
+                e.settled = resizing;
+                if resizing {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// After a layout for a new text width, before it is drawn: text above the view wrapped
+    /// differently, so scrolls to where the block that was on top is now.
+    fn keep_top_block(&mut self, window: &mut Window) {
+        let laid_out = std::mem::take(&mut *self.laid_out.borrow_mut());
+        if !std::mem::take(&mut self.remeasuring) {
+            return;
+        }
+        let Some((top, within)) = self.top_block else { return };
+        let (first, mut y) = self.laid_out_from;
+        for (ix, layout) in (first..).zip(laid_out) {
+            let h = f32::from(window.layout_bounds(layout).size.height);
+            if ix == top {
+                self.scroll.set_offset(point(self.scroll.offset().x, px(-(y + h * within))));
+                return;
+            }
+            y += h;
         }
     }
 
-    /// The scroll position (px from the top) that puts `top_block` back at the top of the view.
-    fn top_block_position(&self, scale: f32) -> Option<f32> {
-        let (ix, within) = self.top_block?;
-        let ys = block_tops(&self.proj.blocks, &self.heights.borrow(), &self.id_heights.borrow(), CONTENT_PAD * scale);
-        let (y0, y1) = (*ys.get(ix)?, *ys.get(ix + 1)?);
-        Some(y0 + (y1 - y0) * within)
+    fn forget_heights(&mut self) {
+        self.heights.borrow_mut().clear();
+        self.id_heights.borrow_mut().clear();
+        self.measured_once = false;
     }
 
     fn hooks(&self, cx: &App) -> Vec<Rc<dyn EditorHook>> {
@@ -1250,19 +1336,30 @@ impl Focusable for Editor {
     }
 }
 
-impl Render for Editor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.perf.render_start = Some(Instant::now());
+impl Editor {
+    /// The renderer for Markdown inside this note.
+    fn markdown(&mut self) -> render::MarkdownRenderer {
+        let vault = self.vault.clone();
+        let path = self.path.clone();
+        let rel = self.vault.borrow().relative(&self.path);
+        if self.text_rc.0 != self.doc.version() {
+            self.text_rc = (self.doc.version(), self.doc.text().into());
+        }
+        render::MarkdownRenderer::new(Rc::new(move |t: &str| vault.borrow().resolve(t, &path))).with_note(rel, self.text_rc.1.clone())
+    }
+
+    /// The scrolling note, for the `view` it is about to be drawn in: what depends on the width
+    /// (images, which blocks are in view) is right in the first frame that has it.
+    fn render_note(&mut self, view: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let sel_color = theme.selection;
         let sel_range = self.doc.selection().range();
         let extensions = self.extensions.clone();
-        self.projection(cx);
-        self.find_matches(cx);
-        let find_bar = self.render_find_bar(cx);
         let classes = self.css_classes();
         let numbers = self.callout_numbers(cx);
+        let md = self.markdown();
+        let scale = crate::theme::ui_scale(cx);
         let proj = &self.proj;
         // Links open on Ctrl+click only; a plain click places the caret (handled by on_mouse_down).
         // Without a handler gpui-kit would open every link on a plain click.
@@ -1311,24 +1408,27 @@ impl Render for Editor {
         // ---- virtualization: render the blocks within a screen of the viewport (plus the caret's)
         let caret_key = proj.locate(self.doc.selection().head).map(|(k, _)| k);
         let caret_ix = caret_key.and_then(|k| proj.blocks.iter().position(|b| b.keys.contains(&k)));
-        let view_h = f32::from(self.scroll.bounds().size.height);
+        let view_h = f32::from(view.height);
         let top = -f32::from(self.scroll.offset().y);
         let heights = self.heights.borrow();
         let id_heights = self.id_heights.borrow();
-        let all_known = proj.blocks.iter().all(|b| heights.contains_key(&b.hash) || id_heights.contains_key(&b.id));
-        let scale = crate::theme::ui_scale(cx);
         let pad = CONTENT_PAD * scale;
-        let ys = block_tops(&proj.blocks, &heights, &id_heights, pad);
+        let ys = block_tops(&proj.blocks, &heights, &id_heights, self.settling.is_some() || self.settled, pad);
         // the scroll offset may still be unclamped (a big wheel delta): clamp to the content,
         // which ends half a screen after the last block (scroll past end)
         let top = top.min((ys[n] + pad + view_h * 0.5 - view_h).max(0.0));
-        // while remeasuring, the heights and the offset don't belong together
-        if !self.remeasuring {
-            self.top_block = (n > 0 && top > pad).then(|| {
-                let ix = ys.partition_point(|&y0| y0 <= top).clamp(1, n) - 1;
-                (ix, ((top - ys[ix]) / (ys[ix + 1] - ys[ix]).max(1.0)).clamp(0.0, 1.0))
-            });
-        }
+        self.top_block = (n > 0 && top > pad).then(|| {
+            let ix = ys.partition_point(|&y0| y0 <= top).clamp(1, n) - 1;
+            (ix, ((top - ys[ix]) / (ys[ix + 1] - ys[ix]).max(1.0)).clamp(0.0, 1.0))
+        });
+        drop(heights);
+        drop(id_heights);
+        self.measure_for(text_width(f32::from(view.width), scale), cx);
+        let proj = &self.proj;
+        let all_known = {
+            let (heights, id_heights) = (self.heights.borrow(), self.id_heights.borrow());
+            proj.blocks.iter().all(|b| heights.contains_key(&b.hash) || id_heights.contains_key(&b.id))
+        };
         let (lo, hi) = if view_h <= 0.0 || (!all_known && !self.measured_once) {
             (0, n) // first frame or new text width: lay everything out once to learn the heights
         } else {
@@ -1339,25 +1439,11 @@ impl Render for Editor {
                 _ => (first, last.max(first)),
             }
         };
-        drop(heights);
-        drop(id_heights);
         self.measured_once |= lo == 0 && hi == n;
-        let md = {
-            let vault = self.vault.clone();
-            let path = self.path.clone();
-            let rel = self.vault.borrow().relative(&self.path);
-            if self.text_rc.0 != self.doc.version() {
-                self.text_rc = (self.doc.version(), self.doc.text().into());
-            }
-            render::MarkdownRenderer::new(Rc::new(move |t: &str| vault.borrow().resolve(t, &path))).with_note(rel, self.text_rc.1.clone())
-        };
-        let host = render::Host { editor: Some(cx.entity().downgrade()), folds: &self.folds, md: &md, numbers: Some(&numbers), classes: &classes };
-        // this pane's text width (last frame): images wider than it shrink to fit
-        self.laid_out_width = f32::from(self.scroll.bounds().size.width);
-        let width = self.laid_out_width - 64.0 * scale;
-        if width > 0.0 {
-            crate::atoms::CONTENT_WIDTH.with(|c| c.set(width));
-        }
+        self.laid_out_from = (lo, ys[lo]);
+        let host = render::Host { editor: Some(cx.entity().downgrade()), live: self.mode == ViewMode::LivePreview, folds: &self.folds, md: &md, numbers: Some(&numbers), classes: &classes };
+        // images wider than the text shrink to fit
+        crate::atoms::CONTENT_WIDTH.with(|c| c.set((f32::from(view.width) - 64.0 * scale).max(1.0)));
         let mut children: Vec<AnyElement> = Vec::with_capacity(hi - lo + 2);
         if lo > 0 {
             children.push(div().h(px(ys[lo] - pad)).into_any_element());
@@ -1372,7 +1458,7 @@ impl Render for Editor {
                 Some(projection::BlockAlign::Right) => div().w_full().flex().justify_end().child(div().max_w_full().text_right().child(el)).into_any_element(),
                 _ => el, // justify: GPUI has no justified text; left as written
             };
-            children.push(measured::Measured::new(b.hash, b.id, self.heights.clone(), self.id_heights.clone(), el).into_any_element());
+            children.push(measured::Measured::new(b.hash, b.id, self.heights.clone(), self.id_heights.clone(), self.laid_out.clone(), el).into_any_element());
         }
         if hi < n {
             children.push(div().h(px(ys[n] - ys[hi])).into_any_element());
@@ -1381,16 +1467,36 @@ impl Render for Editor {
         children.push(div().h(px((view_h * 0.5).max(0.0))).into_any_element());
         let squiggles = self.decorations(lo..hi, cx);
         let content = div().w_full().max_w(crate::ui::r(760.)).mx_auto().px_8().py_6().flex().flex_col().children(children);
+        self.perf.render_end = Some(Instant::now());
+        div()
+            .id("editor-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.scroll)
+            .child(EditorElement::new(cx.entity(), content.into_any_element(), decorations, squiggles, self.scroll.clone()))
+            .into_any_element()
+    }
+}
+
+impl Render for Editor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.perf.render_start = Some(Instant::now());
+        let theme = cx.theme().clone();
+        self.projection(cx);
+        self.find_matches(cx);
+        let find_bar = self.render_find_bar(cx);
+        let md = self.markdown();
         let suggest_popup = self.render_suggest(cx);
         let hover_popup = self.render_hover(&md, window, cx);
-        let caret_popup = if hover_popup.is_some() || suggest_popup.is_some() { None } else { self.render_caret_popup(&md, window, cx) };
+        let bars = self.render_bars(window, cx);
+        let caret_popup = if hover_popup.is_some() || suggest_popup.is_some() || self.bars.shown { None } else { self.render_caret_popup(&md, window, cx) };
         self.caret_popup_drawn = caret_popup.is_some();
         let editor = cx.entity();
         let menu_editor = editor.downgrade();
         let press_editor = editor.downgrade();
         let status = self.status.clone();
         let root = div().id("editor").key_context(CONTEXT).track_focus(&self.focus).size_full().flex().flex_col().bg(theme.background).text_color(theme.foreground);
-        self.perf.render_end = Some(Instant::now());
         let editor_view = Self::register_actions(root, cx)
             .on_mouse_down(MouseButton::Left, cx.listener(input::on_mouse_down))
             .on_mouse_move(cx.listener(|e, ev: &MouseMoveEvent, _, cx| {
@@ -1429,23 +1535,19 @@ impl Render for Editor {
                     .child(crate::touch::long_press_area(move |ev, window, cx| {
                         let _ = press_editor.update(cx, |e, cx| e.caret_for_menu(ev.start_position, window, cx));
                     }))
-                    .child(
-                        div()
-                            .id("editor-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .restrict_scroll_to_axis()
-                            .track_scroll(&self.scroll)
-                            .child(EditorElement::new(editor, content.into_any_element(), decorations, squiggles, self.scroll.clone())),
-                    )
+                    .child(element::NoteView::new(editor))
                     .child(div().absolute().inset_0().child(scrollbar(&self.scroll, self.scrollbar_wide, cx))),
             )
             .children(suggest_popup)
             .children(hover_popup)
             .children(caret_popup)
+            .children(bars)
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|e, ev: &MouseDownEvent, window, cx| e.caret_for_menu(ev.position, window, cx)),
+                cx.listener(|e, ev: &MouseDownEvent, window, cx| {
+                    e.dismiss_bar(cx); // the menu takes its place
+                    e.caret_for_menu(ev.position, window, cx)
+                }),
             )
             .context_menu(move |menu, _, cx| {
                 let mut menu = menu;
@@ -1496,13 +1598,16 @@ fn text_width(width: f32, scale: f32) -> f32 {
 }
 
 /// The y of each block's top in the scrolled content, then the y where the last one ends.
-fn block_tops(blocks: &[projection::ProjBlock], heights: &HashMap<u64, f32>, id_heights: &HashMap<u64, f32>, pad: f32) -> Vec<f32> {
+/// `own`: while the width changes, a block out of view keeps the height it was last drawn with,
+/// even if one with the same text (and hash) has been measured since.
+fn block_tops(blocks: &[projection::ProjBlock], heights: &HashMap<u64, f32>, id_heights: &HashMap<u64, f32>, own: bool, pad: f32) -> Vec<f32> {
     const EST: f32 = 30.0;
     let mut ys = Vec::with_capacity(blocks.len() + 1);
     let mut y = pad;
     for b in blocks {
         ys.push(y);
-        y += heights.get(&b.hash).or_else(|| id_heights.get(&b.id)).copied().unwrap_or(EST);
+        let (by_hash, by_id) = (heights.get(&b.hash), id_heights.get(&b.id));
+        y += if own { by_id.or(by_hash) } else { by_hash.or(by_id) }.copied().unwrap_or(EST);
     }
     ys.push(y);
     ys

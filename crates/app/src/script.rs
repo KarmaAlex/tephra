@@ -5,9 +5,10 @@
 //! Commands, one per line (`#` comments):
 //!   wait <ms>                 key <keystroke> [n]     type <text>
 //!   click <x> <y> [count]     drag <x1> <y1> <x2> <y2>
-//!   scroll <dy>               state                   shot <path.png>     quit
+//!   scroll <dy> [x y]         state                   shot <path.png>     quit
 //!   resize <w> <h>             ws-root (the open vault, or none)
 //!   bounds <key>              where a probed element is drawn (see [`probe`])
+//!   shown <key>…               which of these probed elements a new frame draws
 //!   popup                      the caret popup (inline math preview) of the active editor
 //!   plugin-set <id> <key> <json>   change a plugin setting (the plugin reloads)
 //!   ws-sort <order>            file list order (Obsidian's ids: alphabetical, byModifiedTime…)
@@ -31,6 +32,8 @@
 //!   pinch <x> <y> <from> <to>  two fingers centred there, their distance going from-to
 //!   graph-view                 the graph's scale and pan
 //!   ws-scroll                  the active editor's scroll offset
+//!   watch <offset>             from now on notes, in every frame drawn, the text width and where
+//!                             that document offset is; `watched` prints them as width:y
 //!   mark <path>                creates that file, telling the shell the script got this far
 //!   waittext <text>            until the active editor's text contains it
 //!   waitgraph                  until the last opened graph's layout has settled
@@ -47,6 +50,14 @@ use crate::editor::Editor;
 #[derive(Default)]
 pub struct Probes(pub std::collections::HashMap<String, Bounds<Pixels>>);
 impl Global for Probes {}
+
+/// What `watch` records: the text width and the y of `offset`, once per frame.
+pub struct Watched {
+    pub offset: usize,
+    pub frames: Vec<(f32, f32)>,
+}
+
+impl Global for Watched {}
 
 /// Records the bounds of its parent (which must be `relative`) under `key`, for scripts that
 /// click or drag things whose position depends on layout. Nothing outside scripted runs.
@@ -350,6 +361,15 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                         None => println!("BOUNDS {} none", rest.trim()),
                     }
                 }
+                "shown" => {
+                    let _ = handle.update(cx, |_, w, cx| {
+                        cx.global_mut::<Probes>().0.clear();
+                        w.refresh();
+                    });
+                    cx.background_executor().timer(Duration::from_millis(80)).await;
+                    let drawn: Vec<&str> = cx.update(|cx| rest.split_whitespace().filter(|k| cx.global::<Probes>().0.contains_key(*k)).collect());
+                    println!("SHOWN {}", if drawn.is_empty() { "none".into() } else { drawn.join(" ") });
+                }
                 "clickk" => {
                     let mut parts = rest.split_whitespace();
                     let k = parts.next().unwrap_or("");
@@ -427,8 +447,14 @@ pub fn start(editor: Option<Entity<Editor>>, ws: Option<WeakEntity<crate::worksp
                 "scroll" => {
                     let _ = handle.update(cx, |_, w, cx| {
                         let center = point(w.viewport_size().width / 2., w.viewport_size().height / 2.);
+                        let center = if num(1) > 0.0 { point(px(num(1)), px(num(2))) } else { center };
                         w.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: center, delta: ScrollDelta::Pixels(point(px(0.), px(-num(0)))), ..Default::default() }), cx);
                     });
+                }
+                "watch" => cx.update(|cx| cx.set_global(Watched { offset: num(0) as usize, frames: Vec::new() })),
+                "watched" => {
+                    let frames = cx.update(|cx| std::mem::take(&mut cx.global_mut::<Watched>().frames));
+                    println!("WATCHED {}", frames.iter().map(|(w, y)| format!("{w:.0}:{y:.0}")).collect::<Vec<_>>().join(" "));
                 }
                 "pos" => {
                     // pos <offset>: screen position of a document offset, without moving the caret

@@ -174,6 +174,73 @@ pub fn frontmatter_list(fm: &str, keys: &[&str]) -> Vec<String> {
     out
 }
 
+/// The properties in YAML frontmatter, in order, each with its values: none for an empty
+/// property, several for a list. None if any of it goes beyond `name: value` and plain lists
+/// (nested maps, comments, multi-line text), so that nothing is silently left out.
+pub fn properties(fm: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut in_list = false;
+    for line in fm.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
+        if let Some(item) = line.trim_start().strip_prefix("- ") {
+            let item = item.trim();
+            let (_, values) = out.last_mut().filter(|_| in_list)?;
+            values.push(scalar(item)?);
+            continue;
+        }
+        if line.starts_with([' ', '\t']) {
+            return None;
+        }
+        let (key, value) = line.split_once(':')?;
+        if key.is_empty() || key.starts_with(['#', '-', '?', '{', '[']) || !(value.is_empty() || value.starts_with(' ')) {
+            return None;
+        }
+        let value = value.trim();
+        in_list = value.is_empty();
+        let values = if value.is_empty() {
+            Vec::new()
+        } else if value.starts_with("[[") {
+            vec![value.to_string()]
+        } else if let Some(list) = value.strip_prefix('[') {
+            let list = list.strip_suffix(']')?;
+            split_list(list).into_iter().map(str::trim).filter(|v| !v.is_empty()).map(scalar).collect::<Option<_>>()?
+        } else {
+            vec![scalar(value)?]
+        };
+        out.push((key.trim().to_string(), values));
+    }
+    Some(out)
+}
+
+/// A YAML value without its quotes; None if it isn't plain text.
+fn scalar(v: &str) -> Option<String> {
+    for q in ['"', '\''] {
+        if let Some(rest) = v.strip_prefix(q) {
+            return rest.strip_suffix(q).filter(|t| !t.contains(q)).map(str::to_string);
+        }
+    }
+    (!v.starts_with(['|', '>', '{', '&', '*', '!', '#']) && !v.contains(": ") && !v.contains(" #")).then(|| v.to_string())
+}
+
+/// Splits at the commas outside quotes.
+fn split_list(list: &str) -> Vec<&str> {
+    let mut quote = None;
+    list.split(move |c| match quote {
+        Some(q) => {
+            if c == q {
+                quote = None;
+            }
+            false
+        }
+        None => {
+            if c == '"' || c == '\'' {
+                quote = Some(c);
+            }
+            c == ','
+        }
+    })
+    .collect()
+}
+
 /// The note's `cssclasses` (and the older `cssclass`), from its frontmatter.
 pub fn cssclasses(text: &str) -> Vec<String> {
     let t = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -648,6 +715,19 @@ mod tests {
         assert_eq!(get("Dst.md").as_deref(), Some("dst [[Dst|alias]]\n"));
         assert_eq!(get("Other.md").as_deref(), Some("[[Dst#^b1]] ![[Dst]] [[Dst]]\n"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn properties_of_plain_frontmatter() {
+        let p = |t: &str| properties(t).map(|v| v.into_iter().map(|(k, v)| (k, v.join("|"))).collect::<Vec<_>>());
+        let of = |v: &[(&str, &str)]| Some(v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+        assert_eq!(p("tags: [a, \"b, c\"]\ndue: 2026-12-22\nsource: \"[[Note]]\"\r\n"), of(&[("tags", "a|b, c"), ("due", "2026-12-22"), ("source", "[[Note]]")]));
+        assert_eq!(p("aliases:\n  - One\n- Two\n\nempty:"), of(&[("aliases", "One|Two"), ("empty", "")]));
+        assert_eq!(p("url: https://example.org/a:b"), of(&[("url", "https://example.org/a:b")]));
+        assert_eq!(p(""), of(&[]));
+        for complex in ["a:\n  b: c", "# note\na: b", "a: |\n  text", "a: {b: c}", "- a", "a: b # note", "text", "a: 'it''s'"] {
+            assert_eq!(p(complex), None, "{complex}");
+        }
     }
 
     #[test]

@@ -110,9 +110,9 @@ plugin state, `hotkeys.json`, `workspace.json` layout). Per user:
 ### Logs
 
 Each session writes `logs/latest.log` in the per-user folder; earlier sessions' logs are named
-after the time they began (`2026-12-15_14-36-01.log`). Settings → Logging sets the level
-(errors, warnings, info or debug; info by default) and how many past logs are kept (1 to 30,
-5 by default). `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run, and
+after the time they began (`2026-12-15_14-36-01.log`). Settings → Advanced sets the level
+(errors, warnings, info or debug; info by default) and how many past logs are kept (5 by
+default). `TEPHRA_LOG_LEVEL=error|warn|info|debug` overrides the level for one run, and
 `TEPHRA_LOG=<file>` logs to another file. Logs contain file names and paths, never note text.
 
 ## Documentation

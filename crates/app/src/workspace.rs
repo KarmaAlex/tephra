@@ -14,8 +14,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::tab::{Tab as TabButton, TabBar};
-use gpui_kit::component::tree::{tree, TreeItem, TreeState};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _};
+use gpui_kit::component::tree::{TreeItem, TreeState};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
@@ -30,7 +30,9 @@ use crate::plugins::{run_action, MenuTarget, PluginHost};
 use crate::workspace_state::{Direction, Leaf, Node, Saved};
 
 mod chrome;
+mod file_tree;
 mod history;
+mod widths;
 
 use history::{History, Place};
 
@@ -213,6 +215,9 @@ pub struct Workspace {
     /// they open over it, one at a time, as `overlay`.
     sidebar: bool,
     overlay: Option<Side>,
+    /// The sidebars' widths, and the edge being dragged to change one.
+    side_widths: widths::SideWidths,
+    side_drag: Option<widths::SideDrag>,
     /// The window's width and each pane's, at 100% interface scale, when they were last drawn.
     width: f32,
     pane_widths: Rc<RefCell<HashMap<usize, f32>>>,
@@ -295,6 +300,8 @@ impl Workspace {
             menu_target: Rc::default(),
             sidebar: true,
             overlay: None,
+            side_widths: Default::default(),
+            side_drag: None,
             width: f32::from(window.viewport_size().width) / crate::theme::ui_scale(cx),
             pane_widths: Rc::default(),
             focus_mode: None,
@@ -441,13 +448,19 @@ impl Workspace {
 
     /// Renders one plugin view, handing over a pending argument.
     fn render_view(&mut self, v: &crate::plugins::SidebarView, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut ctx = self.view_ctx(v.side, cx);
+        ctx.arg = self.view_args.remove(&v.id);
+        (v.render)(&ctx, window, cx)
+    }
+
+    /// What a view on `side` is given, without an argument.
+    fn view_ctx(&self, side: Side, cx: &mut Context<Self>) -> ViewCtx {
         let editor = self.active_editor();
         let active_note = editor.as_ref().and_then(|e| {
             let p = e.read(cx).path.clone();
             self.inside_vault(&p).then(|| self.rel(&p))
         });
-        let ctx = ViewCtx { editor, workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note, arg: self.view_args.remove(&v.id) };
-        (v.render)(&ctx, window, cx)
+        ViewCtx { editor, workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note, arg: None, width: self.side_width(side) }
     }
 
     /// Focus mode: only the note you're on (no sidebars, tab rows, header, other
@@ -921,6 +934,7 @@ impl Workspace {
         self.left_view = s("leftView");
         self.right_view = s("rightView");
         self.sidebar = v.get("leftSidebar").and_then(|x| x.as_bool()).unwrap_or(true);
+        self.side_widths = widths::SideWidths::from_json(&v);
         self.right_sidebar = v.get("rightSidebar").and_then(|x| x.as_bool()).unwrap_or(false);
         self.recent = v.get("recent").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         self.saved = Some(Saved {
@@ -941,6 +955,7 @@ impl Workspace {
             "rightSidebar": self.right_sidebar, "rightView": self.right_view,
             "recent": self.recent,
         });
+        self.side_widths.write_json(&mut v);
         // the panes and their tabs, when anything is open (an empty window has nothing to save)
         if let Some(main) = self.node_of_layout(&self.layout, cx) {
             v["main"] = crate::workspace_state::to_json(&main);
@@ -1978,13 +1993,14 @@ impl Workspace {
         let drop_bg = cx.theme().primary.opacity(0.12);
         v_flex()
             .size_full()
-            .px(crate::ui::r(6.))
+            .px(crate::ui::r(10.))
             .child({
                 let root_target = self.menu_target.clone();
-                // right-click on empty space (below the items, or the strip at the bottom):
+                // right-click on empty space (below the items, also at the end of a long list):
                 // the vault root
                 div()
                     .id("file-list")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
@@ -1993,7 +2009,7 @@ impl Workspace {
                     .on_drag_move::<TreeDrag>(cx.listener(|ws, ev: &DragMoveEvent<TreeDrag>, _, cx| ws.drag_moved(ev, cx)))
                     .on_drop(cx.listener(|ws, d: &TreeDrag, window, cx| ws.dropped(d, window, cx)))
                     .child(
-                    tree(&self.tree, move |ix, entry, selected, _w, cx| {
+                    file_tree::file_tree(&self.tree, crate::ui::r(LIST_END), move |ix, entry, selected, cx| {
                         let item = entry.item();
                         let id = item.id.to_string();
                         let folder = entry.is_folder();
@@ -2003,10 +2019,10 @@ impl Workspace {
                         } else if conflict {
                             IconName::TriangleAlert
                         } else {
-                            IconName::File
+                            IconName::FileText
                         };
                         let theme = cx.theme();
-                        let (fg, muted, warn) = (theme.foreground, theme.muted_foreground, theme.warning);
+                        let (fg, muted, link, warn) = (theme.foreground, theme.muted_foreground, theme.link, theme.warning);
                         let weak = weak.clone();
                         let path = root.join(&id);
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
@@ -2016,12 +2032,12 @@ impl Workspace {
                         let rows = rows.clone();
                         let row_id = id.clone();
                         let row = h_flex()
-                            .gap(crate::ui::r(7.))
+                            .gap(crate::ui::r(8.))
                             .text_size(crate::ui::r(13.5))
                             .text_color(if conflict { warn } else { fg })
                             // a second sign besides the row's colour
-                            .when(selected && !folder, |d| d.font_weight(FontWeight::SEMIBOLD))
-                            .child(Icon::new(icon).small().when(!conflict, |i| i.text_color(muted)))
+                            .when(selected && !folder, |d| d.font_weight(FontWeight::MEDIUM))
+                            .child(Icon::new(icon).small().when(!conflict, |i| i.text_color(if selected && !folder { link } else { muted })))
                             .child(item.label.clone())
                             .when(conflict, |d| d.child(div().text_xs().child("sync conflict")));
                         // notes preview on (Ctrl+)hover, like Obsidian's file explorer
@@ -2034,11 +2050,11 @@ impl Workspace {
                         ListItem::new(ix)
                             .relative()
                             .w_full()
-                            .h(crate::ui::r(28.))
+                            .h(crate::ui::r(29.))
                             .rounded(crate::ui::r(6.))
                             .py_0()
                             .px_2()
-                            .pl(crate::ui::r(17. * entry.depth() as f32 + 8.))
+                            .pl(crate::ui::r(16. * entry.depth() as f32 + 8.))
                             .child(row)
                             // an overlay, so it shows over the selected row's colour too
                             .when(highlighted, |li| li.child(div().absolute().top_0().left_0().size_full().bg(drop_bg)))
@@ -2071,8 +2087,7 @@ impl Workspace {
                                     });
                                 })
                             })
-                    })
-                    .context_menu(move |_ix, entry, menu, _w, cx| {
+                    }, move |entry, menu, cx| {
                         let id = entry.item().id.to_string();
                         let folder = entry.is_folder();
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
@@ -2098,11 +2113,10 @@ impl Workspace {
                             }));
                         }
                         menu
-                    })
-                    .flex_1(),
+                    }, cx),
                     )
                     .child(crate::touch::vertical_scroll_area())
-                    .child(div().relative().h(px(48.)).flex_none().children(crate::script::probe(|| "tree:end".to_string(), cx)))
+                    .children(cx.has_global::<crate::script::Probes>().then(|| div().absolute().left_0().right_0().bottom_0().h(crate::ui::r(LIST_END)).children(crate::script::probe(|| "tree:end".to_string(), cx))))
                     .context_menu(move |menu, _, _| {
                         *root_target.borrow_mut() = None;
                         menu.menu("New note", Box::new(NewNote)).menu("New folder", Box::new(NewFolder))
@@ -2159,7 +2173,7 @@ impl Workspace {
             .children(header)
             .when(focused && editor.as_ref().is_some_and(|e| !e.read(cx).plain), |d| {
                 let slots: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.toolbars.iter().map(|(_, t)| t.clone()).collect()).unwrap_or_default();
-                let ctx = ViewCtx { editor: editor.clone(), workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note: editor.as_ref().map(|e| self.rel(&e.read(cx).path)), arg: None };
+                let ctx = ViewCtx { editor: editor.clone(), workspace: WorkspaceHandle(cx.entity().downgrade()), vault: self.vault.clone(), active_note: editor.as_ref().map(|e| self.rel(&e.read(cx).path)), arg: None, width: self.pane_width(id) };
                 d.children(slots.iter().filter(|t| t.shown).map(|t| (t.render)(&ctx, _window, cx)))
             })
             .child(match current {
@@ -2198,6 +2212,7 @@ impl Render for Workspace {
         let panes = self.render_layout(&layout, window, cx);
         let left = self.docked(Side::Left, window, cx);
         let right = self.docked(Side::Right, window, cx);
+        let edges: Vec<AnyElement> = [(Side::Left, left.is_some()), (Side::Right, right.is_some())].into_iter().filter(|(_, shown)| *shown).map(|(s, _)| self.side_edge(s, cx)).collect();
         let overlay = self.render_overlay(window, cx);
         let status = if self.focus_mode.is_some() { None } else { self.render_status_line(cx) };
         let preview = self.render_preview(window, cx);
@@ -2281,10 +2296,15 @@ impl Render for Workspace {
             .children(left)
             .child(v_flex().flex_1().min_w_0().h_full().child(div().flex_1().min_h_0().flex().child(panes)).children(status))
             .children(right)
+            .children(edges)
             .children(overlay)
+            .children(self.side_drag_listener(cx))
             .children(preview)
     }
 }
+
+/// Empty space after the last file, to right-click and drop on (at 100% interface scale).
+const LIST_END: f32 = 48.0;
 
 /// What follows the pointer while a file or folder is dragged.
 struct TreeChip {

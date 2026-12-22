@@ -49,10 +49,14 @@ crates/app     tephra — the GPUI app
                             maps document+selection to a BlockNode tree whose text leaves
                             hold Text / Hidden / Atom segments; constructs intersecting the
                             caret reveal their source; blocks are cached by (text, reveal),
-                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar
+                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar,
+                            bars.rs places the popup at the selection and the + on empty lines
                workspace.rs the window: panes and tabs, file operations, the watcher
                workspace/   chrome.rs: sidebars, tab row, note header, status line;
-                            history.rs: Back and Forward per tab
+                            history.rs: Back and Forward per tab; widths.rs: resizing the sidebars;
+                            file_tree.rs: the file list
+               settings_ui.rs  the settings window: its pages and search; settings_row.rs: the
+                            rows every page and plugin is built from
                math.rs      RaTeX (native KaTeX port) rasterised at device scale, cached
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
@@ -65,7 +69,7 @@ crates/app     tephra — the GPUI app
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
                logging.rs   levelled log, one file per session in `logs/` of the per-user config
-                            folder, past ones rotated; level and count in Settings → Logging
+                            folder, past ones rotated; level and count in Settings → Advanced
                touch.rs     touchscreens: feeds GPUI's gesture recogniser from `wl_touch` (its
                             Linux backend has none) and adds two-finger pinch; helpers for
                             elements that handle drags or long presses themselves

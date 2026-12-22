@@ -64,6 +64,7 @@ body {
   --background-secondary: var(--color-base-20);
   --background-secondary-alt: var(--color-base-05);
   --background-modifier-border: var(--color-base-30);
+  --menu-background: var(--background-secondary);
   --background-modifier-border-hover: var(--color-base-35);
   --text-normal: var(--color-base-100);
   --text-muted: var(--color-base-70);
@@ -82,10 +83,12 @@ body {
   --blockquote-border-thickness: 2px;
   --hr-color: var(--background-modifier-border);
   --hr-thickness: 2px;
+  --checklist-done-decoration: line-through;
   --table-border-width: 1px;
   --table-border-color: var(--background-modifier-border);
   --table-header-background: transparent;
   --table-header-weight: 600;
+  --table-column-border-width: var(--table-border-width);
   --table-white-space: normal;
   --font-text-size: 16px;
   --h1-size: 1.618em; --h2-size: 1.462em; --h3-size: 1.318em; --h4-size: 1.188em; --h5-size: 1.076em; --h6-size: 1em;
@@ -504,6 +507,12 @@ impl Swatch {
     }
 }
 
+/// A theme's name where there is little room: the flavour is left out, because the light variant
+/// has another one.
+pub fn short_name(theme: &str) -> &str {
+    theme.strip_suffix(" Macchiato").unwrap_or(theme)
+}
+
 /// An installed theme file as it was read: its path, when it was modified, and the mode.
 type SwatchKey = (PathBuf, Option<std::time::SystemTime>, bool);
 
@@ -630,6 +639,7 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
     let accent_hover = c("--interactive-accent-hover");
     let on_accent = c("--text-on-accent");
     let tab_active = c("--tab-background-active");
+    let menu = c("--menu-background");
     let scale = ui_scale(cx);
     Theme::update(cx, |th| {
         // the rem size: every rem-based size (text, buttons, our layout) follows the UI scale
@@ -657,7 +667,7 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         set(&mut k.tab_active, tab_active.or(bg));
         set(&mut k.tab_active_foreground, fg);
         set(&mut k.tab_foreground, muted);
-        set(&mut k.popover, bg);
+        set(&mut k.popover, menu.or(bg));
         set(&mut k.popover_foreground, fg);
         set(&mut k.primary, accent);
         set(&mut k.primary_hover, accent_hover.or(accent));
@@ -673,12 +683,17 @@ pub fn apply(window: Option<&Window>, cx: &mut App) {
         // list rows paint these at full opacity in both modes, unlike ghost buttons
         let row = hover.map(|h| button_hover(h, false));
         set(&mut k.list_hover, row);
-        set(&mut k.list_active, row);
-        set(&mut k.sidebar_accent, row);
+        let chosen = accent.map(|a| a.opacity(0.18));
+        set(&mut k.list_active, chosen);
+        set(&mut k.sidebar_accent, chosen);
         set(&mut k.sidebar_accent_foreground, fg);
         set(&mut k.muted, bg2);
         set(&mut k.secondary, bg2);
         set(&mut k.secondary_foreground, fg);
+        set(&mut k.button_foreground, fg);
+        set(&mut k.button_secondary_foreground, fg);
+        // a button whose menu is open
+        set(&mut k.secondary_active, accent.map(|a| a.opacity(0.22)));
         set(&mut k.switch, faint);
         // the slider's track and its handle's hover ring in one colour (a band of the old
         // track colour showed as a gap between handle and ring)
@@ -767,12 +782,19 @@ fn compute_text_style(cx: &App, classes: &[String]) -> (TextViewStyle, f32, Hsla
     let width = t.length("--table-border-width", dark, classes, body).unwrap_or(1.0);
     let border = if width <= 0.0 { gpui_kit::transparent_black() } else { c("--table-border-color").unwrap_or(s.border()) };
     let w: AbsoluteLength = px(width.max(0.0)).into();
+    // without lines between columns there is no frame either, only a line under each row
+    let columns = t.length("--table-column-border-width", dark, classes, body).unwrap_or(width) > 0.0;
+    let around: AbsoluteLength = if columns { w } else { px(0.).into() };
     let mut table = StyleRefinement::default();
-    table.border_widths = EdgesRefinement { top: Some(w), right: Some(w), bottom: Some(w), left: Some(w) };
+    table.background = Some(gpui_kit::transparent_black().into());
+    table.border_widths = EdgesRefinement { top: Some(around), right: Some(around), bottom: Some(w), left: Some(around) };
     table.border_color = Some(border);
+    if let Some(size) = t.length("--table-text-size", dark, classes, body) {
+        table.text.font_size = Some(px(size).into());
+    }
     s = s.with_table(table).with_border(border);
     let mut cell = StyleRefinement::default();
-    cell.border_color = Some(border);
+    cell.border_color = Some(if columns { border } else { gpui_kit::transparent_black() });
     if t.var("--table-white-space", dark, classes).as_deref() == Some("nowrap") {
         cell.text.white_space = Some(WhiteSpace::Nowrap);
     }
@@ -785,9 +807,22 @@ fn compute_text_style(cx: &App, classes: &[String]) -> (TextViewStyle, f32, Hsla
     if let Some(w) = t.var("--table-header-weight", dark, classes).and_then(|w| w.trim().parse::<f32>().ok()) {
         head.text.font_weight = Some(FontWeight(w));
     }
+    if let Some(color) = c("--table-header-color") {
+        head.text.color = Some(color);
+    }
+    if let Some(size) = t.length("--table-header-size", dark, classes, body) {
+        head.text.font_size = Some(px(size).into());
+    }
     s = s.with_table_head(head);
     let highlight = c("--text-highlight-bg").unwrap_or(cx.theme().yellow.opacity(0.35));
     (s, body, highlight)
+}
+
+/// Whether finished tasks are struck through.
+pub fn strike_done(cx: &App, classes: &[String]) -> bool {
+    use gpui_kit::component::ActiveTheme as _;
+    let decoration = cx.try_global::<ThemeCss>().and_then(|t| t.var("--checklist-done-decoration", cx.theme().is_dark(), classes));
+    decoration.is_none_or(|d| d.contains("line-through"))
 }
 
 /// Colour and thickness of `---` rules.
@@ -951,9 +986,15 @@ mod tests {
                     }
                     need(format!("control outlines on the {name}"), c("--background-modifier-border-hover"), bg, 3.);
                     need(format!("focus ring on the {name}"), c("--interactive-accent"), bg, 3.);
-                    // a hovered or selected row, as `apply` strengthens it
+                    // hovered and selected rows, as `apply` draws them
                     let row = over(c("--background-modifier-hover"), 1.5, bg);
                     need(format!("text on a hovered row of the {name}"), text, row, 4.5);
+                    let chosen = over(c("--interactive-accent"), 0.18, bg);
+                    need(format!("text on a selected row of the {name}"), text, chosen, 4.5);
+                    need(format!("a selected row's icon on the {name}"), c("--link-color"), chosen, 3.);
+                }
+                for v in ["--text-normal", "--text-muted"] {
+                    need(format!("{v} on a menu"), c(v), c("--menu-background"), 4.5);
                 }
                 need("text on code".into(), text, c("--code-background"), 4.5);
                 for v in ["--interactive-accent", "--interactive-accent-hover"] {
@@ -964,7 +1005,7 @@ mod tests {
                 }
                 for kind in CALLOUTS {
                     let title = c(&format!("--callout-{kind}"));
-                    need(format!("{kind} callout title"), title, over(title, 0.1, page), 4.5);
+                    need(format!("{kind} callout title"), title, over(title, 0.12, page), 4.5);
                 }
             }
         }

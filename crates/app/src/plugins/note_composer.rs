@@ -32,7 +32,8 @@ impl NoteComposer {
                 id: "note-composer",
                 name: "Note composer",
                 version: "0.1.0",
-                description: "Merge notes, and extract the selection or a heading's section into a new note; links follow.",
+                description: "Merge notes, extract sections.",
+                group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec {

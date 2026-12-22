@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The editing toolbar's layout edited in the app, and its colour pickers.
 # - Settings opens at the toolbar's page from the command and from the bar's right-click menu.
-# - Dragging rows reorders them and moves them into a menu; a command dragged in from the
-#   list lands where it is dropped; + adds at the end; × removes. The bar follows at once.
-# - Picking a colour colours the selection and becomes the button's colour; the button
-#   then toggles it.
+# - Dragging buttons reorders them and moves them into a menu; a command dragged in from the
+#   list lands where it is dropped, a click adds it at the end; Remove takes out the chosen
+#   button. The popup keeps its own layout.
+# - Picking a colour makes it the button's; the button then puts it on the selection and
+#   takes it off.
 # - The layout and colours are saved in .tephra; .obsidian is never written.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -31,13 +32,15 @@ SUM=$(sha256sum "$TMP/.obsidian/plugins/editing-toolbar/data.json")
 printf 'word here\nnext\n' > "$TMP/n.md"
 cat > "$TMP/t.script" <<'SCRIPT'
 wait 800
+resize 1280 1000
+wait 300
 # the bar's right-click menu opens Settings at the toolbar's page
 rclickk toolbar
 wait 300
 key down
 key enter
 wait 600
-bounds tb-row:0
+shown arrange:toolbar
 key escape
 wait 300
 # the command does too
@@ -45,20 +48,28 @@ key ctrl-p
 type customise toolbar
 key enter
 wait 600
-scroll 400
+clickk arrange:toolbar
 wait 300
 # italic before bold; bold into the headings menu, before Heading 1
-dragk tb-row:1 tb-row:0 -6
+dragk tb-item:1 tb-item:0
 wait 300
-dragk tb-row:1 tb-row:2.0 -6
+clickk tb-item:2
 wait 300
-# a command from the list into the menu's end, another at the toolbar's end with +
-dragk tb-cmd:toggle-highlight tb-end:1
+dragk tb-item:1 tb-item:2.0
 wait 300
-clickk tb-add-probe:toggle-strikethrough
+# a command from the list into the menu's end, another at the toolbar's end with a click
+clickk tb-item:1
+wait 300
+dragk tb-chip:toggle-highlight tb-end:1
+wait 300
+clickk tb-item:1
+wait 300
+clickk tb-chip:toggle-strikethrough
 wait 300
 # remove the unavailable Format Brush
-clickk tb-remove-probe:2
+clickk tb-item:2
+wait 300
+clickk tb-remove
 wait 300
 key escape
 wait 300
@@ -68,26 +79,26 @@ key ctrl-home
 key shift-ctrl-right
 clickk tb-picker:cMenuFontColor
 wait 400
-clickk tb-picker:cMenuFontColor 63 79
+clickk tb-swatch:cMenuFontColor:2
 wait 300
 state
 # the picker only changed the button's colour: the button applies it, again removes it
-clickk tb-picker:cMenuFontColor -22
+clickk tb:change-font-color
 wait 300
 state
-clickk tb-picker:cMenuFontColor -22
+clickk tb:change-font-color
 wait 300
 state
-clickk tb-picker:cMenuFontColor -22
+clickk tb:change-font-color
 wait 300
 key ctrl-s
 wait 1200
 quit
 SCRIPT
-OUT=$(TEPHRA_SCRIPT="$TMP/t.script" timeout 40 target/release/tephra "$TMP/n.md" | grep -E "^(STATE|BOUNDS|DRAGK|CLICKK)")
+OUT=$(TEPHRA_SCRIPT="$TMP/t.script" timeout 40 target/release/tephra "$TMP/n.md" | grep -E "^(STATE|SHOWN|DRAGK|CLICKK)")
 echo "$OUT"
 fail() { echo "ui-toolbar-layout: $1"; exit 1; }
-grep -qE '^BOUNDS tb-row:0 [0-9]' <<<"$OUT" || fail "right-click menu didn't open the toolbar settings"
+grep -qx 'SHOWN arrange:toolbar' <<<"$OUT" || fail "right-click menu didn't open the toolbar settings"
 grep -qE 'DRAGK|CLICKK' <<<"$OUT" && fail "an element wasn't on screen"
 SAVED="$TMP/.tephra/plugins/editing-toolbar.json"
 [ -f "$SAVED" ] || fail "nothing saved in .tephra"

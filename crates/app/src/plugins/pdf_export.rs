@@ -581,7 +581,8 @@ impl PdfExport {
                 id: "pdf-export",
                 name: "PDF export",
                 version: "0.1.0",
-                description: "Export a note to PDF (Typst): page header and numbers, bookmarks from headings, vector math, a preview before saving.",
+                description: "With page numbers and bookmarks.",
+                group: PluginGroup::Export,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "pageSize", label: "Page size", description: "", kind: SettingKind::Choice(papers), default: Value::from(paper) },

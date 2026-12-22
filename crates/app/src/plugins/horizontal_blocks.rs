@@ -378,9 +378,9 @@ fn eid(what: &str, i: usize) -> ElementId {
 }
 
 thread_local! {
-    /// Each block's laid-out width by id (last frame). Kept across plugin reloads, so a
-    /// settings change doesn't lay columns out from a guess.
-    static BLOCK_W: RefCell<HashMap<String, f32>> = RefCell::default();
+    /// Each block's laid-out width by id, and the text width of the note then (last frame). Kept
+    /// across plugin reloads, so a settings change doesn't lay columns out from a guess.
+    static BLOCK_W: RefCell<HashMap<String, (f32, f32)>> = RefCell::default();
 }
 
 /// A top-level block's width before it has been drawn: the editor's text column (the pane
@@ -480,7 +480,9 @@ impl CodeBlockRenderer for Columns {
         // each column's text width, worked out before layout: images are sized from it, and a
         // width measured afterwards would draw them at the wrong size for a frame
         let measured = BLOCK_W.with(|m| m.borrow().get(&id).copied());
-        let total = measured.unwrap_or_else(|| editor_text_width(cx));
+        // what surrounds a block (a callout, a list) keeps its width when the note's changes
+        let text_w = editor_text_width(cx);
+        let total = measured.map_or(text_w, |(w, then)| w + text_w - then);
         let text_ws = text_widths(total, &widths, s);
 
         let mut children: Vec<AnyElement> = Vec::with_capacity(2 * n);
@@ -552,7 +554,7 @@ impl CodeBlockRenderer for Columns {
             .overflow_hidden()
             .shadow_sm()
             .gap(px(s.block_gap))
-            .child(measure(move |w| BLOCK_W.with(|m| m.borrow_mut().insert(bid, w))))
+            .child(measure(move |w| BLOCK_W.with(|m| m.borrow_mut().insert(bid, (w, text_w)).map(|(w, _)| w))))
             .children(children);
         if drag.is_some() {
             root = root.child(self.drag_listener());
@@ -833,7 +835,8 @@ impl HorizontalBlocks {
                 id: ID,
                 name: "Horizontal blocks",
                 version: "1.1.1",
-                description: "Side-by-side, resizable columns from ```horizontal / ```hblock blocks split at --- lines (compatible with the Horizontal Blocks community plugin).",
+                description: "Side-by-side columns.",
+                group: PluginGroup::Writing,
                 enabled_by_default: false,
                 settings,
                 code_languages: &["horizontal", "hblock"],

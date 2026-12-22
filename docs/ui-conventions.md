@@ -27,18 +27,25 @@ follow this document yet. New code follows the document. When you close a gap, r
 | Left sidebar, middle | Files, Bookmarks, Tags: ways to find a note | Anything about the open note |
 | Left sidebar, bottom | Today, Graph, Settings: labelled destinations | Settings such as the theme |
 | Tab row | Sidebar toggles, Back and Forward, tabs | Formatting |
-| Note header | Folder and note name, save state, toolbar toggle, Edit / Read / Source, note menu | Actions on the whole vault |
+| Note header | Folder and note name, toolbar toggle, Edit / Read / Source, note menu | Actions on the whole vault |
 | Toolbar | Formatting, only when the user turns it on | Navigation |
 | Right sidebar | Outline, Links, Graph: views of the open note | Vault-wide views |
 | Status line | Word and character count, and what plugins report | Buttons |
 
 - **Sidebar tabs are one short word**, and views of the same kind share a tab: Links holds backlinks
   and outgoing links. Text search has no tab; it opens over the tabs with a button to go back.
+- **Outline shows the linked mentions under the headings**, so the two things people look up most
+  about a note share a panel. The Links tab counts them.
+- **The active tab joins the note below it.** No gap or line comes between them.
+- **Saving is automatic, so only its absence shows:** a dot after the name in the tab while there are
+  unsaved changes. Nothing says "Saved".
 - **Tabs and history are separate.** Tabs are switched by clicking or with Ctrl+Tab. Back and
   Forward (Alt+Left, Alt+Right) step through the notes visited in the current tab, because
   following a link replaces the note shown there.
 - **The status line describes the selection when there is one**, and otherwise the whole note.
   Counts name their unit: "138 words", "1,083 characters".
+- **Properties are chips above the text.** Tags search for themselves, the rest open the source at
+  their line. Frontmatter too complex for chips stays source.
 - **A panel can be hidden and resized**, and the app remembers both.
 
 ### Widths
@@ -53,6 +60,12 @@ as much as a small window does.
 | Under 720 px | The note; both sidebars open over it |
 | Phone | One screen at a time, with a bottom bar |
 
+- Sidebars are 264 px (left) and 300 px (right) wide until the user drags their edge or runs the
+  commands to widen and narrow them, from 220 to 560 px. The note beside them keeps at least
+  400 px. A narrower window shows less of a sidebar without changing the width that was chosen.
+- The window can't be made smaller than 640 × 480 px (`MIN_WINDOW` in `main.rs`).
+- A list uses the full height it has. Empty space after its last row, for a right-click or a drop,
+  scrolls with the rows.
 - Text lines stop at 720 px, however wide the window is.
 - Buttons that don't fit move into the last menu of their row. They are never cut off, and a
   toolbar never wraps onto a second line.
@@ -73,8 +86,9 @@ as much as a small window does.
 
 ## Settings
 
-- **Pages:** Editor, Toolbar, Appearance, Files and links, Shortcuts, Plugins, About. A new page
-  needs a subject that fits none of these. Logging belongs in About.
+- **Pages:** Editor, Toolbar, Appearance, Files and links, Shortcuts, Plugins, Advanced, About.
+  A new page needs a subject that fits none of these. Logs and other debugging options go in
+  Advanced.
 - **A plugin never adds a page to the list.** Its settings open from the gear beside its switch,
   as "Plugins / Daily notes".
 - **Rows:** title and short description on the left, control in one fixed-width column on the
@@ -98,8 +112,10 @@ as much as a small window does.
 
 - **Nothing is reachable only by right-click, drag or hover.** Touch has none of them. Offer the
   same action in a visible menu.
-- **Toggles that are on** get the accent tint and a second sign, such as a border or bolder text.
-  Use `ui::toggled`.
+- **Toggles that are on** get the accent tint (`ui::toggled`). In a segmented control the chosen
+  item is raised and in medium weight (`ui::segment`).
+- **Rows of a sidebar list** come from `ui::list_row`: the current one has the accent tint and medium
+  weight.
 - **Disabled controls** stay in place and their tooltip says why. Hide a control only when it can
   never apply.
 - **Dialogs** are for decisions and for settings. Confirm only what can't be undone; otherwise do
@@ -139,6 +155,7 @@ swatches in colour pickers.
 |---|---|---|
 | Page | Note background | `--background-primary` |
 | Side | Sidebars, tab row | `--background-secondary` |
+| Raised | Menus, popups, the chosen item of a segmented control | `--menu-background` |
 | Text | Notes and main labels | `--text-normal` |
 | Muted | Secondary labels, inactive tabs | `--text-muted` |
 | Faint | Hints, shortcuts, counts | `--text-faint` |
@@ -192,12 +209,15 @@ Installed Obsidian themes are shown as their authors made them.
   to the editor, the tab row or the sidebars.
 - A render callback doesn't read files, parse a note or walk the vault. Cache by generation, as
   described in [plugins.md](plugins.md).
+- What depends on a width is laid out once that width is known, in the same frame, as `NoteView` in
+  `editor/element.rs` does. Correcting it in the next frame shows as flicker.
 - Long lists draw only the rows on screen.
 - **Motion** is optional: at most 150 ms, for opening and closing only, never on typing or
   scrolling. The app must feel complete without it.
 - No blur and no animated backgrounds. Nothing redraws while the app is idle.
-- Changing the note's width measures the whole note again, so dragging a sidebar has to be
-  measured on a note with many formulas.
+- Changing the note's width wraps all of its text again. While the width keeps changing, only the
+  blocks near the view are measured (`measure_for` in `editor/mod.rs`); check a change there by
+  dragging a sidebar beside a long note with many formulas.
 
 ## Phones
 
@@ -225,7 +245,4 @@ Before merging a change to the interface:
 
 | Area | Today | Goal |
 |---|---|---|
-| Sidebars | Fixed widths (`LEFT` and `RIGHT` in `workspace/chrome.rs`) | Resizable, and the app remembers the widths |
-| Formatting | Toolbar only, wraps onto more lines | Popup by default, toolbar optional with an overflow menu |
-| Settings | One page per plugin in a single list | The seven pages above |
-| Sizes | 28 × 24 px icon buttons in the toolbar, the find bar and panel headers | The table above |
+| Sizes | 28 × 24 px icon buttons in the find bar and the sort button; 28 px menu rows, which gpui-component fixes | The table above |

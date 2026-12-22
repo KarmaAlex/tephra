@@ -29,6 +29,10 @@ impl Item {
     pub fn submenu(id: String, name: &str) -> Self {
         Self { id, name: name.into(), extra: Map::new(), children: Some(Vec::new()) }
     }
+    /// A menu holding the commands `ids`.
+    pub fn menu(id: &str, name: &str, ids: &[&str]) -> Self {
+        Self { children: Some(ids.iter().map(|i| Self::command(i, "")).collect()), ..Self::submenu(id.into(), name) }
+    }
     pub fn is_divider(&self) -> bool {
         self.id.starts_with("editingToolbar-Divider")
     }
@@ -41,9 +45,10 @@ impl Item {
     }
 }
 
-/// `toggle-bold` → `editing-toolbar:toggle-bold`, as the plugin saves command ids.
+/// `toggle-bold` → `editing-toolbar:toggle-bold`, as the plugin saves command ids. Other plugins'
+/// commands keep their own prefix.
 pub fn full_id(id: &str) -> String {
-    if id.starts_with("editing-toolbar:") {
+    if id.starts_with("editing-toolbar:") || super::BORROWED.iter().any(|(b, _)| *b == id) {
         id.to_string()
     } else {
         format!("editing-toolbar:{id}")
@@ -222,6 +227,17 @@ pub fn used_commands(items: &[Item]) -> Vec<String> {
     out
 }
 
+/// Removes every use of the command `id`; true if there was one.
+pub fn remove_command(items: &mut Vec<Item>, id: &str) -> bool {
+    let before = used_commands(items).len();
+    let keep = |it: &Item| it.is_submenu() || it.is_divider() || it.command_id() != id;
+    items.retain(keep);
+    for kids in items.iter_mut().filter_map(|it| it.children.as_mut()) {
+        kids.retain(keep);
+    }
+    used_commands(items).len() != before
+}
+
 /// What the bar shows: commands this app has, submenus holding at least one of them (with
 /// their section dividers), and top-level dividers between buttons.
 pub fn shown(items: &[Item], known: &dyn Fn(&str) -> bool) -> Vec<Item> {
@@ -253,6 +269,15 @@ pub fn shown(items: &[Item], known: &dyn Fn(&str) -> bool) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_removed_wherever_it_is() {
+        let mut l = vec![Item::command("toggle-bold", ""), Item::divider(""), Item::menu("m", "Menu", &["toggle-bold", "underline"])];
+        assert!(remove_command(&mut l, "toggle-bold"));
+        assert_eq!(used_commands(&l), ["underline"]);
+        assert_eq!(l.len(), 2, "the divider and the menu stay");
+        assert!(!remove_command(&mut l, "toggle-bold"));
+    }
     use serde_json::json;
 
     fn ids(items: &[Item]) -> Vec<String> {

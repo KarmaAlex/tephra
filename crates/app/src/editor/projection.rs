@@ -200,10 +200,18 @@ impl LeafMap {
     }
 }
 
-/// Colours baked into marks at build time (everything else is applied at render time).
+/// Looks baked into marks at build time (everything else is applied at render time).
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub highlight: Hsla,
+    /// Finished tasks are struck through.
+    pub strike_done: bool,
+}
+
+impl Palette {
+    fn done(&self) -> TextMark {
+        if self.strike_done { TextMark::default().strikethrough() } else { TextMark::default() }
+    }
 }
 
 /// What a block renders as: a gpui-kit block, or a callout container (drawn by the editor).
@@ -220,9 +228,40 @@ pub enum ProjNode {
     /// A task list item (`- [ ] …`) drawn with a clickable checkbox; `at` = the source range of
     /// `[ ]` / `[x]`. While the caret is on the item it is a plain paragraph showing its source.
     Task { checked: bool, at: Range<usize>, child: BlockNode },
+    /// The note's properties as chips (caret outside the frontmatter). `content` = the source
+    /// between the `---` lines.
+    Properties { items: Vec<Property>, content: Range<usize> },
     /// Nodes one under the other with no gap, each indented by its pixels: a callout's run of
     /// text lines and list items (one child of the callout).
     Stack(Vec<(f32, ProjNode)>),
+}
+
+/// One property of the frontmatter; several for a list of tags, one each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Property {
+    pub name: String,
+    pub value: String,
+}
+
+impl Property {
+    pub fn is_tag(&self) -> bool {
+        matches!(self.name.as_str(), "tags" | "tag")
+    }
+}
+
+/// The chips for `fm`; None if some of it can only be shown as source.
+fn property_chips(fm: &str) -> Option<Vec<Property>> {
+    let mut out = Vec::new();
+    for (name, values) in tephra_core::index::properties(fm)? {
+        if matches!(name.as_str(), "tags" | "tag") {
+            // also `tags: a, b`
+            let tags = values.iter().flat_map(|v| v.split([',', ' '])).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty());
+            out.extend(tags.map(|t| Property { name: name.clone(), value: t.to_string() }));
+        } else {
+            out.push(Property { name, value: values.join(", ") });
+        }
+    }
+    Some(out)
 }
 
 /// How the host handles a fenced code block's language.
@@ -917,7 +956,7 @@ impl QuoteCtx<'_> {
                 BlockKind::ListItem { task: Some(done), .. } => {
                     lb.marker(marker.clone(), &TextMark::default(), false);
                     let start = lb.map.len;
-                    lb.inlines(&inl, content.clone(), &if done { TextMark::default().strikethrough() } else { TextMark::default() });
+                    lb.inlines(&inl, content.clone(), &if done { self.palette.done() } else { TextMark::default() });
                     if done {
                         let end = lb.map.len;
                         lb.muted.push(start..end);
@@ -1139,6 +1178,10 @@ pub fn project(inp: &ProjectionInput) -> Projection {
                 let aligns = t.aligns.iter().map(|a| column_align(*a)).collect();
                 nodes.push((ProjNode::Block(BlockNode::Table(Table::new(rows, aligns))), keys));
             }
+            BlockKind::Frontmatter if !rev && property_chips(&text[b.content.clone()]).is_some() => {
+                let items = property_chips(&text[b.content.clone()]).expect("checked");
+                nodes.push((ProjNode::Properties { items, content: b.content.clone() }, vec![]));
+            }
             BlockKind::Blank | BlockKind::Paragraph | BlockKind::Table | BlockKind::Frontmatter => {
                 let k = kb + key(bi, 0);
                 let mut lb = new_leaf(b.range.clone());
@@ -1216,7 +1259,7 @@ pub fn project(inp: &ProjectionInput) -> Projection {
                 lb.marker(b.marker.clone(), &TextMark::default(), rev);
                 let inl = parse_inline(text, b.content.clone());
                 let start = lb.map.len;
-                let mark = if *done && !rev { TextMark::default().strikethrough() } else { TextMark::default() };
+                let mark = if *done && !rev { inp.palette.done() } else { TextMark::default() };
                 lb.inlines(&inl, b.content.clone(), &mark);
                 if *done && !rev {
                     let end = lb.map.len;
@@ -1351,18 +1394,37 @@ mod tests {
 
     fn proj(text: &str, caret: usize) -> Projection {
         let none = |_: &str| None;
-        project(&ProjectionInput { text, sel: Selection::caret(caret), mode: ViewMode::LivePreview, version: 0, palette: Palette { highlight: hsla(0.15, 1., 0.5, 0.4) }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 })
+        project(&ProjectionInput { text, sel: Selection::caret(caret), mode: ViewMode::LivePreview, version: 0, palette: Palette { highlight: hsla(0.15, 1., 0.5, 0.4), strike_done: true }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 })
     }
 
     /// A nested Markdown render (a plugin block's body) gets a `key_base`, so its leaf keys and
     /// block ids never collide with the editor's own — otherwise the nested text overwrites the
     /// editor's leaf geometry and the first line becomes unclickable / the caret jumps on edit.
     #[test]
+    fn properties_are_chips_unless_edited() {
+        let none = |_: &str| None;
+        let at = |text: &str, caret: usize| {
+            let palette = Palette { highlight: hsla(0., 0., 0., 1.), strike_done: true };
+            let p = project(&ProjectionInput { text, sel: Selection::caret(caret), mode: ViewMode::LivePreview, version: 0, palette, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
+            match &p.blocks[0].node {
+                ProjNode::Properties { items, content } => Some((items.iter().map(|i| format!("{}={}", i.name, i.value)).collect::<Vec<_>>(), text[content.clone()].to_string())),
+                _ => None,
+            }
+        };
+        let t = "---\ntags: [a, \"#b\"]\ndue: today\n---\ntext";
+        let (items, content) = at(t, t.len()).expect("caret in the text");
+        assert_eq!(items, vec!["tags=a", "tags=b", "due=today"]);
+        assert_eq!(content, "tags: [a, \"#b\"]\ndue: today");
+        assert_eq!(at(t, 6), None, "caret in the frontmatter");
+        assert_eq!(at("---\na:\n  b: c\n---\ntext", 20), None, "nested values stay source");
+    }
+
+    #[test]
     fn key_base_offsets_every_leaf_key_and_block_id() {
         let none = |_: &str| None;
         let t = "## H\n\npara with $x$ math\n\n> [!algorithm] A\n> body line\n";
         let base = NESTED_KEY_BASE;
-        let p = project(&ProjectionInput { text: t, sel: Selection::caret(0), mode: ViewMode::Reading, version: 0, palette: Palette { highlight: hsla(0., 0., 0., 1.) }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: base });
+        let p = project(&ProjectionInput { text: t, sel: Selection::caret(0), mode: ViewMode::Reading, version: 0, palette: Palette { highlight: hsla(0., 0., 0., 1.), strike_done: true }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: base });
         assert!(!p.leaves.is_empty());
         for (k, _) in &p.leaves {
             assert!(k >= &base, "leaf key {k} below the base");
@@ -1393,7 +1455,7 @@ mod tests {
                     c.children.iter().for_each(|x| node_text(x, k, out));
                 }
                 ProjNode::Noted { child, .. } | ProjNode::Display { node: child, .. } | ProjNode::Task { child, .. } => para_text(child, out),
-                ProjNode::Rendered { .. } => {}
+                ProjNode::Rendered { .. } | ProjNode::Properties { .. } => {}
                 ProjNode::Stack(items) => items.iter().for_each(|(_, x)| node_text(x, k, out)),
             }
         }
@@ -1630,7 +1692,7 @@ mod tests {
     fn unresolved_wikilinks_are_dimmed() {
         let t = "[[Esiste]] e [[Manca]]\n\nx";
         let resolve = |target: &str| (target == "Esiste").then(|| PathBuf::from("/v/Esiste.md"));
-        let p = project(&ProjectionInput { text: t, sel: Selection::caret(t.len()), mode: ViewMode::LivePreview, version: 0, palette: Palette { highlight: gpui_kit::hsla(0., 0., 0., 1.) }, resolve: &resolve, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
+        let p = project(&ProjectionInput { text: t, sel: Selection::caret(t.len()), mode: ViewMode::LivePreview, version: 0, palette: Palette { highlight: gpui_kit::hsla(0., 0., 0., 1.), strike_done: true }, resolve: &resolve, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
         assert_eq!(p.muted[&p.leaves[0].0], vec![9..14]); // "Esiste e Manca": only "Manca"
     }
 
@@ -1665,7 +1727,7 @@ mod tests {
     fn source_and_reading_modes() {
         let none = |_: &str| None;
         let t = "# H\n- **b** $x$\n> [!thm] T\n> c";
-        let mk = |mode| project(&ProjectionInput { text: t, sel: Selection::caret(0), mode, version: 0, palette: Palette { highlight: hsla(0., 0., 0., 1.) }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
+        let mk = |mode| project(&ProjectionInput { text: t, sel: Selection::caret(0), mode, version: 0, palette: Palette { highlight: hsla(0., 0., 0., 1.), strike_done: true }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
         let src = mk(ViewMode::Source);
         assert_eq!(leaf_text(&src, src.leaves[0].0), "# H");
         assert_eq!(leaf_text(&src, src.leaves[1].0), "- **b** $x$");

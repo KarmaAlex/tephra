@@ -36,7 +36,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `tag-pane` | Tags | All tags in the vault with their counts; click one to search for it. |
 | `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. |
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
-| `editing-toolbar` | Editing toolbar | A formatting toolbar above the editor. Every button is also a command. |
+| `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
@@ -89,19 +89,25 @@ PluginManifest {
     name: "Word count",
     version: "0.1.0",
     description: "Words and characters of the active note in the status line.",
+    group: PluginGroup::Writing, // its section in Settings → Plugins
     enabled_by_default: true,
     settings: vec![/* SettingSpec */],
     code_languages: &[],         // e.g. &["chart"]
 }
 ```
 
+Keep the description to a few words: it stands under the name in the list of plugins.
+
 Each `SettingSpec` has a `key`, `label`, `description`, `kind` and `default` (a JSON value).
-The plugin's settings page is generated from them. The kinds are:
+The plugin's settings page is generated from them and opens from the gear beside its switch.
+The kinds are:
 
 - `Toggle`: a switch.
 - `Text`: a text box.
 - `Number`: a number box.
 - `Choice(vec![(value, label), …])`: a dropdown.
+- `Format`: a date format. `{}` in the description stands for today's date written that way.
+- `Note`: a note of the vault, picked from a list.
 - `Hidden`: stored and passed to the plugin, but not shown. Use it for advanced values
   imported from Obsidian.
 
@@ -126,12 +132,13 @@ are namespaced automatically as `<plugin id>:<id>`.
 
 | Method | What it adds |
 |---|---|
-| `command(Command)` | A command in the palette, with an optional default hotkey (`ctrl-shift-l`). You can rebind it in Settings → Hotkeys. |
+| `command(Command)` | A command in the palette, with an optional default hotkey (`ctrl-shift-l`). You can rebind it in Settings → Shortcuts. |
 | `nav_item(NavItem)` | A labelled place at the bottom of the left sidebar (Today, Graph). For places people go to often; everything else is a command. |
 | `status_item(StatusItem)` | Text in the status line, recomputed on every render from the active editor. |
-| `sidebar_view(SidebarView)` | A view in the left sidebar (ways to find a note) or the right one (views of the open note). `tab` is the one-word label of its tab; views with the same label are stacked in one tab. With `None` it has no tab, and `show_view` opens it. |
+| `sidebar_view(SidebarView)` | A view in the left sidebar (ways to find a note) or the right one (views of the open note). `tab` is the one-word label of its tab; views with the same label are stacked in one tab. With `None` it has no tab, and `show_view` opens it. `count` puts a number beside the label. An `extra` view is only shown under the others of its tab (the linked mentions under the outline). |
 | `tab_view(TabViewType)` | A view that opens in a tab like a note (the graph, images). |
 | `toolbar(ToolbarSlot)` | A toolbar above the focused pane's editor (the editing toolbar). Register it with `shown: false` while it is hidden: the note header has a button that runs its `toggle`. |
+| `editor_bar(EditorBar)` | A small bar over the text, beside the selection (`BarPlace::Selection`, the formatting popup) or on an empty line (`BarPlace::EmptyLine`, the + button). `render` is given the room there is and returns the bar's width with the bar, or `None` to show nothing. |
 | `menu_item(MenuItem)` | An entry in the file list's right-click menu and the note header's menu (`MenuTarget::File`), in the header's menu only (`MenuTarget::Note`), or in the editor's right-click menu (`MenuTarget::Editor`). |
 | `editor_menu(EditorMenuProvider)` | Editor right-click entries computed when the menu opens, such as spelling suggestions. |
 | `settings_tab(SettingsTab)` | A custom section under the plugin's generated settings. |
@@ -149,7 +156,7 @@ the order of `bundled()` in `plugins/mod.rs`, which is also the order of the sid
 
 ### Keep render callbacks cheap
 
-`SidebarView::render`, `ToolbarSlot::render` and `StatusItem::text` run on every render of the
+`SidebarView::render` and `count`, `ToolbarSlot::render`, `EditorBar::render` and `StatusItem::text` run on every render of the
 window. Cache results by the document's version or the vault index's generation, or keep state
 in an entity created on first use. The performance targets in [AGENTS.md](../AGENTS.md) (under
 16 ms of frame work per keystroke) apply to plugins as well.
@@ -167,7 +174,8 @@ in an entity created on first use. The performance targets in [AGENTS.md](../AGE
   - ask for the link text Obsidian would write (`link_to`);
   - open tab views, show sidebar views, preview links, and toggle focus mode.
 - **Sidebar views and toolbars** get a `ViewCtx`: the active editor, the vault (index and
-  attachments), the active note's vault path, and any argument handed over by `show_view`.
+  attachments), the active note's vault path, any argument handed over by `show_view`, and the
+  `width` the view has.
   Read the vault from here while rendering. The workspace itself can't be read during a render,
   so `ctx.workspace` is only for click handlers.
 - **Editor hooks** get an `EditorApi`. It reads the document (`text`, `slice`, `selection`,

@@ -22,7 +22,8 @@ impl PagePreview {
                 id: "page-preview",
                 name: "Page preview",
                 version: "0.1.0",
-                description: "Preview a linked note by hovering the link.",
+                description: "A linked note, shown when you hover its link.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![
                     toggle("ctrlEditor", "Editor: require Ctrl", "In live preview and source mode, show previews only while Ctrl is held.", true),

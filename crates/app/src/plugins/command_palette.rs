@@ -28,7 +28,7 @@ pub fn all_commands(cx: &App) -> Vec<(String, String, Option<String>, Action)> {
         })
         .collect();
     // every sidebar view can be shown from here ("Backlinks: Show backlinks")
-    for (p, v) in &h.reg.sidebar_views {
+    for (p, v) in h.reg.sidebar_views.iter().filter(|(_, v)| !v.extra) {
         let id = v.id.clone();
         let run: Action = Rc::new(move |a: &mut ActionCtx| {
             if let Some(ws) = a.workspace() {
@@ -66,7 +66,8 @@ impl CommandPalette {
                 id: "command-palette",
                 name: "Command palette",
                 version: "0.1.0",
-                description: "Run any command by name (Ctrl+P).",
+                description: "Run any command by name.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],

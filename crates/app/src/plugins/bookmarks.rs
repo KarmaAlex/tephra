@@ -196,7 +196,8 @@ impl Bookmarks {
                 id: "bookmarks",
                 name: "Bookmarks",
                 version: "0.1.0",
-                description: "Bookmark notes, folders, headings and searches (left sidebar).",
+                description: "Notes, folders, headings and searches.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
                 code_languages: &[],
@@ -264,6 +265,8 @@ impl Plugin for Bookmarks {
             icon: gpui_kit::assets::IconName::Bookmark,
             side: Side::Left,
             tab: Some("Bookmarks"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v: &ViewCtx, _, cx| {
                 let rows = flatten(&s.borrow().data);
                 let theme = cx.theme().clone();

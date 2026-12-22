@@ -28,7 +28,8 @@ impl Switcher {
                 id: "switcher",
                 name: "Quick switcher",
                 version: "0.1.0",
-                description: "Open a note by name (Ctrl+O), create it, or run a command.",
+                description: "Open or create a note by name.",
+                group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![SettingSpec {
                     key: "showAttachments",
@@ -78,6 +79,33 @@ impl Plugin for Switcher {
             reg.command(Command { id: id.into(), name: name.into(), hotkey: Some(hotkey.into()), run: Rc::new(move |a: &mut ActionCtx| open(attachments, tab, a)) });
         }
     }
+}
+
+/// Lets the user pick one of the vault's notes; `then` gets its vault path.
+pub fn pick_note(then: Rc<dyn Fn(String, &mut App)>, window: &mut gpui_kit::Window, cx: &mut App) {
+    let Some(ws) = WorkspaceHandle::current(cx) else { return };
+    let listed: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+    let list = listed.clone();
+    let items: picker::Items = Rc::new(move |q: &str, cx: &App| {
+        let Some(vault) = ws.vault(cx) else { return Vec::new() };
+        let files: Vec<String> = vault.borrow().index.files().filter(|f| is_note(f)).cloned().collect();
+        let found = matches(&files, &ws.recent(cx), q, false);
+        *list.borrow_mut() = found.iter().map(|(f, _)| f.clone()).collect();
+        found
+            .into_iter()
+            .map(|(f, hl)| {
+                let (folder, name) = f.rsplit_once('/').unwrap_or(("", &f));
+                PickItem { label: name.trim_end_matches(".md").to_string(), hl, detail: folder.to_string(), hint: String::new() }
+            })
+            .collect()
+    });
+    let pick: picker::Pick = Rc::new(move |i, _, _, cx| {
+        let chosen = listed.borrow().get(i).cloned();
+        if let Some(f) = chosen {
+            then(f, cx);
+        }
+    });
+    picker::open("Choose a note…", items, pick, window, cx);
 }
 
 /// What a row of the switcher does.

@@ -306,7 +306,8 @@ impl SpellCheck {
                 id: "spellcheck",
                 name: "Spell check",
                 version: "0.1.0",
-                description: "Underlines misspelled words using Hunspell dictionaries; right-click for suggestions or to add a word.",
+                description: "Underlines misspelled words, using Hunspell dictionaries.",
+                group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "languages", label: "Languages", description: "Comma-separated, e.g. en_US, it_IT. A word is accepted if any language knows it.", kind: SettingKind::Text, default: Value::from("en_US, it_IT") },
@@ -319,6 +320,20 @@ impl SpellCheck {
             vault: vault.to_path_buf(),
         }
     }
+}
+
+/// "English (US)" for `en_US`; a code that isn't listed stays as it is.
+pub fn language_name(code: &str) -> String {
+    const LANGUAGES: &[(&str, &str)] = &[
+        ("ca", "Catalan"), ("cs", "Czech"), ("da", "Danish"), ("de", "German"), ("el", "Greek"), ("en", "English"), ("es", "Spanish"), ("et", "Estonian"),
+        ("eu", "Basque"), ("fi", "Finnish"), ("fr", "French"), ("gl", "Galician"), ("hr", "Croatian"), ("hu", "Hungarian"), ("it", "Italian"), ("lt", "Lithuanian"),
+        ("lv", "Latvian"), ("nb", "Norwegian"), ("nl", "Dutch"), ("nn", "Norwegian Nynorsk"), ("pl", "Polish"), ("pt", "Portuguese"), ("ro", "Romanian"), ("ru", "Russian"),
+        ("sk", "Slovak"), ("sl", "Slovenian"), ("sv", "Swedish"), ("tr", "Turkish"), ("uk", "Ukrainian"),
+    ];
+    let (language, region) = code.split_once(['_', '-']).unwrap_or((code, ""));
+    let Some((_, name)) = LANGUAGES.iter().find(|l| l.0 == language) else { return code.to_string() };
+    // the region goes without saying for a language's own country
+    if region.is_empty() || region.eq_ignore_ascii_case(language) { name.to_string() } else { format!("{name} ({region})") }
 }
 
 impl Plugin for SpellCheck {
@@ -430,6 +445,11 @@ impl Plugin for SpellCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_have_names() {
+        assert_eq!(["en_US", "it_IT", "pt-BR", "sv", "xx_YY"].map(language_name), ["English (US)", "Italian", "Portuguese (BR)", "Swedish", "xx_YY"]);
+    }
 
     /// A tiny Hunspell dictionary (synthetic): "cat" with plural, "gatto" with plural.
     fn checker() -> Checker {

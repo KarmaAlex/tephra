@@ -867,7 +867,8 @@ impl AcademicNotes {
                 id: "academic-notes",
                 name: "Academic Notes",
                 version: "0.1.0",
-                description: "Theorem-like environments, figures and tables as numbered callouts, numbered referenced equations, references that show numbers (lem 1.1, eq:1.2), pseudocode, and the academic-toc contents block.",
+                description: "Numbered theorems, figures and equations.",
+                group: PluginGroup::Study,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "lightPalette", label: "Light palette", description: "Accent colours in the light theme.", kind: SettingKind::Choice(palettes.clone()), default: s("lightPalette", "forest") },
@@ -922,6 +923,8 @@ impl Plugin for AcademicNotes {
             icon: gpui_kit::assets::IconName::ListOrdered,
             side: Side::Right,
             tab: Some("Contents"),
+            count: None,
+            extra: false,
             render: Rc::new(move |v, _window, cx| {
                 let Some(editor) = v.editor.clone() else { return div().text_sm().child("No note open").into_any_element() };
                 let text = editor.read(cx).doc.text();

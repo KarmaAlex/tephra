@@ -2,7 +2,7 @@
 # The window's frame.
 # - Back and Forward retrace what a tab showed, with the caret and view mode, and skip notes that
 #   are gone; switching tabs is not part of it.
-# - The header changes how the note is shown and hides the toolbar, which stays hidden.
+# - The header changes how the note is shown, and shows and hides the toolbar.
 # - The search box finds notes and commands.
 # - In a narrow window a sidebar opens over the note, and Esc or opening a note closes it. The
 #   sidebars come back beside the note when there is room again.
@@ -82,6 +82,9 @@ state
 clickk toggle-toolbar
 wait 300
 state
+clickk toggle-toolbar
+wait 300
+state
 bounds note-menu:0
 clickk search-box
 wait 300
@@ -119,7 +122,7 @@ SCRIPT
 OUT=$(run '^(BOUNDS|SIDES|PANES|CLICKK|STATE)')
 echo "$OUT"
 mapfile -t Y < <(sed -nE 's/^STATE .*caret_px=\([0-9]+,([0-9]+) .*/\1/p' <<<"$OUT")
-[ "${#Y[@]}" = 2 ] && [ "${Y[1]}" -lt "${Y[0]}" ] || fail "the header's button did not hide the toolbar (caret y: ${Y[*]})"
+[ "${#Y[@]}" = 3 ] && [ "${Y[1]}" -gt "${Y[0]}" ] && [ "${Y[2]}" = "${Y[0]}" ] || fail "the header's button did not show and hide the toolbar (caret y: ${Y[*]})"
 grep -qE '^BOUNDS note-menu:0 [0-9]' <<<"$OUT" || fail "no note menu"
 grep -q '"showToolbar": false' "$TMP/.tephra/plugins/editing-toolbar.json" || fail "the hidden toolbar was not saved"
 grep -qF 'PANES ["A.md"] | *["A.md"]' <<<"$OUT" || fail "the search box did not run a command"

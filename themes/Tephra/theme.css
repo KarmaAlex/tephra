@@ -26,6 +26,8 @@
   --text-highlight-bg: rgba(242, 138, 56, 0.42);
   --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
   --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.3);
+  /* popups and menus, raised above the page */
+  --menu-background: #2d2a26;
 }
 
 .theme-light {
@@ -47,6 +49,16 @@
   --text-highlight-bg: rgba(242, 138, 56, 0.42);
   --background-modifier-hover: rgba(var(--mono-rgb-100), 0.075);
   --text-selection: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.22);
+  /* popups and menus, raised above the page */
+  --menu-background: #fffdf9;
 }
 
 body { --callout-question: var(--color-green-rgb); }
+
+/* headings and tables, sized for reading; finished tasks are only muted */
+body {
+  --h1-size: 1.875em; --h2-size: 1.3125em; --h3-size: 1.125em; --h4-size: 1.0625em; --h5-size: 1em; --h6-size: 0.9375em;
+  --table-column-border-width: 0;
+  --checklist-done-decoration: none;
+  --table-text-size: 0.9375em; --table-header-size: 0.875em; --table-header-color: var(--text-muted);
+}
