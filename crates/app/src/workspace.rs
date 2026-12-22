@@ -688,8 +688,14 @@ impl Workspace {
         let mut shown = Vec::new();
         let list = items(&root, "", &self.expanded, self.sort, &vroot, &mut shown);
         self.tree_order = shown;
-        self.tree.update(cx, |t, cx| t.set_items(list, cx));
-        self.select_active_in_tree(cx);
+        // only the selection is restored: a folder the user collapsed stays collapsed, even when
+        // the open note is in it
+        let active = self.active_tree_id(cx);
+        self.tree.update(cx, |t, cx| {
+            t.set_items(list, cx);
+            let ix = active.and_then(|id| t.index_of(&id));
+            t.set_selected_index(ix, cx);
+        });
     }
 
     /// The "Change sort order" button of the file list, with Obsidian's six orders.
@@ -732,22 +738,24 @@ impl Workspace {
         self.rebuild_tree(cx);
     }
 
+    /// The file tree's row id for the active tab, if the tab shows a file.
+    fn active_tree_id(&self, cx: &App) -> Option<SharedString> {
+        match self.tabs.get(self.active)? {
+            Tab::Note(e) => Some(self.rel(&e.read(cx).path).into()),
+            Tab::View(v) if v.kind == crate::image_view::VIEW => v.arg.clone().map(Into::into),
+            _ => None,
+        }
+    }
+
+    /// Reveals the active tab's file in the tree, opening the folders it is in.
     fn select_active_in_tree(&mut self, cx: &mut Context<Self>) {
-        let rel = match self.tabs.get(self.active) {
-            Some(Tab::Note(e)) => self.rel(&e.read(cx).path),
-            Some(Tab::View(v)) if v.kind == crate::image_view::VIEW => match &v.arg {
-                Some(a) => a.clone(),
-                None => return,
-            },
-            _ => return,
-        };
+        let Some(id) = self.active_tree_id(cx) else { return };
         // expand its folders (remembered, so a rebuild keeps them open), scroll to it, select it
-        let mut dir = rel.as_str();
+        let mut dir = id.as_ref();
         while let Some((d, _)) = dir.rsplit_once('/') {
             self.expanded.insert(format!("dir:{d}"));
             dir = d;
         }
-        let id: SharedString = rel.into();
         self.tree.update(cx, |t, cx| {
             t.reveal_item(&id, ScrollStrategy::Center, cx);
             if let Some(ix) = t.index_of(&id) {

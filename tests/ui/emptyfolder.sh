@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 TMP="$ROOT/vault"
-mkdir -p "$TMP/.obsidian" "$TMP/Empty" "$TMP/Nested/Inner"
+mkdir -p "$TMP/.obsidian" "$TMP/Empty" "$TMP/Nested/Inner" "$TMP/Other"
 printf '# A\n' > "$TMP/A.md"
 cat > "$ROOT/t.script" <<SCRIPT
 wait 800
@@ -45,9 +45,18 @@ dragk tree:A.md tree:dir:Empty 0
 wait 500
 ws-tabs
 ws-tree
+# collapsing the open note's folder sticks when another folder is opened: the row below
+# moves up and stays there
+bounds tree:dir:Other
+clickk tree:dir:Nested/Inner
+wait 300
+bounds tree:dir:Other
+clickk tree:dir:Other
+wait 300
+bounds tree:dir:Other
 quit
 SCRIPT
-OUT=$(TEPHRA_SCRIPT="$ROOT/t.script" timeout 40 target/release/tephra "$TMP/A.md" | grep -E "^(TABS|TREE|STATUS|RCLICKK|CLICKK|DRAGK)")
+OUT=$(TEPHRA_SCRIPT="$ROOT/t.script" timeout 40 target/release/tephra "$TMP/A.md" | grep -E "^(TABS|TREE|BOUNDS|STATUS|RCLICKK|CLICKK|DRAGK)")
 echo "$OUT"
 fail() { echo "ui-emptyfolder: $1"; exit 1; }
 grep -qE 'RCLICKK|CLICKK|DRAGK' <<<"$OUT" && fail "an element wasn't on screen"
@@ -59,8 +68,11 @@ TABS active=2 ["A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
 STATUS Moved "A.md" to "Empty". Updated 0 link(s) in 0 note(s).
 TABS active=2 ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
 TREE ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]'
-[ "$OUT" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "output"; }
+[ "$(grep -v ^BOUNDS <<<"$OUT")" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "output"; }
 [ -f "$TMP/Empty/Plan.md" ] && [ -f "$TMP/Nested/Inner/Untitled.md" ] || fail "notes not created inside the empty folders"
 [ ! -e "$TMP/dir:Empty" ] || fail "a file named dir:Empty was created"
 [ -f "$TMP/Empty/A.md" ] || fail "the drag did not move A.md into Empty"
+read -r OPEN COLLAPSED AFTER <<<"$(awk '/^BOUNDS/ {print $4}' <<<"$OUT" | xargs)"
+[ "$COLLAPSED" -lt "$OPEN" ] || fail "the folder did not collapse"
+[ "$AFTER" = "$COLLAPSED" ] || fail "opening an empty folder expanded the open note's folder"
 echo "ui-emptyfolder: OK"
