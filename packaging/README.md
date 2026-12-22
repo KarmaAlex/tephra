@@ -12,9 +12,9 @@ Each package is built on the system it is for, with that system's own tools:
 The targets refuse to run on another system. `make clean-dist` removes the packages and the work
 folders in `target/pkg/`.
 
-The JavaScript bundles, the bundled themes and the UI fonts are compiled into the binary. A package adds
-the WebAssembly plugins (`plugins/` beside `tephra.exe`, `/usr/share/tephra/plugins/` on Linux), a desktop
-entry, an icon and the licenses.
+The JavaScript bundles, the default look and the UI fonts are compiled into the binary. A package adds
+the WebAssembly plugins and the bundled themes (`plugins/` and `themes/`, beside `tephra.exe` or in
+`/usr/share/tephra/` on Linux), a desktop entry, an icon and the licenses.
 
 ## Continuous integration
 

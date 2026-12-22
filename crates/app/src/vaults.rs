@@ -52,6 +52,14 @@ pub fn config_dir() -> Option<PathBuf> {
     Some(base.join("tephra"))
 }
 
+/// A folder that comes with the app, such as `plugins` or `themes`: beside the program (Windows,
+/// development builds), or in `<prefix>/share/tephra` (Linux packages).
+pub fn shipped_dir(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok()?;
+    let bin = exe.parent()?;
+    [bin.join(name), bin.join("../share/tephra").join(name)].into_iter().find(|d| d.is_dir())
+}
+
 /// [`config_dir`] if this run may write there (None: scripted runs without `$TEPHRA_CONFIG_DIR`).
 pub fn state_dir() -> Option<PathBuf> {
     if std::env::var_os("TEPHRA_CONFIG_DIR").is_none() && (std::env::var_os("TEPHRA_SCRIPT").is_some() || std::env::var_os("TEPHRA_BENCH").is_some()) {

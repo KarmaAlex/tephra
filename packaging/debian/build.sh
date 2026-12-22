@@ -17,7 +17,7 @@ ROOT=$WORK/root
 rm -rf "$ROOT" && mkdir -p "$ROOT/DEBIAN"
 install -Dm755 "$BIN" "$ROOT/usr/bin/tephra"
 install -d "$ROOT/usr/share/tephra"
-cp -r target/release/plugins "$ROOT/usr/share/tephra/"
+cp -r target/release/plugins target/release/themes "$ROOT/usr/share/tephra/"
 install -Dm644 packaging/common/tephra.desktop "$ROOT/usr/share/applications/tephra.desktop"
 install -Dm644 packaging/common/tephra.png "$ROOT/usr/share/icons/hicolor/64x64/apps/tephra.png"
 DOC=$ROOT/usr/share/doc/tephra

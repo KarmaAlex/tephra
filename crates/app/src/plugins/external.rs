@@ -41,10 +41,7 @@ const READING_WIDTH: f32 = 696.0;
 
 /// The folders with external plugins, and whether they came with the app.
 fn folders() -> Vec<(PathBuf, bool)> {
-    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok();
-    let bin = exe.as_deref().and_then(Path::parent);
-    // beside the program (Windows, development builds), or `<prefix>/share` (Linux packages)
-    let shipped = bin.into_iter().flat_map(|b| [b.join("plugins"), b.join("../share/tephra/plugins")]).find(|d| d.is_dir());
+    let shipped = crate::vaults::shipped_dir("plugins");
     let user = crate::vaults::config_dir().map(|d| d.join("plugins"));
     shipped.map(|d| (d, true)).into_iter().chain(user.map(|d| (d, false))).collect()
 }

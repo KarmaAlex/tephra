@@ -676,11 +676,11 @@ fn about_page() -> Vec<Group> {
 }
 
 /// The themes as small previews, in the light or dark colours in use; clicking one applies it.
-fn theme_picker() -> Item {
+fn theme_picker(cx: &App) -> Item {
     use crate::ui::r;
     use gpui_kit::component::IconName;
     let mut keywords: Vec<SharedString> = ["Theme", "cssTheme", "Default", "colours", "colors"].map(SharedString::from).to_vec();
-    keywords.extend(crate::theme::BUILTIN_THEMES.iter().map(|(n, _)| SharedString::from(*n)));
+    keywords.extend(cx.try_global::<crate::theme::ThemeCss>().into_iter().flat_map(|t| &t.themes).map(SharedString::from));
     let installed_in = crate::theme::themes_dir().map_or("the app's global settings folder, in themes/".to_string(), |d| home_relative(&d));
     Item::custom(keywords, move |place, _, cx| {
         let theme = cx.theme();
@@ -836,7 +836,7 @@ fn appearance_page(cx: &App) -> Vec<Group> {
             .child(h_flex().child(Button::new("reload-css").label("Reload themes and snippets").small().outline().on_click(|_, _, cx| crate::theme::reload(cx))))
             .into_any_element()
     }));
-    vec![Group::new("Theme", vec![colours, theme_picker()]), Group::new("Size", vec![scale]), Group::new("CSS snippets", snippets)]
+    vec![Group::new("Theme", vec![colours, theme_picker(cx)]), Group::new("Size", vec![scale]), Group::new("CSS snippets", snippets)]
 }
 
 /// Where pasted and dropped images are saved.

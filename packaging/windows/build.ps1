@@ -71,7 +71,7 @@ if (-not (Test-Path "$assets\mathjax-svg.js") -or -not (Test-Path "$assets\cm6-h
 # --- build -----------------------------------------------------------------------------------------
 Write-Host '==> cargo build --release -p tephra'
 Run cargo build --locked --release -p tephra
-# the plugins beside the exe, where the app looks for them
+# the plugins and themes beside the exe, where the app looks for them
 $plugins = 'target\release\plugins'
 if (Test-Path $plugins) { Remove-Item -Recurse -Force $plugins }
 foreach ($manifest in Get-ChildItem plugins\*\plugin.json) {
@@ -81,6 +81,9 @@ foreach ($manifest in Get-ChildItem plugins\*\plugin.json) {
     Copy-Item $manifest.FullName "$plugins\$id"
     Copy-Item "target\wasm32-unknown-unknown\plugin\tephra_$($id -replace '-', '_').wasm" "$plugins\$id\plugin.wasm"
 }
+$themes = 'target\release\themes'
+if (Test-Path $themes) { Remove-Item -Recurse -Force $themes }
+Copy-Item -Recurse themes $themes
 $exe = 'target\release\tephra.exe'
 Write-Host "built $exe"
 if ($NoZip) { return }
@@ -92,7 +95,7 @@ $stage = "target\pkg\windows\$name"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage, dist | Out-Null
 Copy-Item $exe $stage
-Copy-Item -Recurse $plugins $stage
+Copy-Item -Recurse $plugins, $themes $stage
 Copy-Item LICENSE "$stage\LICENSE.txt"
 Copy-Item "$assets\fonts\LICENSE-IBMPlexSans.txt", "$assets\fonts\LICENSE-DejaVu.txt" $stage
 Copy-Item packaging\windows\README.txt $stage

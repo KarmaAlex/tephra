@@ -16,7 +16,7 @@ DIST_TARGET := $(patsubst debian,deb,$(HOST_OS))
 BUNDLES := crates/app/assets/mathjax-svg.js crates/app/assets/cm6-headless.js
 
 .DEFAULT_GOAL := build
-.PHONY: help build plugins bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
+.PHONY: help build plugins themes bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
         dist arch deb windows clean-dist \
         perf perf-obsidian
 
@@ -24,11 +24,16 @@ help:            ## list the targets
 	@grep -hE '^[a-z][a-z-]*:.*## ' $(MAKEFILE_LIST) | sed 's/:[^#]*## /\t/' | expand -t18
 
 # --- build -----------------------------------------------------------------------------------------
-build: $(BUNDLES) plugins ## release build of the app and its plugins (+ winshot, the UI tests' screenshot tool)
+build: $(BUNDLES) plugins themes ## release build of the app, its plugins and themes (+ winshot, the UI tests' screenshot tool)
 	cargo build --release -p tephra -p winshot
 
 plugins:         ## the WebAssembly plugins in plugins/  -> target/release/plugins/
 	tools/build-plugins.sh
+
+themes:          ## the bundled themes  -> target/release/themes/
+	rm -rf target/release/themes
+	mkdir -p target/release
+	cp -r themes target/release/
 
 $(BUNDLES) &:
 	$(MAKE) bundles
@@ -58,7 +63,7 @@ dist: $(or $(DIST_TARGET),no-package) ## the package for this machine: arch, deb
 arch: host-is-arch build ## Arch package, on Arch Linux          -> dist/tephra-<ver>-<rel>-x86_64.pkg.tar.zst
 	packaging/arch/build.sh
 
-deb: host-is-debian $(BUNDLES) plugins ## Debian/Ubuntu package, on either   -> dist/tephra_<ver>-1_amd64.deb
+deb: host-is-debian $(BUNDLES) plugins themes ## Debian/Ubuntu package, on either   -> dist/tephra_<ver>-1_amd64.deb
 	packaging/debian/build.sh
 
 ifeq ($(HOST_OS),windows)

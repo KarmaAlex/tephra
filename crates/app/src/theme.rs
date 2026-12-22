@@ -10,8 +10,8 @@
 //! Everything else (rules that style elements directly, `@media`, `@font-face`, …) is ignored
 //! and counted, per file, for Settings → Appearance. Under it all sit built-in light and dark
 //! variables following Obsidian's default theme. With no theme chosen, [`DEFAULT_LOOK`] adjusts
-//! them for readability. The bundled themes ([`BUILTIN_THEMES`], each with a dark and a light
-//! variant, embedded from `themes/`) are offered next to the installed ones. Choices live in
+//! them for readability. The bundled themes (each with a dark and a light variant) are files
+//! that come with the app, offered next to the installed ones. Choices live in
 //! `.tephra/app.json` (`baseTheme`, `cssTheme`, `enabledCssSnippets`); the defaults come from
 //! `.obsidian/appearance.json` (read, never written).
 //!
@@ -107,28 +107,7 @@ body {
 
 /// The default look: what [`BASE`] needs for text and controls to be readable. Kept apart from it
 /// because installed themes are written against Obsidian's own values, and look wrong over others.
-const DEFAULT_LOOK: &str = include_str!("../../../themes/Default/theme.css");
-
-/// Themes bundled with the app (name, CSS), embedded from `themes/` at the repo root and listed in
-/// Settings → Appearance after the default look; an installed theme of the same name
-/// (`<config dir>/themes/<name>/theme.css`) overrides the bundled one. Each bundled theme carries
-/// both variants: its `.theme-dark` rules apply when the base color scheme is dark, its
-/// `.theme-light` ones when it is light.
-///
-/// "Catppuccin Macchiato" is named by its flavour because "Catppuccin" is a popular community
-/// theme, which would replace it.
-pub const BUILTIN_THEMES: &[(&str, &str)] = &[
-    ("Tephra", include_str!("../../../themes/Tephra/theme.css")),
-    ("Catppuccin Macchiato", include_str!("../../../themes/Catppuccin Macchiato/theme.css")),
-    ("Tidepool", include_str!("../../../themes/Tidepool/theme.css")),
-    ("Heather", include_str!("../../../themes/Heather/theme.css")),
-];
-
-/// Where a theme's CSS comes from.
-enum ThemeSrc {
-    File(PathBuf),
-    Builtin(&'static str),
-}
+const DEFAULT_LOOK: &str = include_str!("../assets/default-look.css");
 
 /// Obsidian's structural classes and elements: they don't make a rule note-specific.
 const STRUCTURAL: &[&str] = &[
@@ -267,15 +246,34 @@ pub struct ThemeCss {
 
 impl Global for ThemeCss {}
 
-/// Installed themes, `<name>/theme.css` (and the older `<name>.css`): from the vault's `.obsidian/themes` (where Obsidian installs them), then from the per-user
-/// `themes` folder, which wins for a name found in both.
-fn installed_themes(user: Option<&Path>, root: &Path) -> BTreeMap<String, PathBuf> {
-    let mut out = BTreeMap::new();
-    let vault = (!root.as_os_str().is_empty()).then(|| root.join(".obsidian/themes"));
-    for dir in vault.as_deref().into_iter().chain(user) {
-        out.extend(themes_in(dir));
+/// Where themes come from, besides the vault. Tests give their own.
+#[derive(Clone, Default)]
+struct Folders {
+    /// The themes that come with the app.
+    bundled: Option<PathBuf>,
+    /// [`themes_dir`].
+    user: Option<PathBuf>,
+}
+
+impl Folders {
+    fn of_app() -> Self {
+        Self { bundled: crate::vaults::shipped_dir("themes"), user: themes_dir() }
     }
-    out
+
+    /// Every theme on offer with its file, `<name>/theme.css` (or the older `<name>.css`): the
+    /// bundled ones first, then the others, by name. For a name found more than once, the per-user
+    /// theme wins, then the one in the vault's `.obsidian/themes` (where Obsidian installs them).
+    fn themes(&self, root: &Path) -> Vec<(String, PathBuf)> {
+        let bundled = self.bundled.as_deref().map(themes_in).unwrap_or_default();
+        let vault = (!root.as_os_str().is_empty()).then(|| root.join(".obsidian/themes"));
+        let mut installed = BTreeMap::new();
+        for dir in vault.iter().chain(&self.user) {
+            installed.extend(themes_in(dir));
+        }
+        let mut out: Vec<_> = bundled.into_iter().map(|(name, file)| (name.clone(), installed.remove(&name).unwrap_or(file))).collect();
+        out.extend(installed);
+        out
+    }
 }
 
 fn themes_in(dir: &Path) -> BTreeMap<String, PathBuf> {
@@ -324,44 +322,36 @@ fn obsidian_appearance(root: &Path) -> serde_json::Map<String, Value> {
 }
 
 impl ThemeCss {
-    /// Loads the theme and snippets as `cx`'s settings say: themes from the global
-    /// [`themes_dir`], snippets from the vault `root`.
+    /// Loads the theme and snippets as `cx`'s settings say, snippets from the vault `root`.
     pub fn load(root: &Path, css_theme: &str, enabled: &[String], generation: u64) -> Self {
-        Self::load_from(themes_dir().as_deref(), root, css_theme, enabled, generation)
+        Self::load_from(&Folders::of_app(), root, css_theme, enabled, generation)
     }
 
-    /// [`load`](Self::load) with the themes folder given: `themes` = where installed themes are
-    /// read from (None: only the bundled ones).
-    fn load_from(themes: Option<&Path>, root: &Path, css_theme: &str, enabled: &[String], generation: u64) -> Self {
+    /// [`load`](Self::load) with the themes' folders given.
+    fn load_from(folders: &Folders, root: &Path, css_theme: &str, enabled: &[String], generation: u64) -> Self {
         let mut me = ThemeCss { root: root.to_path_buf(), generation, ..Default::default() };
         me.add_layer(BASE);
-        if css_theme.is_empty() {
+        let themes = folders.themes(root);
+        let theme = themes.iter().find(|(n, _)| n == css_theme);
+        if theme.is_none() {
+            // also for a theme that is chosen but not there: the app has to be readable
             me.add_layer(DEFAULT_LOOK);
         }
-        let installed = installed_themes(themes, root);
-        // the bundled ones first, then the installed ones by name
-        let mut names: Vec<String> = BUILTIN_THEMES.iter().map(|(n, _)| (*n).to_string()).collect();
-        let extra: Vec<String> = installed.keys().filter(|n| !names.contains(n)).cloned().collect();
-        names.extend(extra);
-        me.themes = names;
-        let mut files: Vec<(String, ThemeSrc, bool, bool)> = Vec::new();
-        if !css_theme.is_empty() {
-            if let Some(p) = installed.get(css_theme) {
-                files.push((css_theme.to_string(), ThemeSrc::File(p.clone()), true, true));
-            } else if let Some((_, css)) = BUILTIN_THEMES.iter().find(|(n, _)| n == &css_theme) {
-                files.push((css_theme.to_string(), ThemeSrc::Builtin(css), true, true));
-            }
-        }
+        let mut files: Vec<(String, PathBuf, bool, bool)> = Vec::new();
+        files.extend(theme.map(|(n, p)| (n.clone(), p.clone(), true, true)));
+        me.themes = themes.into_iter().map(|(n, _)| n).collect();
         for (name, p) in installed_snippets(root) {
             let on = enabled.contains(&name);
-            files.push((name, ThemeSrc::File(p), false, on));
+            files.push((name, p, false, on));
         }
-        for (name, src, is_theme, on) in files {
-            let text = match &src {
-                ThemeSrc::File(p) => std::fs::read_to_string(p).inspect_err(|e| log::warn!("could not read {}: {e}", p.display())).ok(),
-                ThemeSrc::Builtin(css) => Some((*css).to_string()),
+        for (name, path, is_theme, on) in files {
+            let sheet = match std::fs::read_to_string(&path) {
+                Ok(css) => parse_sheet(&css),
+                Err(e) => {
+                    log::warn!("could not read {}: {e}", path.display());
+                    continue;
+                }
             };
-            let Some(sheet) = text.map(|t| parse_sheet(&t)) else { continue };
             let mut report = Report { name, is_theme, enabled: on, ..Default::default() };
             let mut layer = Layered::default();
             me.add_sheet(&sheet, &mut layer, &mut report, on);
@@ -519,7 +509,7 @@ type SwatchKey = (PathBuf, Option<std::time::SystemTime>, bool);
 thread_local! {
     /// The list for a (theme generation, dark): the settings window asks for it on every frame.
     static SWATCHES: std::cell::RefCell<Option<((u64, bool), std::rc::Rc<Vec<Swatch>>)>> = Default::default();
-    /// Installed themes can be large, so a file is parsed again only when it changed.
+    /// Themes can be large, so a file is parsed again only when it changed.
     static INSTALLED_SWATCHES: std::cell::RefCell<HashMap<SwatchKey, Swatch>> = Default::default();
 }
 
@@ -534,17 +524,12 @@ pub fn swatches(cx: &App) -> std::rc::Rc<Vec<Swatch>> {
     let dark = key.1;
     let mut out = vec![Swatch::of("", DEFAULT_LOOK, dark)];
     if let Some(t) = cx.try_global::<ThemeCss>() {
-        let installed = installed_themes(themes_dir().as_deref(), &t.root);
-        for name in &t.themes {
-            if let Some(path) = installed.get(name) {
-                let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-                out.push(INSTALLED_SWATCHES.with(|s| {
-                    let parse = || Swatch::of(name, &std::fs::read_to_string(path).unwrap_or_default(), dark);
-                    s.borrow_mut().entry((path.clone(), modified, dark)).or_insert_with(parse).clone()
-                }));
-            } else if let Some((_, css)) = BUILTIN_THEMES.iter().find(|(n, _)| n == name) {
-                out.push(Swatch::of(name, css, dark));
-            }
+        for (name, path) in Folders::of_app().themes(&t.root) {
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            out.push(INSTALLED_SWATCHES.with(|s| {
+                let parse = || Swatch::of(&name, &std::fs::read_to_string(&path).unwrap_or_default(), dark);
+                s.borrow_mut().entry((path.clone(), modified, dark)).or_insert_with(parse).clone()
+            }));
         }
     }
     let out = std::rc::Rc::new(out);
@@ -846,7 +831,7 @@ pub fn generation(cx: &App) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{button_hover, classify, Mode, Scope, ThemeCss};
+    use super::{button_hover, classify, Folders, Mode, Path, Scope, ThemeCss};
     use gpui_kit::{Hsla, Rgba};
 
     #[test]
@@ -863,6 +848,11 @@ mod tests {
         assert_eq!(classify(".a.b"), Scope::Other);
     }
 
+    /// The themes in this repository, and a per-user folder.
+    fn folders(user: Option<&Path>) -> Folders {
+        Folders { bundled: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes")), user: user.map(Path::to_path_buf) }
+    }
+
     #[test]
     fn layers_classes_and_reports() {
         let dir = std::env::temp_dir().join(format!("ol-theme-{}", std::process::id()));
@@ -874,7 +864,7 @@ mod tests {
         std::fs::write(dir.join(".obsidian/snippets/plain.css"), ".Plain {\n--table-border-width: 0px;\n--table-white-space: normal;\n}").unwrap();
         std::fs::write(dir.join(".obsidian/snippets/callouts.css"), ".callout[data-callout=\"thm\"] { --callout-color: 0, 120, 200; } :root { --font-text-size: 18px; }").unwrap();
         // the callout snippet off: its global and callout rules don't apply; the class rule always does
-        let t = ThemeCss::load_from(Some(&themes), &dir, "Mine", &[], 1);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "Mine", &[], 1);
         let none: Vec<String> = Vec::new();
         assert_eq!(t.var("--h1-color", false, &none).as_deref(), Some("red"));
         assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(120, 88%, 66%)"), "the theme's dark accent hue");
@@ -889,7 +879,7 @@ mod tests {
         let tb = t.reports.iter().find(|r| r.name == "plain").unwrap();
         assert_eq!((tb.class_vars, tb.ignored, tb.classes.clone()), (2, 0, vec!["Plain".to_string()]));
         // enabled
-        let t = ThemeCss::load_from(Some(&themes), &dir, "", &["callouts".to_string()], 2);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "", &["callouts".to_string()], 2);
         assert_eq!(t.length("--font-text-size", false, &none, 16.0), Some(18.0));
         assert!(t.callout_color("thm", true).is_some());
         assert_eq!(t.var("--h1-color", false, &none), None, "no theme: inherit");
@@ -913,14 +903,14 @@ mod tests {
         std::fs::create_dir_all(&themes).unwrap();
         let none: Vec<String> = Vec::new();
         // no theme chosen: the default look is still Obsidian's own variables
-        let t = ThemeCss::load_from(Some(&themes), &dir, "", &[], 1);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "", &[], 1);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#1e1e1e"));
         // …with an accent white text can be read on
         assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(258, 70%, 61%)"));
         // the bundled themes are listed as extra choices
-        assert_eq!(t.themes, ["Tephra", "Catppuccin Macchiato", "Tidepool", "Heather"]);
+        assert_eq!(t.themes, ["Catppuccin Macchiato", "Heather", "Tephra", "Tidepool"]);
         // one theme, both variants: dark variables in dark mode, light ones in light mode
-        let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 2);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "Tephra", &[], 2);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#1a1816"));
         assert_eq!(t.var("--interactive-accent", true, &none).as_deref(), Some("hsl(16, 84%, 58%)"));
         assert_eq!(t.var("--color-base-00", false, &none).as_deref(), Some("#faf7f1"));
@@ -930,20 +920,20 @@ mod tests {
         // an installed theme of the same name replaces the bundled one entirely
         std::fs::create_dir_all(themes.join("Tephra")).unwrap();
         std::fs::write(themes.join("Tephra/theme.css"), ".theme-dark { --color-base-00: #000001; }").unwrap();
-        let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 3);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "Tephra", &[], 3);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"));
         assert_eq!(t.var("--color-base-00", false, &none).as_deref(), Some("#ffffff"), "light falls back to the base theme");
         assert_eq!(t.var("--text-faint", true, &none).as_deref(), Some("#666666"), "an installed theme gets Obsidian's own values");
         // a theme Obsidian installed in the vault is offered and applies (Obsidian compatibility)
         std::fs::create_dir_all(dir.join(".obsidian/themes/VaultOnly")).unwrap();
         std::fs::write(dir.join(".obsidian/themes/VaultOnly/theme.css"), ".theme-dark { --color-base-00: #000002; }").unwrap();
-        let t = ThemeCss::load_from(Some(&themes), &dir, "VaultOnly", &[], 4);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "VaultOnly", &[], 4);
         assert!(t.themes.iter().any(|n| n == "VaultOnly"));
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000002"), "the vault's theme applies");
         // …but a per-user theme of the same name wins over the vault's copy
         std::fs::create_dir_all(dir.join(".obsidian/themes/Tephra")).unwrap();
         std::fs::write(dir.join(".obsidian/themes/Tephra/theme.css"), ".theme-dark { --color-base-00: #000003; }").unwrap();
-        let t = ThemeCss::load_from(Some(&themes), &dir, "Tephra", &[], 5);
+        let t = ThemeCss::load_from(&folders(Some(&themes)), &dir, "Tephra", &[], 5);
         assert_eq!(t.var("--color-base-00", true, &none).as_deref(), Some("#000001"), "the per-user theme wins");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -969,8 +959,10 @@ mod tests {
     fn bundled_themes_are_readable() {
         const CALLOUTS: &[&str] = &["default", "summary", "info", "todo", "tip", "important", "success", "question", "warning", "fail", "error", "bug", "example", "quote"];
         let mut bad: Vec<String> = Vec::new();
-        for theme in std::iter::once("").chain(super::BUILTIN_THEMES.iter().map(|(n, _)| *n)) {
-            let t = ThemeCss::load_from(None, std::path::Path::new(""), theme, &[], 1);
+        let bundled = folders(None).themes(Path::new(""));
+        assert!(!bundled.is_empty());
+        for theme in std::iter::once("").chain(bundled.iter().map(|(n, _)| n.as_str())) {
+            let t = ThemeCss::load_from(&folders(None), Path::new(""), theme, &[], 1);
             for dark in [true, false] {
                 let c = |n: &str| Rgba::from(t.color(n, dark, &[]).unwrap_or_else(|| panic!("{theme}: {n} is not a colour")));
                 let mut need = |what: String, a: Rgba, b: Rgba, min: f32| {

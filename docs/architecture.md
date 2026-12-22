@@ -62,8 +62,8 @@ tools/perf         `make perf` harness: proctree.py (process-tree memory), run_p
 tools/winshot      KWin screenshot tool used by the scripted UI tests
 tests/ui/          scripted UI tests: they drive the real binary with TEPHRA_SCRIPT=<file>
 packaging/         Arch / Debian / Windows packages (see packaging/README.md)
-themes/            the default look's adjustments and the bundled themes (dark/light variants follow
-                   the base scheme)
+themes/            the bundled themes, files that come with the app (dark/light variants follow the
+                   base scheme); the default look is embedded, in crates/app/assets/
 ```
 
 ## From a file to the screen
