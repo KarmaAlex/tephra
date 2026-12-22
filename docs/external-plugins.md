@@ -23,8 +23,9 @@ A plugin that can't be loaded is left out, and the log says why.
 
 A module has no access to files, the network, the clock or the rest of the app. It sees only the code
 block it is asked to draw, the room for it, the theme's colours and its own settings. Each call is
-limited to about a tenth of a second of work, 64 MiB of memory and an answer of 4 MiB. When a plugin
-breaks a limit or crashes, the block shows an error and the app carries on.
+limited to about half a second of work, 64 MiB of memory and an answer of 4 MiB. When a plugin
+breaks a limit or crashes, the block shows an error and the app carries on. A block that takes longer than
+a frame can wait is drawn on a thread and appears when it is ready.
 
 Every call starts a new instance, so a plugin can't remember anything between calls. The app keeps the
 answers, and asks again only when the block, its width, the colours or the settings change.
@@ -98,7 +99,8 @@ shout/
 
 `Output::Figure` has a size, no wider than `request.width`, and a list of shapes (`Prim`) with the origin at
 the top left. The app paints them on screen and typesets them in PDFs, where the colours are the ones for
-paper, so take text and line colours from `request.colors`. `Output::Message` shows a line of text instead,
+paper, so take colours from `request.colors`. `frame` draws a thin border around the figure, and `errors` are
+listed below it on screen. `Output::Message` shows a line of text instead,
 for a mistake in the block, for example. A message isn't exported: the PDF shows the block's code.
 
 ### Other languages
@@ -114,6 +116,11 @@ that folder into `target/release/plugins/`, and the packages include it. Add the
 `changelog_include` in `release-plz.toml`.
 
 A plain `cargo build` doesn't build the plugins, so run `make plugins` after changing one.
+
+A plugin that ships with the app can have an `obsidianCache` in its manifest: pictures that a community plugin
+for Obsidian keeps of the same blocks. The plugin answers `cache_key` with the text that is hashed, and the app
+writes the figure as an SVG, removes unused ones and adds the settings for it
+([`picture_cache.rs`](../crates/app/src/plugins/picture_cache.rs)). In an installed plugin it is ignored.
 
 ## Changing the interface
 

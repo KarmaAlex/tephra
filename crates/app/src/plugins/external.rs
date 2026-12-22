@@ -8,27 +8,34 @@
 //! A module can't import anything, and runs with a limit on instructions and memory, so the worst
 //! a plugin can do is draw nonsense in its own blocks.
 
-use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
-use tephra_plugin_api::{self as wire, BlockRequest, Colors, Output, Request, API_VERSION};
+use tephra_plugin_api::{self as wire, BlockRequest, Colors, Figure, Output, Request, API_VERSION};
 use wasmi::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode};
 
 use super::api::*;
 use super::draw::{canvas_of, rgba_of, to_typst, Prim, Rgba};
+use super::picture_cache;
 
-/// About a tenth of a second on the reference machine.
-const FUEL: u64 = 100_000_000;
+/// About half a second on the reference machine.
+const FUEL: u64 = 1_000_000_000;
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_MODULE: u64 = 16 << 20;
 const MAX_OUTPUT: usize = 4 << 20;
+/// How long a frame waits for a block; a slower one finishes on a thread and is drawn later.
+const BUDGET: Duration = Duration::from_millis(8);
 /// Answers kept per plugin; a note rarely has more blocks of one kind.
 const CACHED: usize = 64;
+/// Mistakes listed below a figure.
+const MAX_ERRORS: usize = 20;
 /// The editor's widest text column, in pixels (760 less its padding).
 const READING_WIDTH: f32 = 696.0;
 
@@ -44,12 +51,12 @@ fn folders() -> Vec<(PathBuf, bool)> {
 
 /// The external plugins, by id within each folder. A plugin whose id is taken is left out, so an
 /// installed one can't replace one that came with the app.
-pub fn discover(builtin: &[Box<dyn Plugin>]) -> Vec<Box<dyn Plugin>> {
+pub fn discover(vault: &Path, builtin: &[Box<dyn Plugin>]) -> Vec<Box<dyn Plugin>> {
     let taken = builtin.iter().map(|p| p.manifest().id.to_string()).collect();
-    discover_in(&folders(), taken).into_iter().map(|p| Box::new(p) as Box<dyn Plugin>).collect()
+    discover_in(vault, &folders(), taken).into_iter().map(|p| Box::new(p) as Box<dyn Plugin>).collect()
 }
 
-fn discover_in(folders: &[(PathBuf, bool)], mut taken: std::collections::HashSet<String>) -> Vec<External> {
+fn discover_in(vault: &Path, folders: &[(PathBuf, bool)], mut taken: std::collections::HashSet<String>) -> Vec<External> {
     taken.insert(crate::commands::APP.into());
     let mut found = Vec::new();
     for (folder, shipped) in folders {
@@ -58,7 +65,7 @@ fn discover_in(folders: &[(PathBuf, bool)], mut taken: std::collections::HashSet
         for dir in dirs {
             match read_manifest(&dir) {
                 Ok(m) if !taken.insert(m.id.clone()) => log::warn!("plugin in {} left out: the id {} is taken", dir.display(), m.id),
-                Ok(m) => found.push(External::new(m, dir.join("plugin.wasm"), *shipped)),
+                Ok(m) => found.push(External::new(m, dir.join("plugin.wasm"), *shipped, vault)),
                 Err(e) => log::warn!("plugin in {} left out: {e}", dir.display()),
             }
         }
@@ -94,11 +101,15 @@ fn leak(s: String) -> &'static str {
 pub struct External {
     manifest: PluginManifest,
     wasm: PathBuf,
+    cache: Option<wire::ObsidianCache>,
+    vault: PathBuf,
 }
 
 impl External {
-    fn new(m: wire::Manifest, wasm: PathBuf, shipped: bool) -> Self {
-        let settings = m
+    fn new(m: wire::Manifest, wasm: PathBuf, shipped: bool, vault: &Path) -> Self {
+        // it writes to the vault, which an installed plugin has no say in
+        let cache = m.obsidian_cache.filter(|_| shipped);
+        let mut settings: Vec<SettingSpec> = m
             .settings
             .into_iter()
             .map(|s| {
@@ -111,6 +122,9 @@ impl External {
                 SettingSpec { key: leak(s.key), label: leak(s.label), description: leak(s.description), kind, default }
             })
             .collect();
+        if cache.is_some() {
+            settings.extend(picture_cache::settings());
+        }
         let languages: Vec<&'static str> = m.code_languages.into_iter().map(leak).collect();
         let manifest = PluginManifest {
             id: leak(m.id),
@@ -122,7 +136,7 @@ impl External {
             settings,
             code_languages: languages.leak(),
         };
-        Self { manifest, wasm }
+        Self { manifest, wasm, cache, vault: vault.to_path_buf() }
     }
 }
 
@@ -131,51 +145,150 @@ impl Plugin for External {
         &self.manifest
     }
     fn on_load(&mut self, settings: &Map<String, Value>, reg: &mut Registrar) {
-        let blocks = Rc::new(Blocks { id: self.manifest.id, wasm: self.wasm.clone(), module: OnceCell::new(), settings: settings.clone(), cache: RefCell::default() });
+        let wasm = Arc::new(Wasm::new(self.manifest.id, self.wasm.clone(), settings.clone()));
+        if let Some(c) = &self.cache {
+            picture_cache::register(reg, &self.vault, c, &wasm, self.manifest.code_languages, settings);
+        }
+        let blocks = Rc::new(Blocks::new(wasm));
         for language in self.manifest.code_languages {
             reg.code_block_renderer(language, Block { language, blocks: blocks.clone() });
         }
     }
 }
 
-type Answer = Rc<Result<Figure, (String, bool)>>;
+/// A plugin's module and the settings it runs with.
+pub struct Wasm {
+    id: PluginId,
+    path: PathBuf,
+    /// Compiled for the first request.
+    module: OnceLock<Result<Module, String>>,
+    settings: Map<String, Value>,
+}
 
-struct Figure {
-    width: f32,
-    height: f32,
-    prims: Rc<Vec<Prim>>,
+impl Wasm {
+    pub fn new(id: PluginId, path: PathBuf, settings: Map<String, Value>) -> Self {
+        Self { id, path, module: OnceLock::new(), settings }
+    }
+
+    fn request(&self, request: &Request) -> Result<Output, String> {
+        let json = serde_json::to_vec(request).expect("a request is always valid JSON");
+        call(self.module.get_or_init(|| compile(&self.path)).as_ref().map_err(String::clone)?, &json)
+    }
+
+    fn block(&self, language: &str, code: &str, width: f32, colors: Colors) -> BlockRequest {
+        BlockRequest { language: language.into(), code: code.into(), width, colors, settings: self.settings.clone() }
+    }
+
+    pub fn render_block(&self, language: &str, code: &str, width: f32, colors: Colors) -> Result<Output, String> {
+        self.request(&Request::RenderBlock(self.block(language, code, width, colors)))
+    }
+
+    pub fn cache_key(&self, language: &str, code: &str) -> Result<Option<String>, String> {
+        let unused = Rgba(0, 0, 0, 1.0);
+        let colors = Colors { text: unused, muted: unused, line: unused, background: unused };
+        match self.request(&Request::CacheKey(self.block(language, code, 0.0, colors)))? {
+            Output::Key(k) => Ok(k),
+            _ => Err("its answer is of the wrong kind".into()),
+        }
+    }
+}
+
+type Answer = Arc<Result<Drawing, (String, bool)>>;
+
+#[derive(Debug)]
+struct Drawing {
+    figure: Figure,
+    prims: Arc<Vec<Prim>>,
 }
 
 /// What a plugin's code blocks share.
 struct Blocks {
-    id: PluginId,
-    wasm: PathBuf,
-    /// Compiled for the first block that is drawn.
-    module: OnceCell<Result<Module, String>>,
-    settings: Map<String, Value>,
-    /// Answers by request: blocks are drawn far more often than they change.
-    cache: RefCell<HashMap<String, Answer>>,
+    wasm: Arc<Wasm>,
+    answers: Arc<Mutex<Answers>>,
+}
+
+/// Blocks are drawn far more often than they change.
+#[derive(Default)]
+struct Answers {
+    /// By block, width and colours.
+    exact: HashMap<u64, Answer>,
+    /// The last one of each block, shown while it is drawn for another width.
+    last: HashMap<u64, Answer>,
+    /// Blocks being drawn on a thread.
+    running: HashSet<u64>,
+}
+
+impl Answers {
+    fn keep(&mut self, block: u64, exact: u64, answer: &Answer) {
+        if self.exact.len() >= CACHED {
+            self.exact.clear();
+            self.last.clear();
+        }
+        self.exact.insert(exact, answer.clone());
+        self.last.insert(block, answer.clone());
+    }
+}
+
+/// The keys of a request in [`Answers`]: the block's, and the block's with its width and colours.
+fn keys(language: &str, code: &str, width: f32, colors: Colors) -> (u64, u64) {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (language, code).hash(&mut h);
+    let block = h.finish();
+    width.to_bits().hash(&mut h);
+    for c in [colors.text, colors.muted, colors.line, colors.background] {
+        (c.0, c.1, c.2, c.3.to_bits()).hash(&mut h);
+    }
+    (block, h.finish())
+}
+
+fn draw(wasm: &Wasm, language: &str, code: &str, width: f32, colors: Colors) -> Answer {
+    let answer = wasm.render_block(language, code, width, colors).and_then(|o| check(o, width));
+    Arc::new(answer.unwrap_or_else(|e| {
+        log::warn!("plugin {}: {e}", wasm.id);
+        Err((format!("The plugin \"{}\" could not draw this block: {e}.", wasm.id), true))
+    }))
 }
 
 impl Blocks {
+    fn new(wasm: Arc<Wasm>) -> Self {
+        Self { wasm, answers: Arc::default() }
+    }
+
+    /// The answer, however long it takes.
     fn answer(&self, language: &str, code: &str, width: f32, colors: Colors) -> Answer {
-        let request = Request::RenderBlock(BlockRequest { language: language.into(), code: code.into(), width, colors, settings: self.settings.clone() });
-        let request = serde_json::to_string(&request).expect("a request is always valid JSON");
-        if let Some(a) = self.cache.borrow().get(&request) {
+        let (block, exact) = keys(language, code, width, colors);
+        if let Some(a) = self.answers.lock().unwrap().exact.get(&exact) {
             return a.clone();
         }
-        let module = self.module.get_or_init(|| compile(&self.wasm));
-        let answer = module.as_ref().map_err(String::clone).and_then(|m| call(m, request.as_bytes())).and_then(|o| check(o, width));
-        let answer = Rc::new(answer.unwrap_or_else(|e| {
-            log::warn!("plugin {}: {e}", self.id);
-            Err((format!("The plugin \"{}\" could not draw this block: {e}.", self.id), true))
-        }));
-        let mut cache = self.cache.borrow_mut();
-        if cache.len() >= CACHED {
-            cache.clear();
-        }
-        cache.insert(request, answer.clone());
+        let answer = draw(&self.wasm, language, code, width, colors);
+        self.answers.lock().unwrap().keep(block, exact, &answer);
         answer
+    }
+
+    /// The answer if it is there within `budget`. Err: it is being drawn; ask again on a later
+    /// frame, and show the block's last answer, if it has one, until then.
+    fn answer_within(&self, language: &str, code: &str, width: f32, colors: Colors, budget: Duration) -> Result<Answer, Option<Answer>> {
+        let (block, exact) = keys(language, code, width, colors);
+        {
+            let mut a = self.answers.lock().unwrap();
+            if let Some(a) = a.exact.get(&exact) {
+                return Ok(a.clone());
+            }
+            if !a.running.insert(block) {
+                return Err(a.last.get(&block).cloned());
+            }
+        }
+        let (done, wait) = mpsc::channel();
+        let (wasm, answers, language, code) = (self.wasm.clone(), self.answers.clone(), language.to_string(), code.to_string());
+        std::thread::spawn(move || {
+            let answer = draw(&wasm, &language, &code, width, colors);
+            let mut a = answers.lock().unwrap();
+            a.keep(block, exact, &answer);
+            a.running.remove(&block);
+            drop(a);
+            let _ = done.send(answer);
+        });
+        wait.recv_timeout(budget).map_err(|_| self.answers.lock().unwrap().last.get(&block).cloned())
     }
 }
 
@@ -222,22 +335,25 @@ fn call(module: &Module, request: &[u8]) -> Result<Output, String> {
 }
 
 /// Makes an answer safe to draw: no larger than the room there is, and text on one line.
-fn check(output: Output, room: f32) -> Result<Result<Figure, (String, bool)>, String> {
+fn check(output: Output, room: f32) -> Result<Result<Drawing, (String, bool)>, String> {
     let line = |s: String| s.replace(['\n', '\r'], " ");
     match output {
         Output::Message { text, error } => Ok(Err((line(text), error))),
-        Output::Figure { width, height, mut prims } => {
+        Output::Figure(mut f) => {
             // `contains` is false for NaN and infinity
-            if !(1.0..=room + 0.5).contains(&width) || !(1.0..=4.0 * READING_WIDTH).contains(&height) {
+            if !(1.0..=room + 0.5).contains(&f.width) || !(1.0..=4.0 * READING_WIDTH).contains(&f.height) {
                 return Err("its figure doesn't fit".into());
             }
-            for p in &mut prims {
+            for p in &mut f.prims {
                 if let Prim::Text { text, .. } = p {
                     *text = line(std::mem::take(text));
                 }
             }
-            Ok(Ok(Figure { width, height, prims: Rc::new(prims) }))
+            f.errors = f.errors.into_iter().take(MAX_ERRORS).map(line).collect();
+            let prims = Arc::new(std::mem::take(&mut f.prims));
+            Ok(Ok(Drawing { figure: f, prims }))
         }
+        Output::Key(_) => Err("its answer is of the wrong kind".into()),
     }
 }
 
@@ -247,12 +363,25 @@ struct Block {
 }
 
 impl CodeBlockRenderer for Block {
-    fn render(&self, code: &str, _md: &MarkdownRenderer, _window: &mut Window, cx: &mut App) -> AnyElement {
+    fn render(&self, code: &str, _md: &MarkdownRenderer, window: &mut Window, cx: &mut App) -> AnyElement {
         let width = crate::atoms::CONTENT_WIDTH.with(|c| c.get()).clamp(200.0, crate::atoms::MAX_IMAGE_WIDTH);
         let theme = cx.theme();
-        let colors = Colors { text: rgba_of(theme.muted_foreground), line: rgba_of(theme.border) };
-        match &*self.blocks.answer(self.language, code, width, colors) {
-            Ok(f) => div().w_full().flex().justify_center().py_2().child(canvas_of(f.prims.clone(), theme.font_family.clone()).w(px(f.width)).h(px(f.height))).into_any_element(),
+        let colors = Colors { text: rgba_of(theme.foreground), muted: rgba_of(theme.muted_foreground), line: rgba_of(theme.border), background: rgba_of(theme.background) };
+        let answer = self.blocks.answer_within(self.language, code, width, colors, BUDGET).or_else(|last| {
+            window.request_animation_frame();
+            last.ok_or(())
+        });
+        let Ok(answer) = answer else {
+            // about the height of a figure, so that the text below moves little when it is drawn
+            return div().w_full().h(px(width / 2.0)).flex().items_center().justify_center().text_sm().text_color(theme.muted_foreground).child("Drawing…").into_any_element();
+        };
+        match &*answer {
+            Ok(Drawing { figure: f, prims }) => {
+                let canvas = canvas_of(prims.clone(), theme.font_family.clone()).w(px(f.width)).h(px(f.height));
+                let figure = if f.frame { div().border_1().border_color(theme.border).rounded_sm().overflow_hidden().child(canvas).into_any_element() } else { canvas.into_any_element() };
+                let errors = f.errors.iter().map(|e| div().text_sm().text_color(theme.danger).child(e.clone()));
+                div().w_full().flex().flex_col().items_center().py_2().child(figure).children(errors).into_any_element()
+            }
             Err((text, error)) => div().text_sm().text_color(if *error { theme.danger } else { theme.muted_foreground }).child(text.clone()).into_any_element(),
         }
     }
@@ -260,14 +389,15 @@ impl CodeBlockRenderer for Block {
     fn export_typst(&self, code: &str, _md: &dyn Fn(&str) -> String) -> Option<String> {
         // drawn as the editor draws it in a full-width pane, 1 pt per pixel, then scaled to the
         // PDF's column at its text size (`u_`: a reading-view pixel)
-        let colors = Colors { text: Rgba(0x5c, 0x5c, 0x5c, 1.0), line: Rgba(0xe0, 0xe0, 0xe0, 1.0) };
+        let colors = Colors { text: Rgba(0x22, 0x22, 0x22, 1.0), muted: Rgba(0x5c, 0x5c, 0x5c, 1.0), line: Rgba(0xe0, 0xe0, 0xe0, 1.0), background: Rgba(255, 255, 255, 1.0) };
         let answer = self.blocks.answer(self.language, code, READING_WIDTH, colors);
-        let f = answer.as_ref().as_ref().ok()?;
+        let Drawing { figure: f, prims } = answer.as_ref().as_ref().ok()?;
+        let drawing = to_typst(prims, f.width, f.height);
+        let drawing = if f.frame { format!("box(stroke: 0.5pt + luma(200), {drawing})") } else { drawing };
         Some(format!(
-            "#block(width: 100%, inset: (y: 8 * u_), align(center, layout(size => scale(calc.min(size.width, {READING_WIDTH} * u_) * {:.3} / {:.1}pt * 100%, origin: top + left, reflow: true, {}))))",
+            "#block(width: 100%, inset: (y: 8 * u_), align(center, layout(size => scale(calc.min(size.width, {READING_WIDTH} * u_) * {:.3} / {:.1}pt * 100%, origin: top + left, reflow: true, {drawing}))))",
             f.width / READING_WIDTH,
-            f.width,
-            to_typst(&f.prims, f.width, f.height)
+            f.width
         ))
     }
 }
@@ -275,11 +405,11 @@ impl CodeBlockRenderer for Block {
 #[cfg(test)]
 mod tests {
     // no `gpui_kit::*` glob here: its `test` macro would shadow the built-in one
-    use super::{call, check, discover_in, module, Blocks, Block, CodeBlockRenderer as _, Plugin as _};
+    use super::{call, check, discover_in, module, Block, Blocks, CodeBlockRenderer as _, Colors, Duration, Plugin as _, Wasm};
     use serde_json::json;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
-    use tephra_plugin_api::Output;
+    use tephra_plugin_api::{Figure, Output};
 
     /// A module whose `tephra_call` has this body; `data` is at address 0.
     fn wat(body: &str, data: &str, extra: &str) -> Vec<u8> {
@@ -314,7 +444,7 @@ mod tests {
 
     #[test]
     fn figures_that_do_not_fit_are_refused() {
-        let figure = |width, height| check(Output::Figure { width, height, prims: vec![] }, 600.0);
+        let figure = |width, height| check(Output::Figure(Figure { width, height, ..Default::default() }), 600.0);
         assert!(figure(600.0, 300.0).is_ok());
         for (w, h) in [(700.0, 300.0), (0.0, 10.0), (f32::NAN, 10.0), (10.0, f32::INFINITY)] {
             assert!(figure(w, h).is_err(), "{w} x {h}");
@@ -343,7 +473,7 @@ mod tests {
             {"key": "b", "label": "B", "type": "choice", "default": "x", "options": [{"value": "x", "label": "X"}]}
         ]);
         add("user", "two", two);
-        let found = discover_in(&[(dir.join("app"), true), (dir.join("user"), false), (dir.join("none"), false)], ["built-in".to_string()].into());
+        let found = discover_in(Path::new(""), &[(dir.join("app"), true), (dir.join("user"), false), (dir.join("none"), false)], ["built-in".to_string()].into());
         let got: Vec<_> = found.iter().map(|p| (p.manifest().id, p.manifest().enabled_by_default)).collect();
         assert_eq!(got, [("one", true), ("two", false)], "installed plugins start off");
         assert_eq!(found[1].manifest().settings[1].default, "x");
@@ -358,16 +488,16 @@ mod tests {
             eprintln!("skipped: no {}", folder.display());
             return;
         }
-        let found = discover_in(&[(folder.clone(), true)], Default::default());
-        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["charts"]);
-        let block = |wasm: PathBuf| Block { language: "chart", blocks: Rc::new(Blocks { id: "charts", wasm, module: Default::default(), settings: Default::default(), cache: Default::default() }) };
-        let charts = block(folder.join("charts/plugin.wasm"));
+        let found = discover_in(Path::new(""), &[(folder.clone(), true)], Default::default());
+        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["charts", "plots"]);
+        let block = |language, wasm: PathBuf| Block { language, blocks: Rc::new(Blocks::new(Wasm::new("x", wasm, Default::default()).into())) };
+        let charts = block("chart", folder.join("charts/plugin.wasm"));
         let typst = |b: &Block, code: &str| b.export_typst(code, &|_| String::new());
         let code = "type: bar\nlabels: [a, b]\nwidth: 50%\nseries:\n  - title: S\n    data: [1, 4]\n";
         let t = typst(&charts, code).expect("a chart");
         assert!(t.contains("* 0.500 / 348.0pt") && t.contains("rect(") && t.contains("\"a\""), "{t}");
         assert_eq!(typst(&charts, "type: pie"), None, "a message is not exported");
-        assert_eq!(typst(&block(folder.join("missing.wasm")), code), None);
+        assert_eq!(typst(&block("chart", folder.join("missing.wasm")), code), None);
         // a long line chart stays well inside the limit
         let data: Vec<String> = (0..5000).map(|i| (i % 97).to_string()).collect();
         let t0 = std::time::Instant::now();
@@ -376,5 +506,26 @@ mod tests {
         let t0 = std::time::Instant::now();
         typst(&charts, "type: bar\nseries:\n  - data: [1, 2, 3]\n");
         println!("small chart: {:?}", t0.elapsed());
+        let plots = block("desmos-graph", folder.join("plots/plugin.wasm"));
+        let t = typst(&plots, "y<x\n").expect("a graph");
+        assert!(t.contains("curve(fill:") && t.contains("even-odd") && t.contains("dash:") && t.contains("luma(200)"), "{t}");
+        // a slow block doesn't hold up the frame, and is there on a later one
+        let circles: String = (1..=12).map(|r| format!("x^2+y^2={r}\n")).collect();
+        let c = tephra_plugin_api::Rgba(0, 0, 0, 1.0);
+        let colors = Colors { text: c, muted: c, line: c, background: c };
+        let ask = |width| plots.blocks.answer_within("desmos-graph", &circles, width, colors, Duration::ZERO);
+        assert!(matches!(ask(600.0), Err(None)) && matches!(ask(600.0), Err(None)));
+        let wait = |width| {
+            let t0 = std::time::Instant::now();
+            while ask(width).is_err() {
+                assert!(t0.elapsed().as_secs() < 20, "never drawn");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            println!("twelve circles: {:?}", t0.elapsed());
+            assert!(ask(width).unwrap().is_ok());
+        };
+        wait(600.0);
+        assert!(matches!(ask(500.0), Err(Some(_))), "the last drawing stays while another is made");
+        wait(500.0);
     }
 }

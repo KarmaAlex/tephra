@@ -7796,6 +7796,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tephra-plots"
+version = "0.6.0"
+dependencies = [
+ "serde_json",
+ "tephra-plugin-api",
+]
+
+[[package]]
 name = "tephra-plugin-api"
 version = "0.6.0"
 dependencies = [

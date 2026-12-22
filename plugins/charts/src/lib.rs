@@ -2,7 +2,7 @@
 //! its YAML syntax, for `bar` and `line` charts (several series, `labels`, `beginAtZero`, `fill`,
 //! `width`, `labelColors`, `bestFit`).
 
-use tephra_plugin_api::{export_plugin, Align, BlockRequest, Output, Plugin, Prim, Rgba};
+use tephra_plugin_api::{export_plugin, Align, BlockRequest, Figure, Output, Plugin, Prim, Rgba};
 
 pub struct Charts;
 
@@ -17,7 +17,7 @@ impl Plugin for Charts {
         };
         let width = request.width * spec.width;
         let height = width / 2.0;
-        Output::Figure { width, height, prims: layout(&spec, width, height, request.colors.text, request.colors.line) }
+        Output::Figure(Figure { width, height, prims: layout(&spec, width, height, request.colors.muted, request.colors.line), ..Default::default() })
     }
 }
 
@@ -239,7 +239,7 @@ pub fn layout(s: &Spec, w: f32, h: f32, fg: Rgba, grid: Rgba) -> Vec<Prim> {
 #[cfg(test)]
 mod tests {
     use super::{layout, parse, Charts};
-    use tephra_plugin_api::{BlockRequest, Colors, Output, Plugin as _, Prim, Rgba};
+    use tephra_plugin_api::{Figure, BlockRequest, Colors, Output, Plugin as _, Prim, Rgba};
 
     #[test]
     fn parses_the_plugins_syntax() {
@@ -275,9 +275,9 @@ mod tests {
 
     #[test]
     fn a_block_becomes_a_figure_or_a_message() {
-        let colors = Colors { text: Rgba(0, 0, 0, 1.0), line: Rgba(200, 200, 200, 1.0) };
+        let colors = Colors { text: Rgba(0, 0, 0, 1.0), muted: Rgba(90, 90, 90, 1.0), line: Rgba(200, 200, 200, 1.0), background: Rgba(255, 255, 255, 1.0) };
         let render = |code: &str| Charts::render_block(&BlockRequest { language: "chart".into(), code: code.into(), width: 600.0, colors, settings: Default::default() });
-        assert!(matches!(render("type: bar\nwidth: 50%\n"), Output::Figure { width, height, .. } if width == 300.0 && height == 150.0));
+        assert!(matches!(render("type: bar\nwidth: 50%\n"), Output::Figure(Figure { width, height, .. }) if width == 300.0 && height == 150.0));
         assert!(matches!(render("type: pie\n"), Output::Message { error: false, .. }));
         assert!(matches!(render("labels: [a]\n"), Output::Message { error: true, .. }));
     }

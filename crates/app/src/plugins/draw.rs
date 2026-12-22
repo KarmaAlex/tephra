@@ -1,8 +1,8 @@
-//! Vector drawing shared by the plugins that draw figures (plots, external plugins): one list of
+//! Vector drawing shared by the external plugins: one list of
 //! primitives is painted on a GPUI canvas in the editor and turned into Typst for PDF export,
 //! so both look the same.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::*;
 
@@ -75,7 +75,7 @@ pub fn rgba_of(h: Hsla) -> Rgba {
 }
 
 /// A canvas painting `prims`; size it with `.w()`/`.h()`.
-pub fn canvas_of(prims: Rc<Vec<Prim>>, font_family: SharedString) -> Canvas<()> {
+pub fn canvas_of(prims: Arc<Vec<Prim>>, font_family: SharedString) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {

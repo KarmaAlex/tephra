@@ -34,10 +34,11 @@ crates/app     tephra — the GPUI app
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
                plugins/     the plugin system + all bundled features (see below)
-               plugins/plots/  `desmos-graph` blocks without Desmos: LaTeX expression parser and
-                            evaluator, adaptive sampling and marching squares to vector
-                            primitives (plugins/draw.rs, shared with charts) for canvas and Typst
-                            (+ optional obsidian-desmos SVG cache, same file names, kept tidy)
+               plugins/external.rs  runs WebAssembly plugins: limits, answers kept, slow blocks
+                            finished on a thread; plugins/draw.rs paints their vector figures
+                            and turns them into Typst
+               plugins/picture_cache.rs  the obsidian-desmos SVG cache: same file names, kept
+                            tidy (the plugin draws, the app writes)
                export/      PDF export: note → Typst markup → PDF in a separate worker
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
@@ -50,7 +51,8 @@ crates/app     tephra — the GPUI app
                             *variables* apply (global, class-scoped, --callout-color) —
                             see themes.md
 crates/plugin-api   tephra-plugin-api — the interface between the app and WebAssembly plugins
-plugins/       external plugins that ship with the app, one crate each (charts)
+plugins/       external plugins that ship with the app, one crate each: charts, and
+               plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares)
 tools/build-plugins.sh   builds them into target/release/plugins/
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)
 tools/perf         `make perf` harness: proctree.py (process-tree memory), run_perf.sh,

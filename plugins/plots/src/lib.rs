@@ -1,27 +1,37 @@
 //! Plots: draws ```` ```desmos-graph ```` blocks (the syntax of the obsidian-desmos community
-//! plugin) natively. Expressions are parsed and sampled in Rust and drawn as vectors, both on
-//! the editor's canvas and in PDF export. Optionally, saved graphs are also written to
-//! obsidian-desmos's SVG cache so Obsidian shows them without Desmos (see `obsidian.rs`).
+//! plugin) as vectors, without Desmos.
 
 mod expr;
-mod obsidian;
+mod key;
 mod sample;
 mod syntax;
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
-use std::rc::Rc;
 
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::*;
-use serde_json::{Map, Value};
-
-use super::api::*;
-use super::draw::{rgba_of, to_typst, Align, Prim, Rgba};
 use expr::{parse_relation, Ast, Op, Rel, Relation};
 use sample::{Pt, View};
 use syntax::{Equation, GraphSpec, LineStyle, PointStyle, Style};
+use tephra_plugin_api::{export_plugin, Align, BlockRequest, Figure, Output, Plugin, Prim, Rgba};
+
+pub struct Plots;
+
+export_plugin!(Plots);
+
+impl Plugin for Plots {
+    fn render_block(request: &BlockRequest) -> Output {
+        let spec = match syntax::parse(&request.code) {
+            Ok(s) => s,
+            Err(e) => return Output::Message { text: format!("Graph: {e}"), error: true },
+        };
+        let (width, height) = size_for(&spec, request.width);
+        let (prims, errors) = layout(&spec, width, height, Palette { fg: request.colors.text, bg: request.colors.background });
+        Output::Figure(Figure { width, height, prims, frame: true, errors })
+    }
+
+    fn cache_key(request: &BlockRequest) -> Option<String> {
+        syntax::parse(&request.code).ok().map(|s| key::cache_key(&s))
+    }
+}
 
 /// Desmos's colour cycle for expressions without a colour.
 const CYCLE: [&str; 5] = ["#2d70b3", "#388c46", "#6042a6", "#000000", "#c74440"];
@@ -362,162 +372,9 @@ fn size_for(spec: &GraphSpec, avail: f32) -> (f32, f32) {
     (w, w * (s.height / s.width) as f32)
 }
 
-type Laid = Rc<(Vec<Prim>, Vec<String>)>;
-
-/// Recently drawn graphs by (source, width, theme): scrolling back to a graph or toggling the
-/// caret in and out of it doesn't sample it again.
-#[derive(Default)]
-struct Cache(RefCell<HashMap<u64, Laid>>);
-
-const CACHE_CAP: usize = 64;
-
-impl Cache {
-    fn get(&self, code: &str, w: f32, pal: Palette, f: impl FnOnce() -> (Vec<Prim>, Vec<String>)) -> Laid {
-        let mut hs = std::collections::hash_map::DefaultHasher::new();
-        (code, w.to_bits(), pal.fg.0, pal.fg.1, pal.fg.2, pal.bg.0, pal.bg.1, pal.bg.2).hash(&mut hs);
-        let key = hs.finish();
-        if let Some(l) = self.0.borrow().get(&key) {
-            return l.clone();
-        }
-        let laid = Rc::new(f());
-        let mut m = self.0.borrow_mut();
-        if m.len() >= CACHE_CAP {
-            m.clear();
-        }
-        m.insert(key, laid.clone());
-        laid
-    }
-}
-
-struct PlotBlock {
-    cache: Cache,
-}
-
-/// The editor's widest text column, in pixels (as for charts).
-const READING_WIDTH: f32 = 696.0;
-
-impl CodeBlockRenderer for PlotBlock {
-    fn render(&self, code: &str, _md: &MarkdownRenderer, _window: &mut Window, cx: &mut App) -> AnyElement {
-        let spec = match syntax::parse(code) {
-            Ok(s) => s,
-            Err(e) => return div().text_sm().text_color(cx.theme().danger).child(format!("Graph: {e}")).into_any_element(),
-        };
-        let avail = crate::atoms::CONTENT_WIDTH.with(|c| c.get()).clamp(200.0, crate::atoms::MAX_IMAGE_WIDTH);
-        let (w, h) = size_for(&spec, avail);
-        let theme = cx.theme();
-        let pal = Palette { fg: rgba_of(theme.foreground), bg: rgba_of(theme.background) };
-        let laid = self.cache.get(code, w, pal, || layout(&spec, w, h, pal));
-        let prims = Rc::new(laid.0.clone());
-        let danger = theme.danger;
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .py_2()
-            .child(div().border_1().border_color(theme.border).rounded_sm().overflow_hidden().child(super::draw::canvas_of(prims, theme.font_family.clone()).w(px(w)).h(px(h))))
-            .children(laid.1.iter().map(|e| div().text_sm().text_color(danger).child(e.clone())))
-            .into_any_element()
-    }
-
-    fn export_typst(&self, code: &str, _md: &dyn Fn(&str) -> String) -> Option<String> {
-        let spec = syntax::parse(code).ok()?;
-        let (w, h) = size_for(&spec, READING_WIDTH);
-        let pal = Palette { fg: Rgba(0x22, 0x22, 0x22, 1.0), bg: Rgba(255, 255, 255, 1.0) };
-        let (prims, _) = layout(&spec, w, h, pal);
-        let graph = to_typst(&prims, w, h);
-        Some(format!(
-            "#block(width: 100%, inset: (y: 8 * u_), align(center, layout(size => scale(calc.min(size.width, {READING_WIDTH} * u_) / {READING_WIDTH:.1}pt * 100%, origin: top + left, reflow: true, box(stroke: 0.5pt + luma(200), {graph})))))"
-        ))
-    }
-}
-
-pub struct Plots {
-    manifest: PluginManifest,
-    vault: std::path::PathBuf,
-}
-
-impl Plots {
-    pub fn new(vault: &std::path::Path) -> Self {
-        Self {
-            manifest: PluginManifest {
-                id: "plots",
-                name: "Plots",
-                version: "0.1.0",
-                description: "Draws desmos-graph blocks.",
-                group: PluginGroup::Study,
-                enabled_by_default: true,
-                settings: vec![
-                    SettingSpec {
-                        key: "obsidianCache",
-                        label: "Keep Obsidian's graph cache",
-                        description: "Save each graph as the SVG the Desmos plugin for Obsidian looks for, so Obsidian shows it instantly and offline. The file of a graph you edit or delete is moved to the trash. Automatic: on when the Desmos plugin is set to cache graphs in the filesystem.",
-                        kind: SettingKind::Choice(vec![("auto", "Automatic"), ("on", "On"), ("off", "Off")]),
-                        default: Value::from("auto"),
-                    },
-                    SettingSpec {
-                        key: "cacheFolder",
-                        label: "Graph cache folder",
-                        description: "Folder for the cached graphs, relative to the vault. Empty: the folder the Desmos plugin uses (desmos-graphs if it has none).",
-                        kind: SettingKind::Text,
-                        default: Value::from(""),
-                    },
-                ],
-                code_languages: &["desmos-graph"],
-            },
-            vault: vault.to_path_buf(),
-        }
-    }
-}
-
-struct CacheKeeper(obsidian::Config);
-
-impl VaultListener for CacheKeeper {
-    fn modified(&self, path: &str, old: Option<&str>, new: &str, external: bool, _cx: &mut App) {
-        // Obsidian keeps its own cache when it is the one editing
-        if external || !path.ends_with(".md") || !(new.contains("desmos-graph") || old.is_some_and(|o| o.contains("desmos-graph"))) {
-            return;
-        }
-        let (cfg, old, new) = (self.0.clone(), old.map(String::from), new.to_string());
-        std::thread::spawn(move || {
-            if let Err(e) = obsidian::on_saved(&cfg, old.as_deref(), &new) {
-                log::warn!("graph cache: {e}");
-            }
-        });
-    }
-}
-
-impl Plugin for Plots {
-    fn manifest(&self) -> &PluginManifest {
-        &self.manifest
-    }
-    fn on_load(&mut self, settings: &Map<String, Value>, reg: &mut Registrar) {
-        reg.code_block_renderer("desmos-graph", PlotBlock { cache: Cache::default() });
-        let text = |k: &str| settings.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-        let Some(cfg) = obsidian::Config::resolve(&self.vault, &text("obsidianCache"), &text("cacheFolder")) else { return };
-        reg.vault_listener(Rc::new(CacheKeeper(cfg.clone())));
-        reg.command(Command {
-            id: "clean-graph-cache".into(),
-            name: "Plots: Remove unused graphs from the Obsidian cache folder".into(),
-            hotkey: None,
-            run: Rc::new(move |a: &mut ActionCtx| {
-                let orphans = cfg.orphans();
-                let n = cfg.remove(&orphans);
-                let msg = match (orphans.len(), n) {
-                    (0, _) => format!("No unused graphs in {}.", cfg.folder),
-                    (o, n) if n == o => format!("Moved {n} unused graph(s) from {} to the trash.", cfg.folder),
-                    (o, n) => format!("Moved {n} of {o} unused graph(s) from {} to the trash; the rest could not be removed.", cfg.folder),
-                };
-                a.window.push_notification(msg, a.cx);
-            }),
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::api::CodeBlockRenderer;
-    use super::{layout, syntax, Cache, Palette, PlotBlock, Prim, Rgba, CURVE_WIDTH};
+    use super::{layout, syntax, Palette, Prim, Rgba, CURVE_WIDTH};
 
     const PAL: Palette = Palette { fg: Rgba(0, 0, 0, 1.0), bg: Rgba(255, 255, 255, 1.0) };
 
@@ -552,12 +409,6 @@ mod tests {
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(p.iter().any(|x| matches!(x, Prim::Text { text, .. } if text == "(2, 1)")));
         assert!(p.iter().any(|x| matches!(x, Prim::Path { color, .. } if *color == Rgba(0xff, 0, 0, 1.0))));
-    }
-
-    #[test]
-    fn exports_as_typst_curves() {
-        let t = PlotBlock { cache: Cache::default() }.export_typst("y<x\n", &|s| s.to_string()).unwrap();
-        assert!(t.contains("curve(fill:") && t.contains("even-odd") && t.contains("dash:"), "{t}");
     }
 
     /// Every block in the fixture vault parses, has no errors, and lays out quickly.

@@ -276,7 +276,10 @@ fn contour(view: &View, f: &dyn Fn(f64, f64) -> f64, ring: bool, exact: bool, ke
     for j in 0..g.ny - 1 {
         for i in 0..g.nx - 1 {
             let c = [g.v(i, j), g.v(i + 1, j), g.v(i + 1, j + 1), g.v(i, j + 1)];
-            let ins = c.map(|v| inside(v));
+            let ins = c.map(inside);
+            if ins == [ins[0]; 4] {
+                continue;
+            }
             let edges: [Edge; 4] = [(i, j, 0), (i + 1, j, 1), (i, j + 1, 0), (i, j, 1)];
             let crossing: Vec<usize> = (0..4).filter(|&k| ins[k] != ins[(k + 1) % 4]).collect();
             let pairs: Vec<(usize, usize)> = match crossing.len() {

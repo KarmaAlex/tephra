@@ -40,7 +40,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
-| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. Shares `plugins/draw.rs` with Charts. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
+| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. An [external plugin](external-plugins.md) that comes with the app. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
 | `horizontal-blocks` | Horizontal blocks | Off by default. Side-by-side, resizable columns from ```` ```horizontal ```` / ```` ```hblock ```` blocks, compatible with the community plugin. |
 
 ## How a plugin works

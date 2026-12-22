@@ -17,10 +17,9 @@ unicode-segmentation = "1.13"
 debug = false
 strip = true
 
-# WebAssembly plugins (tools/build-plugins.sh): small, and a panic just stops the call
+# WebAssembly plugins (tools/build-plugins.sh): a panic just stops the call
 [profile.plugin]
 inherits = "release"
-opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"

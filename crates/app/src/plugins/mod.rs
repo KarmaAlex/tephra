@@ -12,7 +12,6 @@ pub mod copy_block_link;
 pub mod daily_notes;
 pub mod external;
 pub mod draw;
-pub mod plots;
 pub mod editing_toolbar;
 pub mod file_recovery;
 pub mod graph;
@@ -24,6 +23,7 @@ pub mod outline_tags;
 pub mod page_preview;
 pub mod pdf_export;
 pub mod picker;
+pub mod picture_cache;
 pub mod search;
 pub mod spellcheck;
 pub mod switcher;
@@ -94,7 +94,6 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(editing_toolbar::EditingToolbar::new(vault_root)),
         Box::new(pdf_export::PdfExport::new(vault_root)),
         Box::new(word_count::WordCount::new()),
-        Box::new(plots::Plots::new(vault_root)),
         Box::new(horizontal_blocks::HorizontalBlocks::new(vault_root)),
     ]
 }
@@ -176,7 +175,7 @@ impl PluginHost {
     /// Installs the host for this window's vault and loads the enabled plugins.
     pub fn init(cx: &mut App, vault_root: &Path) {
         let mut plugins = bundled(vault_root);
-        plugins.extend(external::discover(&plugins));
+        plugins.extend(external::discover(vault_root, &plugins));
         let mut host = Self::new(Some(vault_root.join(".tephra")), plugins);
         let ids: Vec<&'static str> = host.plugins.iter().map(|p| p.manifest().id).filter(|id| host.enabled.contains(*id)).collect();
         let timing = std::env::var_os("TEPHRA_TIMING").is_some();

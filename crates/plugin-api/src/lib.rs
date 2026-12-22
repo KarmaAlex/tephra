@@ -36,6 +36,23 @@ pub struct Manifest {
     pub code_languages: Vec<String>,
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// Only for plugins that ship with the app.
+    #[serde(default)]
+    pub obsidian_cache: Option<ObsidianCache>,
+}
+
+/// Pictures that a community plugin for Obsidian keeps in the vault, so that it needn't draw its
+/// blocks again. The app writes and removes them; the plugin draws them and identifies each by
+/// [`Plugin::cache_key`].
+///
+/// A picture is `<folder>/<prefix><SHA-256 of the key>.svg`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ObsidianCache {
+    /// The community plugin's id. Its `cache` setting says whether pictures are kept, and where.
+    pub plugin: String,
+    /// The folder when that plugin names none.
+    pub folder: String,
+    pub prefix: String,
 }
 
 /// A row of the plugin's settings page. The current values arrive with every request.
@@ -68,6 +85,7 @@ pub struct Choice {
 #[serde(rename_all = "camelCase")]
 pub enum Request {
     RenderBlock(BlockRequest),
+    CacheKey(BlockRequest),
 }
 
 /// A fenced code block to draw, on screen or in a PDF.
@@ -85,7 +103,11 @@ pub struct BlockRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Colors {
     pub text: Rgba,
+    /// Less prominent text, such as the numbers on an axis.
+    pub muted: Rgba,
+    /// Rules and grid lines.
     pub line: Rgba,
+    pub background: Rgba,
 }
 
 /// What a plugin answers.
@@ -93,20 +115,41 @@ pub struct Colors {
 #[serde(rename_all = "camelCase")]
 pub enum Output {
     /// A drawing, centred in the note.
-    Figure { width: f32, height: f32, prims: Vec<Prim> },
+    Figure(Figure),
     /// A line of text in place of the block.
     Message { text: String, error: bool },
+    /// See [`Plugin::cache_key`].
+    Key(Option<String>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Figure {
+    pub width: f32,
+    pub height: f32,
+    pub prims: Vec<Prim>,
+    /// Draws a thin border around it.
+    pub frame: bool,
+    /// Mistakes in the block, listed below the figure on screen.
+    pub errors: Vec<String>,
 }
 
 /// What a plugin does. Implement it and pass the type to [`export_plugin!`].
 pub trait Plugin {
     fn render_block(request: &BlockRequest) -> Output;
+
+    /// What identifies the block's picture in the [`ObsidianCache`]. None: it has no picture,
+    /// because of a mistake in the block, for example.
+    fn cache_key(_request: &BlockRequest) -> Option<String> {
+        None
+    }
 }
 
 /// Answers a request given as JSON; [`export_plugin!`] calls it.
 pub fn respond<P: Plugin>(request: &[u8]) -> Vec<u8> {
     let output = match serde_json::from_slice(request) {
         Ok(Request::RenderBlock(r)) => P::render_block(&r),
+        Ok(Request::CacheKey(r)) => Output::Key(P::cache_key(&r)),
         Err(e) => Output::Message { text: format!("unknown request: {e}"), error: true },
     };
     serde_json::to_vec(&output).expect("an output is always valid JSON")
