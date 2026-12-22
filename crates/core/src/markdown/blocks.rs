@@ -220,7 +220,7 @@ fn escaped(b: &[u8], i: usize) -> bool {
 }
 
 /// Does `s` end inside display math (an unmatched `$$` after the last complete formula)?
-fn ends_in_open_display(s: &str) -> bool {
+pub(crate) fn ends_in_open_display(s: &str) -> bool {
     let last = super::math::find_math(s).last().map(|m| m.range.end).unwrap_or(0);
     let b = s.as_bytes();
     (last..b.len().saturating_sub(1)).any(|k| b[k] == b'$' && b[k + 1] == b'$' && !escaped(b, k))

@@ -6,6 +6,8 @@
 
 use std::ops::Range;
 
+use super::blocks::ends_in_open_display;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Callout {
     /// Lowercased type, e.g. `thm`.
@@ -67,8 +69,9 @@ fn lines(text: &str, r: &Range<usize>) -> Vec<Line> {
         }
         if depth == 0 {
             content = 0;
-            // a lazy continuation line (no `>`) stays in the callout the previous line was in
-            if !line.trim().is_empty() {
+            // a lazy continuation line (no `>`) stays in the callout the previous line was in, and
+            // so does an empty line of a formula
+            if !line.trim().is_empty() || ends_in_open_display(&text[r.start..ls]) {
                 depth = out.last().map_or(0, |p: &Line| p.depth);
             }
         }
@@ -180,6 +183,15 @@ mod tests {
         assert_eq!(&t[c.title.clone()], "Dijkstra");
         assert_eq!(&t[c.marker.clone()], "> [!Algorithm|lines=true]- ");
         assert_eq!(c.body, vec![QuoteItem::Lines(36..t.len())]);
+    }
+
+    #[test]
+    fn unquoted_formula_lines_stay_in_the_callout() {
+        let t = "> [!note] T\n> $$\n\nx\n> $$\n> end";
+        let it = parse_quote(t, 0..t.len());
+        assert_eq!(kinds(&it), vec![("note".to_string(), 1)]);
+        let QuoteItem::Callout(c) = &it[0] else { panic!() };
+        assert_eq!(c.range, 0..t.len());
     }
 
     #[test]

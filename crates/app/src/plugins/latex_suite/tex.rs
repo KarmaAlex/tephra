@@ -229,7 +229,8 @@ pub fn line_prefix(line_before: &str) -> (String, String) {
 }
 
 /// Rewrites `\n` + tabs in a snippet insertion to `\n` + the line's quote marks + its
-/// indentation + those tabs, shifting tabstops accordingly.
+/// indentation + those tabs, shifting tabstops accordingly. The lines inside a `$$` block of the
+/// insertion get no quote marks: only its delimiters need them, and the TeX stays clean.
 pub fn keep_indent_and_callout(insert: &str, tabstops: &mut [(usize, Range<usize>)], line_before: &str) -> String {
     if !insert.contains('\n') {
         return insert.to_string();
@@ -247,6 +248,8 @@ pub fn keep_indent_and_callout(insert: &str, tabstops: &mut [(usize, Range<usize
                 j += 1;
             }
             let tabs = &insert[i + 1..j];
+            let in_formula = insert[..i].matches("$$").count() % 2 == 1 && !insert[j..].starts_with("$$");
+            let quotes = if in_formula { "" } else { quotes.as_str() };
             let rep = format!("\n{quotes}{indent}{tabs}");
             shift += rep.len() as isize - (j - i) as isize;
             map.push((i, shift));

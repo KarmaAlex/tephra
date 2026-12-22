@@ -100,7 +100,7 @@ fn builtin_defaults_expand() {
     // text mode: inline math (the "${}$0{}$" trick) and display math via the dm function snippet
     assert_eq!(run(&e, "a |", "mk"), "a ${}|{}$");
     assert_eq!(run(&e, "|", "dm"), "$$\n|\n$$");
-    assert_eq!(run(&e, "> |", "dm"), "> \n> $$\n> |\n> $$", "callout prefix kept on new lines");
+    assert_eq!(run(&e, "> |", "dm"), "> \n> $$\n|\n> $$", "only the delimiters are quoted");
     // plain, regex and function snippets
     assert_eq!(run(&e, &m("|"), "@a"), m("\\alpha|"));
     assert_eq!(run(&e, &m("|"), "xsr"), m("x^{2}|"));
