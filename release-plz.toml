@@ -23,3 +23,26 @@ changelog_update = true
 changelog_path = "CHANGELOG.md"
 # Library changes are user-visible changes of the app.
 changelog_include = ["tephra-core", "tephra-plugin-api", "tephra-charts", "tephra-plots", "tephra-academic-notes", "tephra-latex-suite"]
+
+# Crates that no release has yet. They would match the shared tag vX.Y.Z, and release-plz fails when it
+# doesn't find them there. A tag that doesn't exist marks them as new. Remove an entry once a release
+# has the crate, or the next changelog repeats all of the crate's commits.
+[[package]]
+name = "tephra-plugin-api"
+git_tag_name = "tephra-plugin-api-v{{ version }}"
+
+[[package]]
+name = "tephra-charts"
+git_tag_name = "tephra-charts-v{{ version }}"
+
+[[package]]
+name = "tephra-plots"
+git_tag_name = "tephra-plots-v{{ version }}"
+
+[[package]]
+name = "tephra-academic-notes"
+git_tag_name = "tephra-academic-notes-v{{ version }}"
+
+[[package]]
+name = "tephra-latex-suite"
+git_tag_name = "tephra-latex-suite-v{{ version }}"

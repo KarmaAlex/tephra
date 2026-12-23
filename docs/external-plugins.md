@@ -170,8 +170,9 @@ functions, `tephra_alloc` and `tephra_call`. Requests and answers are JSON. The
 ## Shipping a plugin with the app
 
 Add the crate to `plugins/<id>/`, named `tephra-<id>`, with its `plugin.json`. `make plugins` builds everything in
-that folder into `target/release/plugins/`, and the packages include it. Add the crate to
-`changelog_include` in `release-plz.toml`.
+that folder into `target/release/plugins/`, and the packages include it. In `release-plz.toml`,
+add the crate to `changelog_include`, and to the crates that no release has yet until the first release with it
+is out.
 
 A plain `cargo build` doesn't build the plugins, so run `make plugins` after changing one.
 
