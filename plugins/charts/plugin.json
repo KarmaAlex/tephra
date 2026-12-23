@@ -1,0 +1,8 @@
+{
+  "api": 1,
+  "id": "charts",
+  "name": "Charts",
+  "version": "0.2.0",
+  "description": "Draws chart blocks.",
+  "codeLanguages": ["chart"]
+}

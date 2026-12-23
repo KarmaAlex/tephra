@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "id": "plots",
+  "name": "Plots",
+  "version": "0.2.0",
+  "description": "Draws desmos-graph blocks.",
+  "codeLanguages": ["desmos-graph"],
+  "obsidianCache": { "plugin": "obsidian-desmos", "folder": "desmos-graphs", "prefix": "desmos-graph-" }
+}

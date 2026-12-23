@@ -49,6 +49,7 @@ grep -q "Export test" <<<"$TXT" && grep -qE "1 ?/ ?[0-9]+" <<<"$TXT" || { echo "
 TYP="$TMP/typ/main.typ"
 grep -q '^#let b_ = 1.00 \* u_ + rgb(224, 224, 224)' "$TYP" || { echo "ui-pdf: theme border missing"; exit 1; }
 grep -q '#task_(0, true)' "$TYP" && grep -q '#table_((left, left,)' "$TYP" || { echo "ui-pdf: reading-view helpers not used"; exit 1; }
+grep -q 'place(dx.*rect(width' "$TYP" || { echo "ui-pdf: the chart was not drawn"; exit 1; }
 # a note with cssclasses: Plain
 printf -- '---\ncssclasses: Plain\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n' > "$TMP/Plain.md"
 OUT=$(TEPHRA_TYPST_OUT="$TMP/typ" TEPHRA_PDF_OUT="$TMP/plain.pdf" TEPHRA_SCRIPT="$TMP/e.script" timeout 40 target/release/tephra "$TMP/Plain.md" | grep -E "^PDF")

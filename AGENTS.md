@@ -9,7 +9,8 @@ commit format apply to you as they do to everyone else. Then read what the task 
 | Task | Read first |
 |---|---|
 | Finding the right module | [docs/architecture.md](docs/architecture.md) |
-| Creating or changing a plugin | [docs/plugins.md](docs/plugins.md), `crates/app/src/plugins/api.rs` and `mod.rs` |
+| Creating or changing an external (WebAssembly) plugin | [docs/external-plugins.md](docs/external-plugins.md), `crates/plugin-api`, `plugins/charts` |
+| Creating or changing a built-in plugin | [docs/plugins.md](docs/plugins.md), `crates/app/src/plugins/api.rs` and `mod.rs` |
 | Creating or changing a theme or snippet | [docs/themes.md](docs/themes.md), `crates/app/src/theme.rs` |
 | Anything visible | [docs/ui-conventions.md](docs/ui-conventions.md), including its checklist |
 | Editor, parser, index, or anything drawn while typing | [docs/performance.md](docs/performance.md) |
@@ -20,7 +21,7 @@ commit format apply to you as they do to everyone else. Then read what the task 
 ## Commands
 
 ```sh
-make build                              # app + screenshot tool; builds the JS bundles if missing
+make build                              # app, plugins and screenshot tool; builds the JS bundles if missing
 make test                               # before every commit
 cargo test --release -p tephra <name>   # one test
 tests/ui/<name>.sh                      # one UI test; needs a display and `make build` first

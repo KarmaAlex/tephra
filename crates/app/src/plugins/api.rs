@@ -1,7 +1,6 @@
 //! The plugin API. Every bundled feature — core plugins and
 //! replacements for Obsidian community plugins — is built on exactly this API; nothing gets
-//! private hooks. Plugins are first-party and in-process; the shape is meant to allow
-//! third-party plugins later (sandboxing is out of scope).
+//! private hooks. `external.rs` runs WebAssembly plugins through the same API.
 
 #![allow(dead_code)] // API surface for plugins; not every entry point has a user yet
 
@@ -50,15 +49,18 @@ pub enum PluginGroup {
     Writing,
     Study,
     Export,
+    /// Plugins from the per-user folder.
+    Installed,
 }
 
 impl PluginGroup {
     /// In the order they are listed.
-    pub const ALL: [(PluginGroup, &'static str); 4] = [
+    pub const ALL: [(PluginGroup, &'static str); 5] = [
         (Self::Finding, "Finding notes"),
         (Self::Writing, "Writing"),
         (Self::Study, "Maths and study"),
         (Self::Export, "Export and safety"),
+        (Self::Installed, "Installed by you"),
     ];
 }
 
@@ -564,6 +566,21 @@ pub struct Registry {
     pub hover_policies: Vec<(PluginId, Rc<dyn HoverPolicy>)>,
     pub tab_views: Vec<(PluginId, TabViewType)>,
     pub caret_popups: Vec<(PluginId, Rc<dyn CaretPopupProvider>)>,
+    pub(super) refresher: Refresher,
+}
+
+/// Has the windows ask plugins again. For a plugin that works on a thread, and has other answers
+/// when that is done. Does nothing in tests without an app.
+#[derive(Default, Clone)]
+pub struct Refresher(pub(super) Option<futures::channel::mpsc::UnboundedSender<()>>);
+
+impl Refresher {
+    pub fn refresh(&self) {
+        if let Some(s) = &self.0 {
+            // fails only when the app is closing
+            let _ = s.unbounded_send(());
+        }
+    }
 }
 
 impl Registry {
@@ -637,6 +654,9 @@ pub struct Registrar<'a> {
 }
 
 impl Registrar<'_> {
+    pub fn refresher(&self) -> Refresher {
+        self.reg.refresher.clone()
+    }
     pub fn callout_renderer(&mut self, r: impl CalloutRenderer + 'static) {
         self.reg.callout_renderers.push((self.plugin, Rc::new(r)));
     }

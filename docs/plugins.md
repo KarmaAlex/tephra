@@ -7,18 +7,17 @@ hook into the app. That API lives in
 [`crates/app/src/plugins/api.rs`](../crates/app/src/plugins/api.rs), and the host that loads
 and unloads plugins lives in [`crates/app/src/plugins/mod.rs`](../crates/app/src/plugins/mod.rs).
 
-Plugins are first-party Rust code compiled into the app and run in-process. The API is shaped
-so that third-party plugins could be added later, but there is no loader for them yet and
-sandboxing is out of scope.
+This page is about built-in plugins: Rust code compiled into the app. Plugins can also be WebAssembly
+modules in a folder of their own, which anyone can write and install. They can do less so far, and
+have their own guide: [external-plugins.md](external-plugins.md).
 
 ## Bundled plugins
 
-These are listed in load order (`bundled()` in `plugins/mod.rs`). Each one can be turned off in
+These are listed in load order (`bundled()` in `plugins/mod.rs`, then the external ones). Each one can be turned off in
 Settings → Plugins; unless noted, it is on by default.
 
 | Id | Name | What it does |
 |---|---|---|
-| `latex-suite` | LaTeX snippets | Snippets, tabstops, tabout, auto-fraction, matrix shortcuts, auto-enlarged brackets and the inline math preview, compatible with Latex Suite. |
 | `spellcheck` | Spell check | Underlines misspelled words using Hunspell dictionaries. Right-click for suggestions or to add a word. |
 | `search` | Search | Searches all notes (Ctrl+Shift+F): words, "phrases", exclusions, OR, and the `path:`, `file:`, `tag:` and `content:` filters, with match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R). |
 | `switcher` | Quick switcher | Opens a note by name (Ctrl+O), or creates it. |
@@ -34,13 +33,14 @@ Settings → Plugins; unless noted, it is on by default.
 | `outgoing-links` | Outgoing links | Notes and files the active note links to or embeds. |
 | `outline` | Outline | The active note's headings; click one to jump to it. |
 | `tag-pane` | Tags | All tags in the vault with their counts; click one to search for it. |
-| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. |
+| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. An [external plugin](external-plugins.md) that comes with the app. |
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
 | `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
-| `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. |
+| `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
+| `latex-suite` | LaTeX snippets | Snippets, tabstops, tabout, auto-fraction, matrix shortcuts, auto-enlarged brackets and the inline math preview, compatible with Latex Suite. An [external plugin](external-plugins.md) that comes with the app. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
-| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. Shares `plugins/draw.rs` with Charts. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
+| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. An [external plugin](external-plugins.md) that comes with the app. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
 | `horizontal-blocks` | Horizontal blocks | Off by default. Side-by-side, resizable columns from ```` ```horizontal ```` / ```` ```hblock ```` blocks, compatible with the community plugin. |
 
 ## How a plugin works
@@ -151,6 +151,9 @@ are namespaced automatically as `<plugin id>:<id>`.
 | `hover_policy(Rc<dyn HoverPolicy>)` | Decides whether hovering an internal link shows its preview. |
 | `vault_listener(Rc<dyn VaultListener>)` | Hears about renames, deletions and note changes, whether saved from the app or made on disk by something else. |
 
+A plugin whose popup or settings section waits for work on a thread keeps the `Refresher` that `refresher()` returns, and
+calls its `refresh()` when the work is done: the windows then ask again.
+
 When several plugins claim the same callout type, the one that loads first wins. Load order is
 the order of `bundled()` in `plugins/mod.rs`, which is also the order of the sidebar tabs and of the places under them.
 
@@ -194,7 +197,7 @@ A plugin never writes a note file itself. It may write its own files under `.tep
 must write them atomically: write a temporary file, then rename it over the real one, as
 `plugins/mod.rs` does with `write_atomic`.
 
-## Adding a bundled plugin
+## Adding a built-in plugin
 
 1. Create `crates/app/src/plugins/<name>.rs`, or a folder with a `mod.rs` for a bigger plugin.
    [`word_count.rs`](../crates/app/src/plugins/word_count.rs) is the smallest complete

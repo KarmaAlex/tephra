@@ -12,6 +12,9 @@ on:
   pull_request:
     paths:
       - packaging/**
+      - plugins/**
+      - themes/**
+      - tools/build-plugins.sh
       - Makefile
       - rust-toolchain.toml
       - .github/workflows/packages.yml
@@ -24,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - run: pacman -Syu --noconfirm git nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
+      - run: pacman -Syu --noconfirm git clang nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
@@ -47,7 +50,7 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git make build-essential pkg-config dpkg-dev nodejs npm \
+            ca-certificates curl git make build-essential clang pkg-config dpkg-dev nodejs npm \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"

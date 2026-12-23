@@ -16,7 +16,7 @@ In Settings → Appearance:
 - **Base color scheme**: light, dark, or follow the system.
 - **Theme**: click a preview to apply it. The previews use the light or dark colours in use.
   - **Default**: Obsidian's own look, with a few colours adjusted so that links, faint text and
-    callout titles can be read ([`themes/Default/theme.css`](../themes/Default/theme.css)).
+    callout titles can be read ([`default-look.css`](../crates/app/assets/default-look.css)).
   - The bundled themes. Each is one theme with a dark and a light variant, and the base color
     scheme picks which one applies:
     - **Tephra**: volcanic ash with ember orange, and warm paper.
@@ -35,7 +35,7 @@ and snippets you chose in Obsidian.
 ## Where themes are loaded from
 
 A theme is a folder `<name>/theme.css`, or the older single file `<name>.css`. Themes are
-looked for in two places:
+looked for in three places:
 
 1. **Per user**, for every vault: `themes/` in the app's config folder.
    - Linux: `~/.config/tephra/themes/` (or `$XDG_CONFIG_HOME/tephra/themes/`).
@@ -43,10 +43,14 @@ looked for in two places:
    - `$TEPHRA_CONFIG_DIR/themes/` when that variable is set (the tests use it).
 2. **Per vault**: `.obsidian/themes/` in the vault, where Obsidian installs themes. These are
    offered only in that vault.
+3. **With the app**: the bundled themes, in `themes\` beside `tephra.exe` or in
+   `/usr/share/tephra/themes/`. An update replaces them, so put your own in the per-user folder.
 
 When the same name appears in more than one place, the per-user theme wins, then the vault's,
-then the built-in one. So a per-user `Tephra` folder replaces the built-in Tephra theme. This is
+then the bundled one. So a per-user `Tephra` folder replaces the bundled Tephra theme. This is
 why the bundled Catppuccin theme is named by its flavour: the community theme is "Catppuccin".
+
+A chosen theme that is in none of them gives the default look.
 
 To install a theme for every vault, copy its folder (the one holding `theme.css`) into the
 per-user `themes/` folder. Settings → Appearance shows the real path.
@@ -139,12 +143,12 @@ body {
 }
 ```
 
-The built-in [`themes/Tephra/theme.css`](../themes/Tephra/theme.css) is a complete example
+The bundled [`themes/Tephra/theme.css`](../themes/Tephra/theme.css) is a complete example
 with both variants and a palette for each. A theme written this way also works in Obsidian.
 
 Bundled themes have to be readable: text, links, callout titles and text on the accent at 4.5:1,
 outlines of controls and the focus ring at 3:1 ([ui-conventions.md](ui-conventions.md)). The test
-`bundled_themes_are_readable` in `theme.rs` checks every theme in `BUILTIN_THEMES` and the default
+`bundled_themes_are_readable` in `theme.rs` checks every theme in `themes/` and the default
 look, in both variants, and names the pairs that fail.
 
 To check a theme, open Settings → Appearance. Each theme and snippet lists how many global,

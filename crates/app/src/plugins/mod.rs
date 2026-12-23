@@ -1,48 +1,63 @@
-//! Plugin host: the bundled plugins, which are enabled, their settings, and the registry of
+//! Plugin host: the built-in and external plugins, which are enabled, their settings, and the registry of
 //! everything loaded plugins registered. State lives in the vault, next to (never inside)
 //! `.obsidian/`:
 //!   .tephra/plugins.json        {"enabled": ["latex-suite", …]}
 //!   .tephra/plugins/<id>.json   that plugin's settings
 
-pub mod academic_notes;
 pub mod api;
 pub mod bookmarks;
-pub mod charts;
 pub mod command_palette;
 pub mod copy_block_link;
 pub mod daily_notes;
+pub mod external;
+pub mod external_notes;
+pub mod external_typing;
 pub mod draw;
-pub mod plots;
 pub mod editing_toolbar;
 pub mod file_recovery;
 pub mod graph;
 pub mod horizontal_blocks;
-pub mod latex_suite;
+#[cfg(test)]
+mod latex_suite_tests;
 pub mod links_panes;
 pub mod note_composer;
+pub mod note_items;
 pub mod outline_tags;
 pub mod page_preview;
 pub mod pdf_export;
 pub mod picker;
+pub mod picture_cache;
 pub mod search;
+pub mod set_lines;
 pub mod spellcheck;
 pub mod switcher;
 pub mod templates;
+#[cfg(test)]
+mod typing_bench;
 pub mod word_count;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use futures::StreamExt as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
 
 pub use api::*;
+
+#[derive(Default)]
+struct Absent {
+    enabled: BTreeSet<String>,
+    known: BTreeSet<String>,
+}
 
 pub struct PluginHost {
     plugins: Vec<Box<dyn Plugin>>,
     enabled: BTreeSet<String>,
     loaded: HashSet<&'static str>,
     pub reg: Registry,
+    /// What `plugins.json` says about plugins that aren't installed here, kept for when they are.
+    absent: Absent,
     settings: HashMap<String, Map<String, Value>>,
     /// `<vault>/.tephra`; None in tests that must not write.
     dir: Option<PathBuf>,
@@ -61,11 +76,10 @@ pub fn run_action(run: &api::Action, editor: Option<Entity<crate::editor::Editor
     run(&mut ctx);
 }
 
-/// Every plugin shipped with the app, in load order (earlier plugins win style conflicts;
+/// Every plugin compiled into the app, in load order (earlier plugins win style conflicts;
 /// sidebar tabs and the places under them appear in this order).
 pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
     vec![
-        Box::new(latex_suite::LatexSuite::new(vault_root)),
         Box::new(spellcheck::SpellCheck::new(vault_root)),
         Box::new(search::Search::new()),
         Box::new(switcher::Switcher::new()),
@@ -81,13 +95,10 @@ pub fn bundled(vault_root: &Path) -> Vec<Box<dyn Plugin>> {
         Box::new(links_panes::OutgoingLinks::new()),
         Box::new(graph::Graph::new(vault_root)),
         Box::new(outline_tags::TagPane::new()),
-        Box::new(academic_notes::AcademicNotes::new(vault_root)),
         Box::new(copy_block_link::CopyBlockLink::new()),
         Box::new(editing_toolbar::EditingToolbar::new(vault_root)),
-        Box::new(charts::Charts::new()),
         Box::new(pdf_export::PdfExport::new(vault_root)),
         Box::new(word_count::WordCount::new()),
-        Box::new(plots::Plots::new(vault_root)),
         Box::new(horizontal_blocks::HorizontalBlocks::new(vault_root)),
     ]
 }
@@ -144,6 +155,8 @@ impl PluginHost {
             .filter(|m| if known.contains(m.id) { saved_enabled.contains(m.id) } else { m.enabled_by_default })
             .map(|m| m.id.to_string())
             .collect();
+        let here: BTreeSet<String> = plugins.iter().map(|p| p.manifest().id.to_string()).collect();
+        let absent = Absent { enabled: saved_enabled.difference(&here).cloned().collect(), known: known.difference(&here).cloned().collect() };
         let mut settings = HashMap::new();
         for p in &plugins {
             let m = p.manifest();
@@ -161,12 +174,25 @@ impl PluginHost {
             .and_then(|v| v.as_object().cloned())
             .map(|o| o.into_iter().map(|(k, v)| (k, v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())).collect())
             .unwrap_or_default();
-        Self { plugins, enabled, loaded: HashSet::new(), reg: Registry::default(), settings, dir, generation: 0, hotkeys }
+        Self { plugins, enabled, loaded: HashSet::new(), reg: Registry::default(), absent, settings, dir, generation: 0, hotkeys }
     }
 
     /// Installs the host for this window's vault and loads the enabled plugins.
     pub fn init(cx: &mut App, vault_root: &Path) {
-        let mut host = Self::new(Some(vault_root.join(".tephra")), bundled(vault_root));
+        let mut plugins = bundled(vault_root);
+        plugins.extend(external::discover(vault_root, &plugins));
+        let mut host = Self::new(Some(vault_root.join(".tephra")), plugins);
+        let (refresh, mut asked) = futures::channel::mpsc::unbounded();
+        host.reg.refresher = Refresher(Some(refresh));
+        cx.spawn(async move |cx| {
+            while asked.next().await.is_some() {
+                cx.update(|cx| {
+                    cx.global_mut::<PluginHost>().generation += 1;
+                    cx.refresh_windows();
+                });
+            }
+        })
+        .detach();
         let ids: Vec<&'static str> = host.plugins.iter().map(|p| p.manifest().id).filter(|id| host.enabled.contains(*id)).collect();
         let timing = std::env::var_os("TEPHRA_TIMING").is_some();
         for id in ids {
@@ -273,8 +299,9 @@ impl PluginHost {
 
     fn persist_enabled(&self) {
         if let Some(d) = &self.dir {
-            let known: Vec<&str> = self.plugins.iter().map(|p| p.manifest().id).collect();
-            let v = serde_json::json!({ "enabled": self.enabled.iter().collect::<Vec<_>>(), "known": known });
+            let known: Vec<&str> = self.plugins.iter().map(|p| p.manifest().id).chain(self.absent.known.iter().map(String::as_str)).collect();
+            let enabled: BTreeSet<&String> = self.enabled.union(&self.absent.enabled).collect();
+            let v = serde_json::json!({ "enabled": enabled, "known": known });
             write_or_log(&d.join("plugins.json"), &serde_json::to_string_pretty(&v).unwrap_or_default());
         }
     }
@@ -490,6 +517,11 @@ mod tests {
         std::fs::write(dir.join("plugins.json"), r#"{"enabled": ["spellcheck"]}"#).unwrap();
         let host3 = PluginHost::new(Some(dir.clone()), vec![Box::new(KitchenSink(manifest("word-count", true))), Box::new(KitchenSink(manifest("new", true)))]);
         assert!(!host3.is_enabled("word-count") && host3.is_enabled("new"), "legacy file: legacy ids known");
+        // choices about a plugin that isn't installed are kept
+        std::fs::write(dir.join("plugins.json"), r#"{"enabled": ["gone"], "known": ["a", "gone", "off"]}"#).unwrap();
+        PluginHost::new(Some(dir.clone()), vec![Box::new(KitchenSink(manifest("a", true)))]).apply_enabled("a", true);
+        let saved = super::read_json(&dir.join("plugins.json")).unwrap();
+        assert_eq!(saved, serde_json::json!({"enabled": ["a", "gone"], "known": ["a", "gone", "off"]}));
         // hotkey overrides: saved, and an empty list removes the default
         let mut h = PluginHost::new(Some(dir.clone()), vec![Box::new(KitchenSink(manifest("a", true)))]);
         h.load_plugin("a");

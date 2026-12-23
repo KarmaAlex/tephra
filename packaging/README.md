@@ -12,8 +12,9 @@ Each package is built on the system it is for, with that system's own tools:
 The targets refuse to run on another system. `make clean-dist` removes the packages and the work
 folders in `target/pkg/`.
 
-The app is one self-contained binary: the JavaScript bundles, the bundled themes and the UI fonts are
-compiled in. A package only adds a desktop entry, an icon and the licenses.
+The JavaScript bundles, the default look and the UI fonts are compiled into the binary. A package adds
+the WebAssembly plugins and the bundled themes (`plugins/` and `themes/`, beside `tephra.exe` or in
+`/usr/share/tephra/` on Linux), a desktop entry, an icon and the licenses.
 
 ## Continuous integration
 
@@ -28,7 +29,7 @@ run's artifacts.
 ## Arch Linux
 
 ```sh
-sudo pacman -S --needed base-devel nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
+sudo pacman -S --needed base-devel clang nodejs npm rustup libxcb libxkbcommon-x11 wayland fontconfig
 ```
 
 ```sh
@@ -36,7 +37,7 @@ make arch
 ```
 
 `arch/build.sh` copies the release binary, the desktop entry, the icon and the licenses to
-`target/pkg/arch/`, writes the version and the checksums into a copy of `PKGBUILD`, and runs makepkg
+`target/pkg/arch/`, adds the plugins, writes the version and the checksums into a copy of `PKGBUILD`, and runs makepkg
 there. Change `pkgrel` in `PKGBUILD` only to release the same version again.
 
 Runtime dependencies, from `ldd` and from the libraries loaded while running:
@@ -54,7 +55,7 @@ Hardware rendering needs a Vulkan driver such as `vulkan-radeon`, `vulkan-intel`
 ## Debian and Ubuntu
 
 ```sh
-sudo apt install build-essential pkg-config dpkg-dev nodejs npm libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+sudo apt install build-essential clang pkg-config dpkg-dev nodejs npm libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
 ```
 
 ```sh
@@ -71,14 +72,15 @@ they install on Debian 12 and later, Ubuntu 22.04 and later, and their derivativ
 
 ## Windows
 
-A portable zip with `tephra.exe`, the licenses and `README.txt`. It needs Windows 10 1903 or later and
+A portable zip with `tephra.exe`, its `plugins` folder, the licenses and `README.txt`. It needs Windows 10 1903 or later and
 a DirectX 11 GPU. The build uses the MSVC toolchain and the Windows SDK, whose `fxc.exe` compiles
-GPUI's shaders:
+GPUI's shaders, and clang for the C code in the WebAssembly plugins:
 
 ```powershell
 winget install Rustlang.Rustup
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install OpenJS.NodeJS.LTS
+winget install LLVM.LLVM
 powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 ```
 

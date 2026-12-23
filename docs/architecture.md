@@ -34,10 +34,15 @@ crates/app     tephra — the GPUI app
                             (capped at 1024); lazy MathJax-in-QuickJS fallback for the few
                             formulas RaTeX rejects, bounded to ~3 ms per frame
                plugins/     the plugin system + all bundled features (see below)
-               plugins/plots/  `desmos-graph` blocks without Desmos: LaTeX expression parser and
-                            evaluator, adaptive sampling and marching squares to vector
-                            primitives (plugins/draw.rs, shared with charts) for canvas and Typst
-                            (+ optional obsidian-desmos SVG cache, same file names, kept tidy)
+               plugins/external.rs  runs WebAssembly plugins: limits, answers kept, slow blocks
+                            finished on a thread; plugins/draw.rs paints their vector figures
+                            and turns them into Typst
+               plugins/external_notes.rs  callouts, labels and references as external plugins
+                            define them; note_items.rs finds them, set_lines.rs draws pseudocode
+               plugins/external_typing.rs  external plugins that take part in typing: matches their
+                            triggers natively, keeps an instance of each, makes their edits
+               plugins/picture_cache.rs  the obsidian-desmos SVG cache: same file names, kept
+                            tidy (the plugin draws, the app writes)
                export/      PDF export: note → Typst markup → PDF in a separate worker
                             process (`--export-worker`), MathJax SVG for math, preview
                             pages rasterised to PNG
@@ -49,14 +54,19 @@ crates/app     tephra — the GPUI app
                theme.rs     themes/snippets: GPUI has no CSS engine, so only Obsidian's CSS
                             *variables* apply (global, class-scoped, --callout-color) —
                             see themes.md
+crates/plugin-api   tephra-plugin-api — the interface between the app and WebAssembly plugins
+plugins/       external plugins that ship with the app, one crate each: charts,
+               academic-notes (callout types, numbering, pseudocode parser), plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares) and
+               latex-suite (snippets; runs the user's JavaScript in its own QuickJS)
+tools/build-plugins.sh   builds them into target/release/plugins/
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)
 tools/perf         `make perf` harness: proctree.py (process-tree memory), run_perf.sh,
                    obsidian_run.mjs (Obsidian baseline, isolated profile)
 tools/winshot      KWin screenshot tool used by the scripted UI tests
 tests/ui/          scripted UI tests: they drive the real binary with TEPHRA_SCRIPT=<file>
 packaging/         Arch / Debian / Windows packages (see packaging/README.md)
-themes/            the default look's adjustments and the bundled themes (dark/light variants follow
-                   the base scheme)
+themes/            the bundled themes, files that come with the app (dark/light variants follow the
+                   base scheme); the default look is embedded, in crates/app/assets/
 ```
 
 ## From a file to the screen
@@ -77,6 +87,11 @@ Every feature, including search, backlinks and the outline, is a bundled plugin 
 records every registration, so turning a plugin off removes all of it without a restart. Plugins
 read the vault index; every write to a note goes through the core. [plugins.md](plugins.md) is the
 full guide.
+
+Plugins can also be WebAssembly modules, found at start-up in the app's folder and in the per-user config
+folder (`crates/app/src/plugins/external.rs`). They run in an interpreter without access to files or the
+network, and appear to the rest of the app as ordinary plugins. [external-plugins.md](external-plugins.md)
+explains the format.
 
 ## Vaults and saved state
 

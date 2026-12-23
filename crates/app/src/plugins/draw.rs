@@ -1,50 +1,12 @@
-//! Vector drawing shared by the plugins that draw figures (charts, graphs): one list of
+//! Vector drawing shared by the external plugins: one list of
 //! primitives is painted on a GPUI canvas in the editor and turned into Typst for PDF export,
 //! so both look the same.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rgba(pub u8, pub u8, pub u8, pub f32);
-
-impl Rgba {
-    /// `#rrggbb` (or `#rgb`); None for anything else.
-    pub fn from_hex(s: &str) -> Option<Rgba> {
-        let h = s.strip_prefix('#')?;
-        let h: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };
-        if h.len() != 6 {
-            return None;
-        }
-        let v = u32::from_str_radix(&h, 16).ok()?;
-        Some(Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 1.0))
-    }
-
-    pub fn alpha(self, a: f32) -> Rgba {
-        Rgba(self.0, self.1, self.2, a)
-    }
-}
-
-/// A drawing primitive in figure coordinates (origin top left, same unit as the size given).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Prim {
-    Rect { x: f32, y: f32, w: f32, h: f32, fill: Rgba, stroke: Option<Rgba> },
-    Line { pts: Vec<(f32, f32)>, color: Rgba, width: f32 },
-    Polygon { pts: Vec<(f32, f32)>, fill: Rgba },
-    Text { x: f32, y: f32, text: String, size: f32, color: Rgba, align: Align },
-    /// A polyline with round joins, optionally dashed (`dash` = on, off lengths).
-    Path { pts: Vec<(f32, f32)>, color: Rgba, width: f32, dash: Option<(f32, f32)> },
-    /// Closed rings filled with the even-odd rule, so inner rings are holes.
-    Area { rings: Vec<Vec<(f32, f32)>>, fill: Rgba },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Align {
-    Left,
-    Center,
-    Right,
-}
+pub use tephra_plugin_api::{Align, Prim, Rgba};
 
 /// The primitives as Typst markup: a box of `w`×`h` points drawn with `place`.
 pub fn to_typst(prims: &[Prim], w: f32, h: f32) -> String {
@@ -113,7 +75,7 @@ pub fn rgba_of(h: Hsla) -> Rgba {
 }
 
 /// A canvas painting `prims`; size it with `.w()`/`.h()`.
-pub fn canvas_of(prims: Rc<Vec<Prim>>, font_family: SharedString) -> Canvas<()> {
+pub fn canvas_of(prims: Arc<Vec<Prim>>, font_family: SharedString) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {

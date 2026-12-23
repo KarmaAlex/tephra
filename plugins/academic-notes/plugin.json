@@ -1,0 +1,24 @@
+{
+  "api": 1,
+  "id": "academic-notes",
+  "name": "Academic Notes",
+  "version": "0.2.0",
+  "description": "Numbered theorems, figures and equations.",
+  "codeLanguages": ["academic-toc"],
+  "callouts": true,
+  "contentsPanel": true,
+  "obsidianSettings": "academic-notes",
+  "settings": [
+    { "key": "lightPalette", "label": "Light palette", "description": "Accent colours in the light theme.", "type": "choice", "default": "forest",
+      "options": [{ "value": "forest", "label": "Forest" }, { "value": "colorful", "label": "Colorful" }, { "value": "colorful-dark", "label": "Colorful (dark)" }] },
+    { "key": "darkPalette", "label": "Dark palette", "description": "Accent colours in the dark theme.", "type": "choice", "default": "colorful-dark",
+      "options": [{ "value": "forest", "label": "Forest" }, { "value": "colorful", "label": "Colorful" }, { "value": "colorful-dark", "label": "Colorful (dark)" }] },
+    { "key": "tocDepth", "label": "Contents depth", "description": "Deepest heading level shown in the Contents panel.", "type": "number", "default": 3 },
+    { "key": "algorithmLineNumbers", "label": "Number algorithm lines", "description": "Line numbers in pseudocode (a block can say lines=false).", "type": "toggle", "default": true },
+    { "key": "theoremFormat", "label": "Theorem reference format", "description": "How references to theorem-like environments show: {type} and {number}.", "type": "text", "default": "{type} {number}" },
+    { "key": "figureFormat", "label": "Figure reference format", "description": "{number} is the figure's number.", "type": "text", "default": "fig {number}" },
+    { "key": "tableFormat", "label": "Table reference format", "description": "{number} is the table's number.", "type": "text", "default": "tab {number}" },
+    { "key": "algorithmFormat", "label": "Algorithm reference format", "description": "{number} is the algorithm's number.", "type": "text", "default": "alg {number}" },
+    { "key": "eqFormat", "label": "Equation reference format", "description": "{number} is the equation's number. Only equations something links to are numbered.", "type": "text", "default": "eq:{number}" }
+  ]
+}

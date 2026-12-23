@@ -8,16 +8,16 @@ change of behaviour, open an issue first, so the approach is agreed before you w
 You need [Rust through rustup](https://rustup.rs) (`rust-toolchain.toml` pins the version) and
 Node.js with npm, which builds the embedded JavaScript bundles once.
 
-On Linux, install the development packages as well:
+On Linux, install the development packages as well (clang compiles the C code in the WebAssembly plugins):
 
 ```sh
 # Arch
-sudo pacman -S --needed base-devel libxcb libxkbcommon-x11 wayland fontconfig
+sudo pacman -S --needed base-devel clang libxcb libxkbcommon-x11 wayland fontconfig
 ```
 
 ```sh
 # Debian, Ubuntu
-sudo apt install build-essential pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+sudo apt install build-essential clang pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
 ```
 
 Then:
@@ -38,6 +38,7 @@ Try changes on a copy of your vault, not on the only one you have.
 | Learn how the code is organised | [docs/architecture.md](docs/architecture.md) |
 | Run or write tests | [docs/testing.md](docs/testing.md) |
 | Add or change a feature (every feature is a plugin) | [docs/plugins.md](docs/plugins.md) |
+| Write a plugin outside the app | [docs/external-plugins.md](docs/external-plugins.md) |
 | Write a theme or change the theming | [docs/themes.md](docs/themes.md) |
 | Change anything a user can see | [docs/ui-conventions.md](docs/ui-conventions.md) |
 | Check speed and memory | [docs/performance.md](docs/performance.md) |

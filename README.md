@@ -21,7 +21,8 @@ Obsidian's memory on a math-heavy note ([measurements](docs/performance.md)).
 
 Each feature is a plugin that you can turn off in Settings → Plugins; the
 [full list](docs/plugins.md#bundled-plugins) says what each one does. Obsidian's community plugins
-don't run in Tephra, and other external plugins can't be loaded yet.
+don't run in Tephra, but you can install [plugins made for it](docs/external-plugins.md); so far these can
+draw code blocks.
 
 | | |
 |---|---|
@@ -72,7 +73,7 @@ Settings → Appearance, and so are those in the `themes/` folder described belo
 | Where | What |
 |---|---|
 | `<vault>/.tephra/` | The vault's settings, plugin settings, shortcuts and open tabs |
-| `~/.config/tephra/` (Windows: `%APPDATA%\tephra\`) | The list of vaults, `themes/` and `logs/` |
+| `~/.config/tephra/` (Windows: `%APPDATA%\tephra\`) | The list of vaults, `themes/`, `plugins/` and `logs/` |
 
 Where Tephra has no setting of its own yet, it starts from the one in `.obsidian/`: the theme, for
 example, or the folder for pasted images.

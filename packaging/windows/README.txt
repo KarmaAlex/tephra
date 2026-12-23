@@ -2,6 +2,7 @@ Tephra for Windows (x86_64)
 ================================
 
 Portable build: no installer, nothing to install. Unzip anywhere and run tephra.exe.
+Keep the plugins and themes folders beside it.
 
 - Double-click tephra.exe: the vault you opened last opens again. The first time, a welcome
   page lets you create a vault or open a folder (any folder of Markdown notes, e.g. an Obsidian
