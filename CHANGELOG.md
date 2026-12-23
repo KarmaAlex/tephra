@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/KarmaAlex/tephra/compare/v0.6.0...v0.7.0) - 2026-12-23
+
+### Added
+
+- report snippet functions that fail
+- make LaTeX snippets a WebAssembly plugin
+- ship the bundled themes as files
+- make Academic Notes a WebAssembly plugin
+- make Plots a WebAssembly plugin
+- load WebAssembly plugins, and make Charts the first one
+
+### Fixed
+
+- build plugins that take part in typing on Windows
+- silence an unused touch event outside Linux
+
+### Other
+
+- say when plugins are asked about callouts
+- add a contributing guide and split up AGENTS.md
+- build each package on the system it is for
+
 ## [0.6.0](https://github.com/KarmaAlex/tephra/compare/v0.5.0...v0.6.0) - 2026-12-22
 
 ### Added

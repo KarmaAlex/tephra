@@ -7744,7 +7744,7 @@ dependencies = [
 
 [[package]]
 name = "tephra"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -7782,7 +7782,7 @@ dependencies = [
 
 [[package]]
 name = "tephra-academic-notes"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "tephra-plugin-api",
@@ -7790,14 +7790,14 @@ dependencies = [
 
 [[package]]
 name = "tephra-charts"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tephra-plugin-api",
 ]
 
 [[package]]
 name = "tephra-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -7806,7 +7806,7 @@ dependencies = [
 
 [[package]]
 name = "tephra-latex-suite"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "regex-lite",
@@ -7817,7 +7817,7 @@ dependencies = [
 
 [[package]]
 name = "tephra-plots"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "tephra-plugin-api",
@@ -7825,7 +7825,7 @@ dependencies = [
 
 [[package]]
 name = "tephra-plugin-api"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -10196,7 +10196,7 @@ dependencies = [
 
 [[package]]
 name = "winshot"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "image",
  "zbus 5.19.0",
