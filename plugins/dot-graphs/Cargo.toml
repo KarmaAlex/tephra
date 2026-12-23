@@ -1,0 +1,13 @@
+[package]
+name = "tephra-dot-graphs"
+description = "DOT graphs plugin for Tephra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tephra-plugin-api = { path = "../../crates/plugin-api" }

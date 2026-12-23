@@ -7805,6 +7805,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tephra-dot-graphs"
+version = "0.7.0"
+dependencies = [
+ "tephra-plugin-api",
+]
+
+[[package]]
 name = "tephra-latex-suite"
 version = "0.7.0"
 dependencies = [

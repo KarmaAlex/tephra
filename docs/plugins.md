@@ -37,6 +37,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
 | `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
+| `dot-graphs` | DOT graphs | Draws ```` ```dot ```` and ```` ```graphviz ```` blocks, graphs of nodes and edges in [Graphviz's language](dot-graphs.md), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
 | `latex-suite` | LaTeX snippets | Snippets, tabstops, tabout, auto-fraction, matrix shortcuts, auto-enlarged brackets and the inline math preview, compatible with Latex Suite. An [external plugin](external-plugins.md) that comes with the app. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
