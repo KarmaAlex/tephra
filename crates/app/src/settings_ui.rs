@@ -112,7 +112,8 @@ fn show(at: At, window: &mut Window, cx: &mut App) {
     cx.set_global(Current(view.downgrade()));
     window.open_dialog(cx, move |dialog, window, cx| {
         let (w, h) = size(window, cx);
-        dialog.w(w).p_0().rounded(p(cx, 14.)).centered().close_button(false).child(div().h(h).child(view.clone()))
+        // Enter in a text box would close the window
+        dialog.w(w).p_0().rounded(p(cx, 14.)).centered().close_button(false).on_ok(|_, _, _| false).child(div().h(h).child(view.clone()))
     });
 }
 
