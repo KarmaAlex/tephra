@@ -325,7 +325,7 @@ impl Parser {
     fn starts_atom(&mut self) -> bool {
         self.ws();
         match self.at(0) {
-            Some(c) if c.is_ascii_alphanumeric() || c == '.' || c == '(' || c == '{' || c == 'π' => true,
+            Some(c) if c.is_ascii_alphanumeric() || matches!(c, '.' | '(' | '[' | '{' | 'π') => true,
             Some('|') => self.abs_depth == 0,
             Some('\\') => match self.cmd_at(0) {
                 Some((n, _)) => !matches!(
