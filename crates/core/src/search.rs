@@ -31,11 +31,12 @@ pub struct SearchOptions {
     pub regex: bool,
 }
 
-/// The regex for `pattern` under `o` (`pattern` is literal text unless `o.regex`).
+/// The regex for `pattern` under `o` (`pattern` is literal text unless `o.regex`). `.`, `^` and
+/// `$` treat `\r\n` as one line ending.
 pub fn build_regex(pattern: &str, o: &SearchOptions) -> Result<regex::Regex, String> {
     let pat = if o.regex { pattern.to_string() } else { regex::escape(pattern) };
     let pat = if o.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
-    regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).build().map_err(|e| match e {
+    regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).crlf(true).build().map_err(|e| match e {
         regex::Error::Syntax(s) => s.lines().last().unwrap_or("invalid pattern").trim_start_matches("error: ").to_string(),
         e => e.to_string(),
     })
