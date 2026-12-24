@@ -1,0 +1,17 @@
+[package]
+name = "tephra-mermaid"
+description = "Mermaid diagrams plugin for Tephra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+merman = { version = "0.13.1", default-features = false, features = ["all-diagrams", "layout-shoal", "native-compact", "parity-svg", "svg"] }
+serde_json = "1"
+tephra-plugin-api = { path = "../../crates/plugin-api" }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+usvg = { version = "0.51", default-features = false, features = ["text"] }

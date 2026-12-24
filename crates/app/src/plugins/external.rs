@@ -30,7 +30,7 @@ use super::{external_notes, external_typing, picture_cache};
 const FUEL: u64 = 1_000_000_000;
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_DEPTH: usize = 10_000;
-const MAX_MODULE: u64 = 16 << 20;
+const MAX_MODULE: u64 = 24 << 20;
 const MAX_OUTPUT: usize = 4 << 20;
 /// How long a frame waits for a block; a slower one finishes on a thread and is drawn later.
 const BUDGET: Duration = Duration::from_millis(8);
@@ -631,7 +631,7 @@ mod tests {
             return;
         }
         let found = discover_in(Path::new(""), &[(folder.clone(), true)], Default::default());
-        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "dot-graphs", "latex-suite", "plots"]);
+        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "dot-graphs", "latex-suite", "mermaid", "plots"]);
         let block = |language, wasm: PathBuf| Block { language, blocks: Rc::new(Blocks::new(Wasm::new("x", wasm, Default::default()).into())) };
         let charts = block("chart", folder.join("charts/plugin.wasm"));
         let typst = |b: &Block, code: &str| b.export_typst(code, &|_| String::new());
@@ -661,6 +661,21 @@ mod tests {
             assert!(typst(&dot, &format!("graph {{ layout={engine}\n{edges} }}")).is_some(), "{engine}");
             println!("300 nodes, 1,500 edges with {engine}: {:?}", t0.elapsed());
         }
+        let mermaid = block("mermaid", folder.join("mermaid/plugin.wasm"));
+        let links: String = (0..150).map(|i| format!("n{i}[Node {i}] --> n{}\n", (i * 7 + 3) % 150)).collect();
+        let messages: String = (0..40).map(|i| format!("A->>B: Message {i}\n")).collect();
+        for (code, label) in [
+            ("flowchart LR\nA[Start] -->|yes| B{End}".to_string(), "\"yes\""),
+            (format!("flowchart TD\n{links}"), "\"Node 149\""),
+            // drawn from SVG, because of the actor
+            (format!("sequenceDiagram\nactor A as Alice\n{messages}"), "\"Message 39\""),
+        ] {
+            let t0 = std::time::Instant::now();
+            let t = typst(&mermaid, &code).expect("a diagram");
+            println!("diagram of {} lines: {:?}", code.lines().count(), t0.elapsed());
+            assert!(t.contains(label), "{label}");
+        }
+        assert_eq!(typst(&mermaid, "flowchart TD\nA[Start"), None, "a mistake is not exported");
         // a slow block doesn't hold up the frame, and is there on a later one
         let circles: String = (1..=12).map(|r| format!("x^2+y^2={r}\n")).collect();
         let c = tephra_plugin_api::Rgba(0, 0, 0, 1.0);

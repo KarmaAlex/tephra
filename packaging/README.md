@@ -16,6 +16,10 @@ The JavaScript bundles, the default look and the UI fonts are compiled into the 
 the WebAssembly plugins and the bundled themes (`plugins/` and `themes/`, beside `tephra.exe` or in
 `/usr/share/tephra/` on Linux), a desktop entry, an icon and the licenses.
 
+A plugin's folder may have a `THIRD-PARTY.txt` with the libraries compiled into it and their licenses,
+which goes into the package with the plugin. After a change to the dependencies of the Mermaid plugin, run
+`make notices` (needs Python 3); a test fails while the file is out of date.
+
 ## Continuous integration
 
 `.github/workflows/packages.yml` builds all three packages: Arch and Debian in containers of those

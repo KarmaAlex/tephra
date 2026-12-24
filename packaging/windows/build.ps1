@@ -97,6 +97,8 @@ foreach ($manifest in Get-ChildItem plugins\*\plugin.json) {
     Run cargo build --locked --profile plugin --target wasm32-unknown-unknown -p "tephra-$id"
     New-Item -ItemType Directory -Force "$plugins\$id" | Out-Null
     Copy-Item $manifest.FullName "$plugins\$id"
+    $notices = "plugins\$id\THIRD-PARTY.txt"
+    if (Test-Path $notices) { Copy-Item $notices "$plugins\$id" }
     Copy-Item "target\wasm32-unknown-unknown\plugin\tephra_$($id -replace '-', '_').wasm" "$plugins\$id\plugin.wasm"
 }
 $themes = 'target\release\themes'
