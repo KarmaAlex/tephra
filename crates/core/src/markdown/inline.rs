@@ -241,7 +241,7 @@ pub fn parse_inline(text: &str, range: Range<usize>) -> Vec<Inline> {
                     continue;
                 }
             }
-            b'#' if char_before(s, i).is_none_or(char::is_whitespace) => {
+            b'#' if char_before(s, i).is_none_or(char::is_whitespace) && !in_attribute(s, i) => {
                 let len: usize = s[i + 1..]
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
@@ -273,6 +273,13 @@ pub fn parse_inline(text: &str, range: Range<usize>) -> Vec<Inline> {
     all.extend(spans);
     all.extend(html);
     nest(all)
+}
+
+/// Whether `i` is in an attribute of an HTML tag, such as the colour in `<span style="color: #f00">`.
+fn in_attribute(s: &str, i: usize) -> bool {
+    let Some(open) = s[..i].rfind('<') else { return false };
+    let before = &s[open + 1..i];
+    before.starts_with(|c: char| c.is_ascii_alphabetic()) && !before.contains('>') && ["=\"", "='"].iter().any(|q| before.contains(q)) && s[i..].split('<').next().is_some_and(|t| t.contains('>'))
 }
 
 /// `[text](url)` starting at `i` (pointing at `[`): returns (end of text, end of link), relative.
