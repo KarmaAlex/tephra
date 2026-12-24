@@ -4,6 +4,7 @@ pub mod file;
 pub mod index;
 pub mod links;
 pub mod markdown;
+pub mod replace;
 pub mod search;
 pub mod sort;
 

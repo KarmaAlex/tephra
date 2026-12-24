@@ -9,7 +9,7 @@ use super::*;
 use crate::editor::ViewMode;
 use crate::plugins::api::{NavItem, ToolbarSlot};
 use crate::plugins::SidebarView;
-use crate::ui::{p, r, segment, segments};
+use crate::ui::{p, r, segment, segments, shortcut, tip};
 use crate::vaults::{self, OpenAs};
 
 /// Height of the topmost row of each column, so that they line up.
@@ -73,18 +73,6 @@ fn panels(views: &[SidebarView]) -> Vec<Panel> {
         }
     }
     out
-}
-
-/// `label` with the command's shortcut, as it is set now: "New note (Ctrl+N)".
-fn tip(label: &str, command: &str, cx: &App) -> String {
-    match shortcut(command, cx) {
-        Some(k) => format!("{label} ({k})"),
-        None => label.to_string(),
-    }
-}
-
-fn shortcut(command: &str, cx: &App) -> Option<String> {
-    cx.try_global::<PluginHost>()?.shortcut(command)
 }
 
 fn has_command(id: &str, cx: &App) -> bool {

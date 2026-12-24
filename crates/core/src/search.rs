@@ -31,11 +31,12 @@ pub struct SearchOptions {
     pub regex: bool,
 }
 
-/// The regex for `pattern` under `o` (`pattern` is literal text unless `o.regex`).
+/// The regex for `pattern` under `o` (`pattern` is literal text unless `o.regex`). `.`, `^` and
+/// `$` treat `\r\n` as one line ending.
 pub fn build_regex(pattern: &str, o: &SearchOptions) -> Result<regex::Regex, String> {
     let pat = if o.regex { pattern.to_string() } else { regex::escape(pattern) };
     let pat = if o.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
-    regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).build().map_err(|e| match e {
+    regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).crlf(true).build().map_err(|e| match e {
         regex::Error::Syntax(s) => s.lines().last().unwrap_or("invalid pattern").trim_start_matches("error: ").to_string(),
         e => e.to_string(),
     })
@@ -249,14 +250,14 @@ pub fn parse_query_with(q: &str, o: &SearchOptions) -> Option<Expr> {
 
 /// How one text term is tested. The default options keep to substring search in the folded
 /// text, which is far cheaper than a regex.
-enum Matcher {
+pub(crate) enum Matcher {
     Folded(String),
     Exact(String),
     Re(regex::Regex),
 }
 
 impl Matcher {
-    fn new(t: &str, regex: bool, o: &SearchOptions) -> Result<Self, String> {
+    pub(crate) fn new(t: &str, regex: bool, o: &SearchOptions) -> Result<Self, String> {
         Ok(if regex || o.whole_word {
             Matcher::Re(build_regex(t, &SearchOptions { regex, ..*o })?)
         } else if o.match_case {
@@ -274,7 +275,7 @@ impl Matcher {
         }
     }
 
-    fn ranges(&self, raw: &str, folded: &str, out: &mut Vec<Range<usize>>) {
+    pub(crate) fn ranges(&self, raw: &str, folded: &str, out: &mut Vec<Range<usize>>) {
         match self {
             Matcher::Folded(t) if !t.is_empty() => out.extend(folded.match_indices(t.as_str()).map(|(i, m)| i..i + m.len())),
             Matcher::Exact(t) if !t.is_empty() => out.extend(raw.match_indices(t.as_str()).map(|(i, m)| i..i + m.len())),

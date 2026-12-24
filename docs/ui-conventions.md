@@ -245,4 +245,4 @@ Before merging a change to the interface:
 
 | Area | Today | Goal |
 |---|---|---|
-| Sizes | 28 × 24 px icon buttons in the find bar and the sort button; 28 px menu rows, whose height gpui-kit sets | The table above |
+| Sizes | 26 × 24 px option buttons in the find bar and the search; 28 × 24 px sort button; 24 px rows in the search results; 28 px menu rows, whose height gpui-kit sets | The table above |

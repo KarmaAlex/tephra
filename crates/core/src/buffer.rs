@@ -183,6 +183,43 @@ impl Document {
         self.break_group = kind == EditKind::Other;
     }
 
+    /// Applies several edits (byte ranges in the current text, ascending, not overlapping) as one
+    /// undo step. The selection keeps its place in the text around them.
+    pub fn replace_many(&mut self, edits: &[(Range<usize>, String)]) {
+        let sel_before = self.sel;
+        let mut sel = sel_before;
+        let mut changes = Vec::with_capacity(edits.len());
+        let mut delta = 0isize;
+        for (r, text) in edits {
+            // what came earlier moved this range
+            let r = self.clamp_range((r.start as isize + delta) as usize..(r.end as isize + delta) as usize);
+            if r.is_empty() && text.is_empty() {
+                continue;
+            }
+            let removed = self.slice(r.clone());
+            self.apply(r.start, &removed, text);
+            let shift = |p: usize| {
+                if p >= r.end {
+                    p + text.len() - removed.len()
+                } else if p > r.start {
+                    r.start + text.len()
+                } else {
+                    p
+                }
+            };
+            sel = Selection::new(shift(sel.anchor), shift(sel.head));
+            delta += text.len() as isize - removed.len() as isize;
+            changes.push(Change { at: r.start, removed, inserted: text.clone() });
+        }
+        if changes.is_empty() {
+            return;
+        }
+        self.sel = sel;
+        self.redo.clear();
+        self.undo.push(Transaction { changes, sel_before, sel_after: sel, kind: EditKind::Other, last_time: Instant::now() });
+        self.break_group = true;
+    }
+
     /// Applies a change as part of the previous undo step (mirrored tabstop typing). The
     /// selection is shifted by the change rather than moved to it.
     pub fn replace_joined(&mut self, range: Range<usize>, text: &str) {
@@ -477,6 +514,23 @@ mod tests {
 
     fn t0() -> Instant {
         Instant::now()
+    }
+
+    #[test]
+    fn many_edits_are_one_undo_step() {
+        let mut d = Document::new("a b a b");
+        d.set_selection(Selection::new(2, 3));
+        d.replace_many(&[(0..1, "long".into()), (4..5, String::new())]);
+        assert_eq!(d.text(), "long b  b");
+        assert_eq!(d.selection(), Selection::new(5, 6), "the selection stays on the same text");
+        assert!(d.undo());
+        assert_eq!((d.text().as_str(), d.selection()), ("a b a b", Selection::new(2, 3)));
+        assert!(!d.can_undo());
+        assert!(d.redo());
+        assert_eq!(d.text(), "long b  b");
+        let version = d.version();
+        d.replace_many(&[]);
+        assert_eq!(d.version(), version);
     }
 
     #[test]

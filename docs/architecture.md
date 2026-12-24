@@ -16,13 +16,14 @@ crates/core    tephra-core — platform-agnostic core
                             backlinks, rename/merge plans; unique generation counter
                search.rs    full-text search, subset of Obsidian's query syntax; match-case,
                             whole-word and regex options (also used by find in note)
+               replace.rs   search and replace: the edits for every match, $1-style references
                sort.rs      file-list sort orders (alphanumeric, case/accent-insensitive)
 crates/app     tephra — the GPUI app
                editor/      live-preview editor on gpui-kit's editor-host API: a projection
                             maps document+selection to a BlockNode tree whose text leaves
                             hold Text / Hidden / Atom segments; constructs intersecting the
                             caret reveal their source; blocks are cached by (text, reveal),
-                            so a keystroke rebuilds one block; find.rs is the Ctrl+F bar,
+                            so a keystroke rebuilds one block; find.rs is the find and replace bar,
                             bars.rs places the popup at the selection and the + on empty lines
                workspace.rs the window: panes and tabs, file operations, the watcher
                workspace/   chrome.rs: sidebars, tab row, note header, status line;

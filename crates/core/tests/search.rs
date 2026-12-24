@@ -343,3 +343,10 @@ fn large_vault_is_fast_with_every_option() {
         assert!(ms < budget, "{q} {o:?} took {ms:.1} ms");
     }
 }
+
+#[test]
+fn regex_lines_end_before_a_windows_line_ending() {
+    let v = [doc("w.md", "one\r\ntwo\r\n", &[])];
+    assert_eq!(marked("^t.o$", &v[0], REGEX), ["two"]);
+    assert_eq!(marked("o.*", &v[0], REGEX), ["one", "o"], "the line ending isn't part of the line");
+}

@@ -57,7 +57,7 @@ export-check: $(BUNDLES) ## every fixture note converts to Typst and compiles to
 	cargo test --release -p tephra fixture_notes_export -- --ignored --nocapture
 
 ui-smoke: build  ## scripted UI tests (need a display; windows open briefly)
-	for t in smoke layout sidebars reflow overscroll bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer plugins recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find rename deletekey plots dot mermaid logging touch resize; do tests/ui/$$t.sh || exit 1; done
+	for t in smoke layout sidebars reflow overscroll bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer plugins recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find replace rename deletekey plots dot mermaid logging touch resize; do tests/ui/$$t.sh || exit 1; done
 
 # --- packages (all land in dist/) -------------------------------------------------------------------
 # Each package is built on the system it is for. CI builds all three (.github/workflows/packages.yml).

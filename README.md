@@ -15,7 +15,7 @@ Obsidian's memory on a math-heavy note ([measurements](docs/performance.md)).
 - **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots, charts,
   [Mermaid diagrams](docs/mermaid.md), and [graphs of nodes and edges](docs/dot-graphs.md).
 - **Links and discovery:** backlinks, graph, outline, tags, bookmarks, and full-text search with
-  Obsidian's query syntax.
+  Obsidian's query syntax, and replacing in one note or all of them.
 - **Everyday tools:** daily notes, templates, spell check, file recovery and PDF export.
 - **Your vault stays yours:** `.obsidian/` is only read, notes stay plain Markdown, and a file that
   changed on disk is never overwritten.

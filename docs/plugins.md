@@ -19,7 +19,7 @@ Settings → Plugins; unless noted, it is on by default.
 | Id | Name | What it does |
 |---|---|---|
 | `spellcheck` | Spell check | Underlines misspelled words using Hunspell dictionaries. Right-click for suggestions or to add a word. |
-| `search` | Search | Searches all notes (Ctrl+Shift+F): words, "phrases", exclusions, OR, and the `path:`, `file:`, `tag:` and `content:` filters, with match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R). |
+| `search` | Search | Searches all notes (Ctrl+Shift+F): words, "phrases", exclusions, OR, and the `path:`, `file:`, `tag:` and `content:` filters, with match case, whole word and regex toggles (Alt+C / Alt+W / Alt+R). Ctrl+Shift+H replaces what was found, see [Replacing](#replacing). |
 | `switcher` | Quick switcher | Opens a note by name (Ctrl+O), or creates it. |
 | `command-palette` | Command palette | Runs any command by name (Ctrl+P). |
 | `daily-notes` | Daily notes | Opens today's note, created from a template the first time, and steps to the previous or next one. |
@@ -44,6 +44,35 @@ Settings → Plugins; unless noted, it is on by default.
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
 | `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. An [external plugin](external-plugins.md) that comes with the app. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
 | `horizontal-blocks` | Horizontal blocks | Off by default. Side-by-side, resizable columns from ```` ```horizontal ```` / ```` ```hblock ```` blocks, compatible with the community plugin. |
+
+### Replacing
+
+Ctrl+H replaces in the open note and Ctrl+Shift+H in all notes. Both use the search's options for
+case, whole words and regular expressions.
+
+![Dates being rewritten in the open note and in all notes, each new date shown beside the struck-out old one](../assets/screenshots/replace.png)
+
+- **In a note**, Enter replaces the selected match and moves to the next, and Ctrl+Enter replaces all
+  of them as one undo step.
+- **In all notes**, the results show each change before it is made. Ctrl+Enter replaces everything,
+  and the button beside a note only what is in that note. Undo puts the notes back, except the ones
+  that changed since.
+- **Filters** such as `path:` and `tag:` choose the notes. The search needs exactly one text to
+  replace, so a phrase goes in quotes. With regular expressions on, the whole search is the
+  expression and there are no filters.
+
+With regular expressions on, the replacement can use what was matched:
+
+| Write | For |
+|---|---|
+| `$1`, `$2`, … | The text of a group. `${1}` separates it from a digit that follows. |
+| `$<name>` or `${name}` | The text of a named group, `(?<name>…)` |
+| `$&` or `$0` | The whole match |
+| `$$` | A dollar sign. A `$` that refers to nothing stays as it is. |
+| `\n`, `\t` | A line break, a tab. Before a letter they stay as they are, so `\nu` and `\text` are LaTeX. |
+
+Expressions use the syntax of Rust's [regex](https://docs.rs/regex/latest/regex/#syntax) library,
+which has no look-around and no backreferences inside the expression. Empty matches are skipped.
 
 ## How a plugin works
 
@@ -174,6 +203,7 @@ in an entity created on first use. The [performance targets](performance.md) (un
   - open notes (`open`, at a byte offset or a `#Heading` / `#^block` subpath);
   - read and replace a note's text (`note_text`, `set_note_text`); replacing goes through the
     note's editor when it's open, so the change can be undone;
+  - edit several notes at once and take that back (`edit_notes`, `undo_edits`);
   - create notes (`create_note`, `create_note_with`, `create_file`) and merge them
     (`merge_notes`);
   - ask for the link text Obsidian would write (`link_to`);

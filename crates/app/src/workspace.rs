@@ -20,6 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
 use tephra_core::links::link_path;
+use tephra_core::replace::Edits;
 use tephra_core::sort::{sort_files, sort_folders, FileTimes, SortOrder};
 
 use crate::editor::{Editor, EditorEvent};
@@ -45,6 +46,24 @@ pub const CONTEXT: &str = "Workspace";
 /// editor's own Delete, while this binding only applies when no editor or text field has focus.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("delete", DeleteActive, Some(CONTEXT))]);
+}
+
+/// What [`Workspace::edit_notes`] did.
+#[derive(Default)]
+pub struct EditedNotes {
+    /// Edits made, over all notes.
+    pub count: usize,
+    /// Per note edited, what takes the edits back (see [`Workspace::undo_edits`]).
+    pub undo: Vec<NoteUndo>,
+    /// Notes left as they were.
+    pub failed: Vec<String>,
+}
+
+pub struct NoteUndo {
+    note: String,
+    /// The text the edits apply to.
+    text: tephra_core::file::DiskState,
+    edits: Edits,
 }
 
 /// The arrangement of panes: a pane, or a row (`Horizontal`) / column (`Vertical`) of them.
@@ -1514,6 +1533,99 @@ impl Workspace {
             }
         }
         (n, failures)
+    }
+
+    /// Edits the text of several notes: through the editor when the note is open (undoable there,
+    /// saved at once), else on disk with the usual "never overwrite a newer file" check. `edits`
+    /// gets a note's path and current text; None: leave the note alone and report it.
+    pub fn edit_notes(&mut self, notes: &[String], edits: &dyn Fn(&str, &str) -> Option<Edits>, cx: &mut Context<Self>) -> EditedNotes {
+        use tephra_core::file::{load, save, DiskState, SaveOutcome};
+        use tephra_core::index::apply_edits;
+        let root = self.vault.borrow().root.clone();
+        let mut done = EditedNotes::default();
+        let mut on_disk = Vec::new();
+        for note in notes {
+            let path = root.join(note);
+            let editor = self.all_editors().into_iter().find(|e| e.read(cx).path == path);
+            let old = match &editor {
+                Some(e) => {
+                    // unsaved typing goes to disk first, and what is newer there is picked up
+                    e.update(cx, |e, cx| {
+                        e.save(cx);
+                        e.on_disk_changed(cx);
+                    });
+                    if e.read(cx).doc.is_dirty() {
+                        log::warn!("{note} not edited: it has changes that could not be saved");
+                        done.failed.push(note.clone());
+                        continue;
+                    }
+                    Ok((e.read(cx).doc.text(), None))
+                }
+                None => load(&path).map(|l| (l.text, Some(l.disk))),
+            };
+            let (old, disk) = match old {
+                Ok(o) => o,
+                Err(e) => {
+                    log::error!("could not read {note}: {e}");
+                    done.failed.push(note.clone());
+                    continue;
+                }
+            };
+            let Some(mut edits) = edits(note, &old) else {
+                done.failed.push(note.clone());
+                continue;
+            };
+            edits.retain(|(r, new)| old[r.clone()] != **new);
+            if edits.is_empty() {
+                continue;
+            }
+            let new = apply_edits(&old, &edits);
+            let saved = match &editor {
+                Some(e) => {
+                    e.update(cx, |e, cx| e.apply_edits(&edits, cx));
+                    if e.read(cx).doc.is_dirty() { Err("the editor could not save it".to_string()) } else { Ok(()) }
+                }
+                None => match save(&path, &new, disk) {
+                    Ok(SaveOutcome::Saved(_) | SaveOutcome::Unchanged(_)) => Ok(()),
+                    Ok(SaveOutcome::Conflict { .. }) => Err("it changed on disk meanwhile".into()),
+                    Err(e) => Err(e.to_string()),
+                },
+            };
+            if let Err(why) = saved {
+                log::error!("could not edit {note}: {why}");
+                done.failed.push(note.clone());
+                continue;
+            }
+            done.count += edits.len();
+            done.undo.push(NoteUndo { note: note.clone(), text: DiskState::of(new.as_bytes()), edits: tephra_core::replace::inverse(&old, &edits) });
+            // an editor reports its own save
+            if editor.is_none() {
+                on_disk.push((note.clone(), old, new));
+            }
+        }
+        let rels: Vec<String> = on_disk.iter().map(|(n, ..)| n.clone()).collect();
+        self.vault.borrow_mut().index.refresh_batch(&rels);
+        for l in Self::listeners(cx) {
+            for (note, old, new) in &on_disk {
+                l.modified(note, Some(old), new, false, cx);
+            }
+        }
+        if self.sort.uses_times() {
+            self.rebuild_tree(cx);
+        }
+        for e in &self.all_editors() {
+            e.update(cx, |e, cx| e.invalidate(cx));
+        }
+        cx.notify();
+        log::info!("{} edit(s) in {} note(s), {} note(s) failed", done.count, done.undo.len(), done.failed.len());
+        done
+    }
+
+    /// Takes back [`Self::edit_notes`]. A note that changed since is left as it is and reported.
+    pub fn undo_edits(&mut self, undo: &[NoteUndo], cx: &mut Context<Self>) -> EditedNotes {
+        let notes: Vec<String> = undo.iter().map(|u| u.note.clone()).collect();
+        let edits = |note: &str, text: &str| undo.iter().find(|u| u.note == note && u.text == tephra_core::file::DiskState::of(text.as_bytes())).map(|u| u.edits.clone());
+        self.edit_notes(&notes, &edits, cx)
     }
 
     /// The current text of a note: the open editor's (unsaved edits included), else the disk's.

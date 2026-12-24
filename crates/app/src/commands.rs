@@ -31,6 +31,14 @@ fn editor_cmd(f: impl Fn(&mut crate::editor::Editor, &mut Context<crate::editor:
     })
 }
 
+fn find_cmd(replace: bool) -> Action {
+    Rc::new(move |a: &mut ActionCtx| {
+        if let Some(e) = a.editor.clone() {
+            e.update(a.cx, |e, cx| e.open_find(replace, a.window, cx));
+        }
+    })
+}
+
 pub fn register_core(cx: &mut App) {
     let cmds: Vec<(&str, &str, Option<&str>, Action)> = vec![
         ("new-note", "Create new note", Some("ctrl-n"), ws_cmd(|ws, w, cx| ws.new_note_in("", w, cx))),
@@ -62,16 +70,8 @@ pub fn register_core(cx: &mut App) {
         ("open-settings", "Open settings", Some("ctrl-,"), Rc::new(|a: &mut ActionCtx| crate::settings_ui::open(a.window, a.cx))),
         ("save", "Save current file", Some("ctrl-s"), editor_cmd(|e, cx| e.save(cx))),
         ("toggle-reading", "Toggle reading view", Some("ctrl-e"), editor_cmd(|e, cx| e.toggle_mode(ViewMode::Reading, cx))),
-        (
-            "find-in-note",
-            "Find in current note",
-            Some("ctrl-f"),
-            Rc::new(|a: &mut ActionCtx| {
-                if let Some(e) = a.editor.clone() {
-                    e.update(a.cx, |e, cx| e.open_find(a.window, cx));
-                }
-            }),
-        ),
+        ("find-in-note", "Find in current note", Some("ctrl-f"), find_cmd(false)),
+        ("replace-in-note", "Find and replace in current note", Some("ctrl-h"), find_cmd(true)),
         ("toggle-source", "Toggle source mode", Some("ctrl-shift-e"), editor_cmd(|e, cx| e.toggle_mode(ViewMode::Source, cx))),
     ];
     let host = cx.global_mut::<PluginHost>();
