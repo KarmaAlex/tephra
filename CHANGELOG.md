@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/KarmaAlex/tephra/compare/v0.8.0...v0.9.0) - 2026-12-24
+
+### Added
+
+- replace in a note and in all notes
+- draw Mermaid diagrams
+- report snippet functions that fail
+- make LaTeX snippets a WebAssembly plugin
+- make Academic Notes a WebAssembly plugin
+- make Plots a WebAssembly plugin
+- load WebAssembly plugins, and make Charts the first one
+- draw graphs of nodes and edges from DOT blocks
+
+### Fixed
+
+- make the find and search fields and buttons easier to hit
+- undo the link updates of a rename in one step
+- keep tall figures whole and their text in place in PDF export
+- match regular expressions by line in notes with Windows line endings
+
 ## [0.8.0](https://github.com/KarmaAlex/tephra/compare/v0.7.0...v0.8.0) - 2026-12-24
 
 ### Added
