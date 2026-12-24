@@ -181,8 +181,9 @@ functions, `tephra_alloc` and `tephra_call`. Requests and answers are JSON. The
 
 Add the crate to `plugins/<id>/`, named `tephra-<id>`, with its `plugin.json`. `make plugins` builds everything in
 that folder into `target/release/plugins/`, and the packages include it. In `release-plz.toml`,
-add the crate to `changelog_include`, and to the crates that no release has yet until the first release with it
-is out.
+add the crate to `changelog_include`, and give it an entry that marks it as new. Remove that entry after the first
+release with the crate. If it is left in place, `tools/check-release-config.sh` fails in CI and the next release
+pull request isn't opened.
 
 A plain `cargo build` doesn't build the plugins, so run `make plugins` after changing one.
 

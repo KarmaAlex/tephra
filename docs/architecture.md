@@ -64,6 +64,7 @@ plugins/       external plugins that ship with the app, one crate each: charts,
                mermaid (parsing and layout by the `merman` crate; turns its shapes or SVG into figures) and
                latex-suite (snippets; runs the user's JavaScript in its own QuickJS)
 tools/build-plugins.sh   builds them into target/release/plugins/
+tools/check-release-config.sh   finds leftover entries for new crates in release-plz.toml
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)
 tools/perf         `make perf` harness: proctree.py (process-tree memory), run_perf.sh,
                    obsidian_run.mjs (Obsidian baseline, isolated profile)

@@ -20,6 +20,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - run: tools/check-release-config.sh
       - uses: MarcoIeni/release-plz-action@v0.5
         with:
           command: release-pr
