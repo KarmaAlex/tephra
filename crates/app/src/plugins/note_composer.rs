@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, Window};
 use tephra_core::index::is_note;
+use tephra_core::links::composed;
 use tephra_core::markdown::{parse_blocks, BlockKind};
 use tephra_core::EditKind;
 use serde_json::{Map, Value};
@@ -97,7 +98,7 @@ fn choose_note(prompt: &'static str, exclude: String, allow_new: bool, done: Rc<
         let Some(vault) = ws1.vault(cx) else { return Vec::new() };
         let files: Vec<String> = vault.borrow().index.files().filter(|f| is_note(f) && **f != exclude).cloned().collect();
         let list = super::switcher::matches(&files, &ws1.recent(cx), q, false);
-        let exact = list.iter().any(|(f, _)| title_of(f).eq_ignore_ascii_case(q.trim()));
+        let exact = list.iter().any(|(f, _)| composed(&title_of(f)).eq_ignore_ascii_case(&composed(q.trim())));
         let mut out = Vec::new();
         let mut keys = Vec::new();
         for (f, hl) in list {
@@ -222,12 +223,13 @@ impl Plugin for NoteComposer {
                     let text = ed.read(cx).doc.slice(content.clone());
                     let tpl = template(&ws, cx);
                     let dst = if is_new { new_path(&target, &from) } else { target.clone() };
-                    let body = wrap(&tpl, &text, &title_of(&from), &title_of(&dst));
+                    let body = |t: &str| wrap(&tpl, t, &title_of(&from), &title_of(&dst));
                     let res = if is_new {
-                        ws.create_file(&dst, &body, cx)
+                        ws.create_file(&dst, &body(&text), cx)
                     } else {
                         let old = ws.note_text(&dst, cx).unwrap_or_default();
-                        let joined = if old.trim().is_empty() { body.clone() } else { format!("{}\n\n{}", old.trim_end_matches(['\n', '\r']), body) };
+                        // only what starts the note can be its properties
+                        let joined = if content.start == 0 { tephra_core::merge::merge(&old, &text, &body, false) } else { tephra_core::merge::join(&old, &body(&text), false) };
                         ws.set_note_text(&dst, &joined, cx).map(|_| dst.clone())
                     };
                     let dst = match res {

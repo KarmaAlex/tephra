@@ -954,7 +954,7 @@ impl Editor {
             self.doc.text()
         } else {
             let p = self.vault.borrow().resolve(note, &self.path)?;
-            if p == self.path { self.doc.text() } else { std::fs::read_to_string(p).ok()? }
+            if p == self.path { self.doc.text() } else { file::read_text(&p).ok()? }
         };
         let (snippet, first) = preview::snippet(&text, sub)?;
         let numbers = {

@@ -2,6 +2,7 @@
 //! suggestions after `[[`. Pure functions over text; the editor applies their results.
 
 use tephra_core::index::{is_note, VaultIndex};
+use tephra_core::links::name_key;
 
 // ---- auto-pairing -------------------------------------------------------------------------
 
@@ -187,7 +188,7 @@ fn score(query: &str, name: &str, path: &str) -> Option<u32> {
     if query.is_empty() {
         return Some(5);
     }
-    let (q, n, p) = (query.to_lowercase(), name.to_lowercase(), path.to_lowercase());
+    let (q, n, p) = (name_key(query), name_key(name), name_key(path));
     if n == q {
         return Some(0);
     }
@@ -326,6 +327,8 @@ mod tests {
         assert_eq!(labels("cou gra")[0], "Graphs", "fuzzy over the path");
         assert_eq!(suggestions(&idx, "Note.md", "Graphs", 1)[0].insert, "Graphs", "shortest link");
         assert_eq!(labels("Graphs#bas"), vec!["Basics"]);
+        std::fs::write(root.join("Courses/Citta\u{300}.md"), "x").unwrap();
+        assert_eq!(suggestions(&VaultIndex::build(&root), "Note.md", "citt\u{e0}", 1)[0].insert, "Citta\u{300}", "accents written the other way");
         let s = &suggestions(&idx, "Note.md", "Graphs#c", 1)[0];
         assert_eq!((s.label.as_str(), s.insert.as_str()), ("C#: a|b", "Graphs#C a b"), "nothing in the link that ends it early");
         assert_eq!(suggestions(&idx, "Note.md", "Graphs#^", 5)[0].insert, "Graphs#^blk1");

@@ -4,6 +4,35 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use unicode_normalization::{is_nfc, UnicodeNormalization as _};
+use unicode_segmentation::UnicodeSegmentation as _;
+
+/// `s` with every accented letter as a single character where there is one (NFC). Names that look
+/// the same can differ in this: macOS and apps on it often write the accent as a character of its
+/// own, while keyboards type one letter.
+pub fn composed(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() || is_nfc(s) { s.into() } else { s.nfc().collect::<String>().into() }
+}
+
+/// The parts of `s` that [`composed`] turns into one letter each or leaves alone, with their place
+/// in `s`: they lead from an offset in the composed text back to one in `s`.
+pub fn composed_parts(s: &str) -> impl Iterator<Item = (usize, Cow<'_, str>)> {
+    s.grapheme_indices(true).map(|(i, g)| (i, composed(g)))
+}
+
+/// The ways to write the accents in `s`: as part of the letters, and as characters of their own.
+pub fn spellings(s: &str) -> Vec<String> {
+    let mut v = vec![composed(s).into_owned(), s.nfd().collect()];
+    v.dedup();
+    v
+}
+
+/// What two spellings of a file name or path have in common: case and the way accents are
+/// written don't count.
+pub fn name_key(s: &str) -> String {
+    composed(s).to_lowercase()
+}
+
 /// A wikilink's text without its `|alias`. In a table cell the pipe is escaped: `[[Note\|alias]]`.
 pub fn without_alias(t: &str) -> &str {
     t.split_once('|').map_or(t, |(t, _)| t.strip_suffix('\\').unwrap_or(t))
@@ -143,12 +172,13 @@ fn dir_of(p: &str) -> &str {
     p.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
 }
 
-/// Obsidian link resolution over a fixed set of vault files, indexed by lowercase basename.
+/// Obsidian link resolution over a fixed set of vault files, indexed by the [`name_key`] of their
+/// basename. The paths themselves stay as they are on disk.
 #[derive(Clone, Debug, Default)]
 pub struct Resolver {
-    /// lowercase path -> original path
+    /// key of the path -> original path
     exact: HashMap<String, String>,
-    /// lowercase basename -> original paths
+    /// key of the basename -> original paths
     by_name: HashMap<String, Vec<String>>,
 }
 
@@ -162,7 +192,7 @@ impl Resolver {
     }
 
     pub fn add(&mut self, f: &str) {
-        let l = f.to_lowercase();
+        let l = name_key(f);
         let name = l.rsplit('/').next().unwrap_or(&l).to_string();
         self.exact.insert(l, f.to_string());
         let v = self.by_name.entry(name).or_default();
@@ -172,14 +202,14 @@ impl Resolver {
     }
 
     pub fn remove(&mut self, f: &str) {
-        let l = f.to_lowercase();
+        let l = name_key(f);
         let name = l.rsplit('/').next().unwrap_or(&l).to_string();
         let mut left = None;
         if let Some(v) = self.by_name.get_mut(&name) {
             v.retain(|x| x != f);
-            left = v.iter().find(|x| x.to_lowercase() == l).cloned();
+            left = v.iter().find(|x| name_key(x) == l).cloned();
         }
-        // a name that differs only in case may still be there
+        // a name that differs only in case or accents may still be there
         match left {
             Some(other) => self.exact.insert(l, other),
             None => self.exact.remove(&l),
@@ -202,25 +232,39 @@ impl Resolver {
 
     /// The file `target` (with its extension) means from `from`; `only_there`: it is a whole path.
     fn find(&self, target: &str, only_there: bool, from: &str) -> Option<String> {
-        let tl = target.to_lowercase();
+        let tl = name_key(target);
+        let name = tl.rsplit('/').next().unwrap_or(&tl);
         if let Some(f) = self.exact.get(&tl) {
-            return Some(f.clone());
+            return Some(self.spelled(f, name, target));
         }
         if only_there {
             return None;
         }
-        let name = tl.rsplit('/').next().unwrap_or(&tl);
         let suffix = format!("/{tl}");
-        let mut cands: Vec<&String> = self.by_name.get(name)?.iter().filter(|f| f.to_lowercase().ends_with(&suffix)).collect();
+        let mut cands: Vec<&String> = self.by_name.get(name)?.iter().filter(|f| name_key(f).ends_with(&suffix)).collect();
         if cands.is_empty() {
             return None;
         }
         let from_dir = dir_of(from);
         if let Some(c) = cands.iter().filter(|c| dir_of(c) == from_dir).min() {
-            return Some((*c).clone());
+            return Some(self.spelled(c, name, target));
         }
         cands.sort_by(|a, b| a.split('/').count().cmp(&b.split('/').count()).then(a.cmp(b)));
-        Some(cands[0].clone())
+        Some(self.spelled(cands[0], name, target))
+    }
+
+    /// Of the files whose paths differ from `found` only in case or in how accents are written,
+    /// the one spelled most like `target`; `name` = the key of its basename.
+    fn spelled(&self, found: &str, name: &str, target: &str) -> String {
+        let same_name = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
+        if same_name.len() < 2 || found.ends_with(target) {
+            return found.to_string();
+        }
+        let key = name_key(found);
+        let twins = || same_name.iter().filter(|f| name_key(f) == key);
+        let lower = target.to_lowercase();
+        let best = twins().find(|f| f.ends_with(target)).or_else(|| twins().find(|f| f.to_lowercase().ends_with(&lower)));
+        best.map_or(found, String::as_str).to_string()
     }
 
     /// The shortest link text that resolves to `target` from `from` (a path suffix; `.md`
@@ -370,5 +414,25 @@ mod tests {
             assert!(!link.contains(['#', '|', '[', ']', '^']), "{link}");
             assert_eq!(find(&link), Some(i), "{link}");
         }
+    }
+
+    #[test]
+    fn names_that_differ_only_in_how_accents_are_written() {
+        let (nfc, nfd) = ("Caff\u{e8}", "Caffe\u{300}");
+        let (c, d) = (format!("{nfc}.md"), format!("{nfd}.md"));
+        for order in [[&c, &d], [&d, &c]] {
+            let mut r = Resolver::new(order.iter().map(|f| f.as_str()));
+            assert_eq!(r.resolve(nfc, "x.md"), Some(c.clone()), "each link finds the file written like it");
+            assert_eq!(r.resolve(nfd, "x.md"), Some(d.clone()));
+            assert_eq!(r.resolve("caff\u{e8}", "x.md"), Some(c.clone()), "before one that also differs in case");
+            assert_eq!(r.shortest_link(&d, "x.md", false), nfd);
+            r.remove(&c);
+            assert_eq!(r.resolve(nfc, "x.md"), Some(d.clone()));
+            r.remove(&d);
+            assert_eq!(r.resolve(nfc, "x.md"), None);
+        }
+        let files = [format!("a/{c}"), format!("a/{d}")];
+        let r = Resolver::new(files.iter().map(|f| f.as_str()));
+        assert_eq!((r.resolve(nfc, "x.md"), r.resolve(nfd, "a/x.md")), (Some(files[0].clone()), Some(files[1].clone())));
     }
 }

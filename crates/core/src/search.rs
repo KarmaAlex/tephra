@@ -8,6 +8,8 @@
 
 use std::ops::Range;
 
+use crate::links::composed;
+
 /// Lowercases `s` char by char where that keeps the UTF-8 length (so offsets map 1:1);
 /// characters whose lowercase form is longer, shorter or several chars are kept as they are.
 pub fn fold(s: &str) -> String {
@@ -56,7 +58,7 @@ pub struct SearchDoc {
     pub text: String,
     /// `fold(text)`.
     pub folded: String,
-    /// `fold(path)`.
+    /// The path folded, its accents composed.
     pub path_folded: String,
     /// Tags without `#`, folded (`work/cs`).
     pub tags: Vec<String>,
@@ -64,7 +66,7 @@ pub struct SearchDoc {
 
 impl SearchDoc {
     pub fn new(path: &str, text: &str, tags: Vec<String>) -> Self {
-        Self { path: path.to_string(), text: text.to_string(), folded: fold(text), path_folded: fold(path), tags: tags.iter().map(|t| fold(t.trim_start_matches('#'))).collect() }
+        Self { path: path.to_string(), text: text.to_string(), folded: fold(text), path_folded: fold(&composed(path)), tags: tags.iter().map(|t| fold(t.trim_start_matches('#'))).collect() }
     }
 
     fn file_name_folded(&self) -> &str {
@@ -299,9 +301,10 @@ enum Field {
     File,
 }
 
-/// An [`Expr`] with its terms compiled; text terms index into `Compiled::matchers`.
+/// An [`Expr`] with its terms compiled; text terms index into `Compiled::matchers`: the term for
+/// the content, as typed, and the one for names, with its accents composed.
 enum CExpr {
-    Text(usize, Field),
+    Text(usize, usize, Field),
     Tag(String),
     Not(Box<CExpr>),
     And(Vec<CExpr>),
@@ -339,7 +342,14 @@ impl Compiled {
                 if positive && matches!(field, Field::ContentOrPath | Field::Content) {
                     self.positive.push(ix);
                 }
-                CExpr::Text(ix, field)
+                let name = match composed(v) {
+                    std::borrow::Cow::Borrowed(_) => ix,
+                    std::borrow::Cow::Owned(v) => {
+                        self.matchers.push(Matcher::new(&v, regex, o)?);
+                        ix + 1
+                    }
+                };
+                CExpr::Text(ix, name, field)
             }
             Expr::Not(e) => CExpr::Not(Box::new(self.compile(e, o, false)?)),
             Expr::And(v) => CExpr::And(v.iter().map(|e| self.compile(e, o, positive)).collect::<Result<_, _>>()?),
@@ -349,13 +359,13 @@ impl Compiled {
 
     fn matches(&self, e: &CExpr, d: &SearchDoc) -> bool {
         match e {
-            CExpr::Text(ix, field) => {
-                let m = &self.matchers[*ix];
+            CExpr::Text(ix, name, field) => {
+                let (m, name) = (&self.matchers[*ix], &self.matchers[*name]);
                 match field {
-                    Field::ContentOrPath => m.is_match(&d.text, &d.folded) || m.is_match(&d.path, &d.path_folded),
+                    Field::ContentOrPath => m.is_match(&d.text, &d.folded) || name.is_match(&composed(&d.path), &d.path_folded),
                     Field::Content => m.is_match(&d.text, &d.folded),
-                    Field::Path => m.is_match(&d.path, &d.path_folded),
-                    Field::File => m.is_match(d.file_name(), d.file_name_folded()),
+                    Field::Path => name.is_match(&composed(&d.path), &d.path_folded),
+                    Field::File => name.is_match(&composed(d.file_name()), d.file_name_folded()),
                 }
             }
             CExpr::Tag(t) => d.tags.iter().any(|x| x == t || (x.starts_with(t.as_str()) && x.as_bytes().get(t.len()) == Some(&b'/'))),

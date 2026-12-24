@@ -29,7 +29,7 @@ mod fixture {
         notes.sort();
         let (mut ok, mut failed, mut pages, mut warned) = (0, Vec::new(), 0, Vec::new());
         for rel in &notes {
-            let text = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
+            let text = tephra_core::file::read_text(&root.join(rel)).unwrap_or_default();
             let abs = root.join(rel);
             let embed = |n: &str| vault.resolve(n, &abs);
             let e = Emitter::new(Ctx {

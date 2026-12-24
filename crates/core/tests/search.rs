@@ -373,3 +373,19 @@ fn unfinished_queries_find_what_is_there_so_far() {
     }
     assert!(parse_query("()").is_none() && parse_query("- \"\" tag:").is_none());
 }
+
+#[test]
+fn names_are_found_however_their_accents_are_written() {
+    let (nfc, nfd) = ("caff\u{e8}", "caffe\u{300}");
+    let d = [doc(&format!("Menu/{nfd}.md"), "x", &[]), doc(&format!("{nfc}/b.md"), "x", &[])];
+    for q in [nfc, nfd] {
+        assert_eq!(run(q, &d).len(), 2, "{q:?}");
+        assert_eq!(run(&format!("path:{q}"), &d).len(), 2);
+        assert_eq!(run(&format!("file:{q}"), &d).len(), 1);
+        let o = SearchOptions { whole_word: true, match_case: true, regex: false };
+        assert_eq!(search_with(&parse_query_with(q, &o).unwrap(), &d.iter().collect::<Vec<_>>(), &o).unwrap().len(), 2);
+    }
+    // text is found as it was typed
+    let d = [doc("A.md", nfd, &[])];
+    assert_eq!((run(nfd, &d).len(), run(nfc, &d).len()), (1, 0));
+}
