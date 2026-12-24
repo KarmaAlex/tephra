@@ -12,7 +12,8 @@ Obsidian's memory on a math-heavy note ([measurements](docs/performance.md)).
 
 - **Live preview** that shows the Markdown source only where the caret is, plus reading and source
   views, tabs and split panes.
-- **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots and charts.
+- **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots, charts and
+  [graphs of nodes and edges](docs/dot-graphs.md).
 - **Links and discovery:** backlinks, graph, outline, tags, bookmarks, and full-text search with
   Obsidian's query syntax.
 - **Everyday tools:** daily notes, templates, spell check, file recovery and PDF export.

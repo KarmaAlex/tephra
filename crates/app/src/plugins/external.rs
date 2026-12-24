@@ -630,7 +630,7 @@ mod tests {
             return;
         }
         let found = discover_in(Path::new(""), &[(folder.clone(), true)], Default::default());
-        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "latex-suite", "plots"]);
+        assert_eq!(found.iter().map(|p| p.manifest().id).collect::<Vec<_>>(), ["academic-notes", "charts", "dot-graphs", "latex-suite", "plots"]);
         let block = |language, wasm: PathBuf| Block { language, blocks: Rc::new(Blocks::new(Wasm::new("x", wasm, Default::default()).into())) };
         let charts = block("chart", folder.join("charts/plugin.wasm"));
         let typst = |b: &Block, code: &str| b.export_typst(code, &|_| String::new());
@@ -650,6 +650,16 @@ mod tests {
         let plots = block("desmos-graph", folder.join("plots/plugin.wasm"));
         let t = typst(&plots, "y<x\n").expect("a graph");
         assert!(t.contains("curve(fill:") && t.contains("even-odd") && t.contains("dash:") && t.contains("luma(200)"), "{t}");
+        let dot = block("dot", folder.join("dot-graphs/plugin.wasm"));
+        let t = typst(&dot, "graph { a -- b [style=dashed, label=\"1/3\"] }").expect("a graph");
+        assert!(t.contains("dash:") && t.contains("\"1/3\""), "{t}");
+        // the largest graphs stay inside the limit in every layout
+        let edges: String = (0..1500).map(|i| format!("n{} -- n{}\n", i % 300, (i * 7 + i / 300 + 1) % 300)).collect();
+        for engine in ["dot", "neato", "circo", "twopi"] {
+            let t0 = std::time::Instant::now();
+            assert!(typst(&dot, &format!("graph {{ layout={engine}\n{edges} }}")).is_some(), "{engine}");
+            println!("300 nodes, 1,500 edges with {engine}: {:?}", t0.elapsed());
+        }
         // a slow block doesn't hold up the frame, and is there on a later one
         let circles: String = (1..=12).map(|r| format!("x^2+y^2={r}\n")).collect();
         let c = tephra_plugin_api::Rgba(0, 0, 0, 1.0);
