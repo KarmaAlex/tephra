@@ -294,7 +294,7 @@ impl Render for SearchView {
         let mark = theme.warning.opacity(0.35);
         let added = theme.success.opacity(0.35);
         let replaceable = self.replacing && self.replace_error.is_none() && self.error.is_none() && lines > 0;
-        let toggle = Button::new("search-replacing").ghost().xsmall().w(crate::ui::r(26.)).h(crate::ui::r(22.)).icon(Lucide::Replace).tooltip(crate::ui::tip("Replace", "search:replace", cx));
+        let toggle = Button::new("search-replacing").ghost().xsmall().w(crate::ui::r(26.)).h(crate::ui::r(24.)).icon(Lucide::Replace).tooltip(crate::ui::tip("Replace", "search:replace", cx));
         let toggle = crate::ui::toggled(toggle, self.replacing, cx).on_click(cx.listener(|v, _, window, cx| v.set_replacing(!v.replacing, window, cx)));
         let replace_row = self.replacing.then(|| {
             let tip = match &self.replace_error {
@@ -302,10 +302,10 @@ impl Render for SearchView {
                 None if !replaceable => "Nothing to replace".into(),
                 None => "Replace every match in all notes (Ctrl+Enter)".into(),
             };
-            let all = Button::new("search-replace-all").ghost().small().label("Replace all").tooltip(tip).disabled(!replaceable);
+            let all = Button::new("search-replace-all").ghost().small().h(crate::ui::r(30.)).label("Replace all").tooltip(tip).disabled(!replaceable);
             h_flex()
                 .gap_1()
-                .child(div().relative().flex_1().min_w_0().child(Input::new(&self.replacement).small().aria_label("Replace with")).children(crate::script::probe(|| "search-replacement".into(), cx)))
+                .child(div().relative().flex_1().min_w_0().child(Input::new(&self.replacement).small().h(crate::ui::r(32.)).aria_label("Replace with")).children(crate::script::probe(|| "search-replacement".into(), cx)))
                 .child(div().relative().flex_none().child(all.on_click(cx.listener(|v, _, _, cx| v.replace(None, cx)))).children(crate::script::probe(|| "search-replace-all".into(), cx)))
         });
         let done_row = self.done.as_ref().map(|d| {
@@ -332,7 +332,7 @@ impl Render for SearchView {
                     this.replace(None, cx);
                 }
             }))
-            .child(h_flex().gap_1().child(div().flex_1().min_w_0().child(Input::new(&self.input).small().cleanable(true))).child(crate::ui::search_toggles("search-opt", self.options, cx, {
+            .child(h_flex().gap_1().child(div().flex_1().min_w_0().child(Input::new(&self.input).small().h(crate::ui::r(32.)).aria_label("Search in all files").cleanable(true))).child(crate::ui::search_toggles("search-opt", self.options, cx, {
                 let weak = cx.entity().downgrade();
                 move |o, _, cx| {
                     let _ = weak.update(cx, |v, cx| v.set_options(o, cx));

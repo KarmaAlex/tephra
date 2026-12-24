@@ -74,7 +74,7 @@ pub fn search_toggles(id: &'static str, o: tephra_core::search::SearchOptions, c
     let on_change = std::rc::Rc::new(on_change);
     let toggle = |n: usize, label: &'static str, tip: &'static str, on: bool, flip: fn(&mut tephra_core::search::SearchOptions)| {
         let f = on_change.clone();
-        let b = Button::new((id, n)).ghost().xsmall().w(r(26.)).h(r(22.)).label(label).tooltip(tip);
+        let b = Button::new((id, n)).ghost().xsmall().w(r(26.)).h(r(24.)).label(label).tooltip(tip);
         toggled(b, on, cx).on_click(move |_, window, cx| {
             let mut next = o;
             flip(&mut next);

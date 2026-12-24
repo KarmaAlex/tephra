@@ -50,6 +50,8 @@ Settings → Plugins; unless noted, it is on by default.
 Ctrl+H replaces in the open note and Ctrl+Shift+H in all notes. Both use the search's options for
 case, whole words and regular expressions.
 
+![Dates being rewritten in the open note and in all notes, each new date shown beside the struck-out old one](../assets/screenshots/replace.png)
+
 - **In a note**, Enter replaces the selected match and moves to the next, and Ctrl+Enter replaces all
   of them as one undo step.
 - **In all notes**, the results show each change before it is made. Ctrl+Enter replaces everything,

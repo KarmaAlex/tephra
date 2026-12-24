@@ -105,12 +105,16 @@ impl Editor {
         let reading = self.mode == ViewMode::Reading;
         let replace_row = bar.replacing.then(|| {
             let button = |id: &'static str, label: &'static str, tip: &'static str| {
-                let tip = if reading { "Reading view can't be edited" } else { tip };
-                Button::new(id).ghost().small().label(label).tooltip(tip).disabled(reading || bar.matches.is_empty())
+                let tip = match () {
+                    _ if reading => "Reading view can't be edited",
+                    _ if bar.matches.is_empty() => "Nothing to replace",
+                    _ => tip,
+                };
+                Button::new(id).ghost().small().h(crate::ui::r(30.)).label(label).tooltip(tip).disabled(reading || bar.matches.is_empty())
             };
             row()
-                .pl(crate::ui::r(36.))
-                .child(field().relative().child(Input::new(&bar.replacement).small().aria_label("Replace with")).children(crate::script::probe(|| "find-replacement".into(), cx)))
+                .pl(crate::ui::r(38.))
+                .child(field().relative().child(Input::new(&bar.replacement).small().h(crate::ui::r(32.)).aria_label("Replace with")).children(crate::script::probe(|| "find-replacement".into(), cx)))
                 .child(div().flex_none().relative().child(button("find-replace", "Replace", "Replace this match (Enter)").on_click(cx.listener(|e, _, _, cx| e.replace_current(cx)))).children(crate::script::probe(|| "find-replace".into(), cx)))
                 .child(
                     div()
@@ -120,7 +124,7 @@ impl Editor {
                         .children(crate::script::probe(|| "find-replace-all".into(), cx)),
                 )
         });
-        let toggle = crate::ui::icon_button("find-replacing", Lucide::Replace).tooltip(crate::ui::tip("Replace", "app:replace-in-note", cx));
+        let toggle = crate::ui::icon_button("find-replacing", Lucide::Replace).w(crate::ui::r(30.)).h(crate::ui::r(30.)).tooltip(crate::ui::tip("Replace", "app:replace-in-note", cx));
         Some(
             div()
                 .key_context(FIND_CONTEXT)
@@ -166,7 +170,7 @@ impl Editor {
                 .child(
                     row()
                         .child(div().flex_none().relative().child(crate::ui::toggled(toggle, bar.replacing, cx).on_click(cx.listener(|e, _, window, cx| e.toggle_replacing(window, cx)))).children(crate::script::probe(|| "find-replacing".into(), cx)))
-                        .child(field().child(Input::new(&bar.input).small()))
+                        .child(field().child(Input::new(&bar.input).small().h(crate::ui::r(32.)).aria_label("Find in note")))
                         .child(crate::ui::search_toggles("find-opt", opts, cx, move |o, _, cx| {
                             let _ = weak.update(cx, |e, cx| e.set_find_options(o, cx));
                         }).flex_none())
