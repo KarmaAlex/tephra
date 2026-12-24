@@ -40,9 +40,9 @@ impl Replacer {
         let mut found = Vec::new();
         content_terms(q, &mut found);
         match found[..] {
-            [] => Err("Add the text to replace to the search".into()),
+            [] => Err("Enter the text to replace in the search box.".into()),
             [(t, regex)] => Ok(Self::with(Matcher::new(t, regex, o)?, replacement, regex)),
-            _ => Err("Put the text to replace in \"quotes\": this search looks for several texts".into()),
+            _ => Err("Only one term can be replaced at a time. Put a phrase in \"quotes\".".into()),
         }
     }
 

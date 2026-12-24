@@ -196,7 +196,7 @@ impl Bookmarks {
                 id: "bookmarks",
                 name: "Bookmarks",
                 version: "0.1.0",
-                description: "Notes, folders, headings and searches.",
+                description: "Adds bookmarks for notes, folders, headings and searches.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
@@ -217,7 +217,7 @@ impl Plugin for Bookmarks {
         let s = store.clone();
         reg.command(Command {
             id: "toggle-file".into(),
-            name: "Bookmark current file (or remove its bookmark)".into(),
+            name: "Toggle bookmark for current file".into(),
             hotkey: None,
             run: Rc::new(move |a: &mut ActionCtx| {
                 let Some(rel) = a.workspace().and_then(|w| w.active_note(a.cx)) else { return };
@@ -249,7 +249,7 @@ impl Plugin for Bookmarks {
         let s = store.clone();
         reg.menu_item(MenuItem {
             id: "toggle".into(),
-            label: "Bookmark (or remove bookmark)".into(),
+            label: "Toggle bookmark".into(),
             target: MenuTarget::File,
             run: Rc::new(move |a: &mut ActionCtx, rel: Option<&str>| {
                 let Some(rel) = rel else { return };
@@ -274,7 +274,7 @@ impl Plugin for Bookmarks {
                     return div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("No bookmarks yet. To add one, open a note and choose Bookmark from the menu in its header.")
+                        .child("No bookmarks yet. To add one, open a note and choose Toggle bookmark from the menu in its header.")
                         .into_any_element();
                 }
                 let root = v.vault.borrow().root.clone();

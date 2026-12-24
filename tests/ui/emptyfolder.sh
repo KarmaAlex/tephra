@@ -65,7 +65,7 @@ TABS active=0 ["A.md"]
 TABS active=1 ["A.md", "Empty/Plan.md"]
 TREE ["A.md", "Empty/Plan.md"]
 TABS active=2 ["A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
-STATUS Moved "A.md" to "Empty". Updated 0 link(s) in 0 note(s).
+STATUS Moved "A.md" to "Empty". Updated 0 links in 0 notes.
 TABS active=2 ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]
 TREE ["Empty/A.md", "Empty/Plan.md", "Nested/Inner/Untitled.md"]'
 [ "$(grep -v ^BOUNDS <<<"$OUT")" = "$WANT" ] || { echo "expected:"; echo "$WANT"; fail "output"; }

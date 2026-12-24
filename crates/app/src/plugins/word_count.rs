@@ -17,7 +17,7 @@ impl WordCount {
                 id: "word-count",
                 name: "Word count",
                 version: "0.1.0",
-                description: "Words and characters in the status line.",
+                description: "Shows the word and character count in the status line.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![],

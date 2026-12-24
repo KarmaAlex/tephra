@@ -98,15 +98,15 @@ impl Editor {
             _ if bar.error.is_some() => bar.error.clone().unwrap_or_default(),
             _ if bar.replaced.is_some() => format!("{} replaced", bar.replaced.unwrap_or_default()),
             (_, 0) if bar.input.read(cx).value().is_empty() => String::new(),
-            (_, 0) => "No results".to_string(),
+            (_, 0) => "No matches".to_string(),
             (Some(c), n) => format!("{} of {n}", c + 1),
-            (None, n) => format!("{n} results"),
+            (None, n) => format!("{n} matches"),
         };
         let reading = self.mode == ViewMode::Reading;
         let replace_row = bar.replacing.then(|| {
             let button = |id: &'static str, label: &'static str, tip: &'static str| {
                 let tip = match () {
-                    _ if reading => "Reading view can't be edited",
+                    _ if reading => "Not available in reading view",
                     _ if bar.matches.is_empty() => "Nothing to replace",
                     _ => tip,
                 };

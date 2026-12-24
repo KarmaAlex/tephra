@@ -156,8 +156,8 @@ impl Render for Welcome {
         let actions = v_flex()
             .w(r(460.))
             .child(row("Create new vault", "Create a new vault in a folder of your choice.", create, false))
-            .child(row("Open folder as vault", "Choose an existing folder of Markdown files. It gets an empty .obsidian folder if it has none.", as_vault, false))
-            .child(row("Open folder", "Open a folder as it is. A folder inside a vault opens that vault.", folder, true));
+            .child(row("Open folder as vault", "Choose an existing folder of Markdown files. An empty .obsidian folder is added if there is none.", as_vault, false))
+            .child(row("Open folder", "Open a folder without making it a vault. If it is inside a vault, that vault opens instead.", folder, true));
         let main = v_flex()
             .flex_1()
             .h_full()

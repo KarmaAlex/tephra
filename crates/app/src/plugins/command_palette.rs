@@ -66,7 +66,7 @@ impl CommandPalette {
                 id: "command-palette",
                 name: "Command palette",
                 version: "0.1.0",
-                description: "Run any command by name.",
+                description: "Runs any command by name.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],

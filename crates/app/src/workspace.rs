@@ -838,7 +838,7 @@ impl Workspace {
             rel.push_str(".md");
         }
         if rel.split('/').any(|c| c.is_empty() || c == ".." || c.starts_with('.')) {
-            return Err("invalid name".into());
+            return Err("names can't be empty or start with a dot".into());
         }
         let path = self.vault.borrow().root.join(&rel);
         if !path.exists() {
@@ -1295,7 +1295,7 @@ impl Workspace {
         let name = link_path(target).ok_or_else(|| std::io::Error::other("empty link"))?;
         let rel = if name.rsplit('/').next().is_some_and(|l| l.contains('.')) { name.to_string() } else { format!("{name}.md") };
         if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-            return Err(std::io::Error::other("invalid name"));
+            return Err(std::io::Error::other("the link contains an invalid name"));
         }
         let path = self.vault.borrow().root.join(&rel);
         if let Some(dir) = path.parent() {
@@ -1396,7 +1396,7 @@ impl Workspace {
     pub fn rename_path(&mut self, old: &str, new: &str, cx: &mut Context<Self>) -> Result<(usize, usize), String> {
         let new = new.trim().trim_matches('/').to_string();
         if new.is_empty() || new.split('/').any(|c| c.is_empty() || c == "." || c == ".." || c.starts_with('.')) {
-            return Err("invalid name".into());
+            return Err("names can't be empty or start with a dot".into());
         }
         if new == old {
             return Ok((0, 0));
@@ -1500,7 +1500,7 @@ impl Workspace {
         if failures.is_empty() {
             Ok((links, plan.len()))
         } else {
-            Err(format!("moved, but links in {} note(s) could not be updated: {}", failures.len(), failures.join(", ")))
+            Err(format!("moved, but links in {} could not be updated: {}", crate::ui::counted(failures.len(), "note"), failures.join(", ")))
         }
     }
 
@@ -1653,7 +1653,7 @@ impl Workspace {
             }
             Ok(_) => {
                 log::warn!("{rel} not saved: it changed on disk meanwhile");
-                Err(format!("\"{rel}\" changed on disk meanwhile"))
+                Err(format!("\"{rel}\" changed on disk in the meantime"))
             }
             Err(e) => Err(failed("save", rel, e)),
         }
@@ -1666,7 +1666,7 @@ impl Workspace {
             rel.push_str(".md");
         }
         if rel.split('/').any(|c| c.is_empty() || c == ".." || c.starts_with('.')) {
-            return Err("invalid name".into());
+            return Err("names can't be empty or start with a dot".into());
         }
         let path = self.vault.borrow().root.join(&rel);
         if let Some(d) = path.parent() {
@@ -1776,7 +1776,7 @@ impl Workspace {
     fn create_folder(&mut self, rel: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let rel = rel.trim().trim_matches('/');
         if rel.is_empty() || rel.split('/').any(|c| c.is_empty() || c == ".." || c.starts_with('.')) {
-            return Err("invalid name".into());
+            return Err("names can't be empty or start with a dot".into());
         }
         let abs = self.vault.borrow().root.join(rel);
         std::fs::create_dir_all(&abs).map_err(|e| failed("create folder", rel, e))?;
@@ -1829,7 +1829,7 @@ impl Workspace {
                     let res = weak.update(cx, |ws, cx| ws.rename_path(&rel, &new, cx));
                     match res {
                         Ok(Ok((links, notes))) => {
-                            let _ = weak.update(cx, |ws, cx| ws.notify_status(format!("Renamed. Updated {links} link(s) in {notes} note(s)."), cx));
+                            let _ = weak.update(cx, |ws, cx| ws.notify_status(format!("Renamed. Updated {} in {}.", crate::ui::counted(links, "link"), crate::ui::counted(notes, "note")), cx));
                             true
                         }
                         Ok(Err(e)) => {
@@ -1890,7 +1890,7 @@ impl Workspace {
                 )
                 .on_ok(move |_, window, cx| {
                     if let Ok(Err(e)) = weak.update(cx, |ws, cx| ws.delete_path(&rel, window, cx)) {
-                        window.push_notification(format!("Delete failed: {e}"), cx);
+                        window.push_notification(format!("Could not delete: {e}"), cx);
                     }
                     true
                 })
@@ -2081,9 +2081,9 @@ impl Workspace {
             self.expanded.insert(format!("dir:{dest}"));
         }
         let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
-        let to = if dest.is_empty() { "the vault root".to_string() } else { format!("\"{dest}\"") };
+        let to = if dest.is_empty() { "the vault's top folder".to_string() } else { format!("\"{dest}\"") };
         match self.rename_path(rel, new, cx) {
-            Ok((links, notes)) => self.notify_status(format!("Moved \"{name}\" to {to}. Updated {links} link(s) in {notes} note(s)."), cx),
+            Ok((links, notes)) => self.notify_status(format!("Moved \"{name}\" to {to}. Updated {} in {}.", crate::ui::counted(links, "link"), crate::ui::counted(notes, "note")), cx),
             Err(e) => window.push_notification(format!("Move failed: {e}"), cx),
         }
         cx.notify();
@@ -2205,12 +2205,12 @@ impl Workspace {
                         let rel = id.strip_prefix("dir:").unwrap_or(&id).to_string();
                         *target.borrow_mut() = Some((rel.clone(), folder));
                         let mut menu = menu
-                            .when(!folder, |m| m.menu("Open in new tab", Box::new(OpenInNewTab)))
+                            .when(!folder, |m| m.menu("Open in a new tab", Box::new(OpenInNewTab)))
                             .menu("New note here", Box::new(NewNote))
                             .menu("New folder here", Box::new(NewFolder))
                             .separator()
                             .menu("Rename…", Box::new(RenameItem))
-                            .menu("Delete", Box::new(DeleteItem));
+                            .menu("Delete…", Box::new(DeleteItem));
                         let items: Vec<_> = cx.try_global::<PluginHost>().map(|h| h.reg.menu_items.iter().filter(|(_, m)| m.target == MenuTarget::File).map(|(_, m)| m.clone()).collect()).unwrap_or_default();
                         if !items.is_empty() {
                             menu = menu.separator();

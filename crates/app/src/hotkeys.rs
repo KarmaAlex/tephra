@@ -225,7 +225,7 @@ fn row(id: &str, name: &str, cx: &App) -> AnyElement {
             })
             .into_any_element()
     };
-    let reset = overridden.then(|| small(format!("reset-{id}"), IconName::RotateCcw).tooltip("Back to the default").on_click(move |_, _, cx| PluginHost::set_hotkeys(cx, &id_reset, None)));
+    let reset = overridden.then(|| small(format!("reset-{id}"), IconName::RotateCcw).tooltip("Reset to default").on_click(move |_, _, cx| PluginHost::set_hotkeys(cx, &id_reset, None)));
     h_flex()
         .w_full()
         .py(r(5.))

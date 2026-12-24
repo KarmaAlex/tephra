@@ -595,7 +595,7 @@ impl Workspace {
             menu = on_workspace(menu, "Split right", |ws, w, cx| ws.split(Axis::Horizontal, w, cx));
             menu = on_workspace(menu, "Split down", |ws, w, cx| ws.split(Axis::Vertical, w, cx));
             if split {
-                menu = on_workspace(menu, "Close this pane", |ws, w, cx| ws.close_pane(w, cx));
+                menu = on_workspace(menu, "Close pane", |ws, w, cx| ws.close_pane(w, cx));
             }
             if !in_vault {
                 return menu;
@@ -613,7 +613,7 @@ impl Workspace {
                     (it.run)(&mut ctx, Some(&rel));
                 }));
             }
-            on_workspace(menu.separator(), "Move to trash…", |ws, w, cx| ws.delete_active(w, cx))
+            on_workspace(menu.separator(), "Delete…", |ws, w, cx| ws.delete_active(w, cx))
         });
         div().relative().child(menu).children(crate::script::probe(move || format!("note-menu:{id}"), cx))
     }

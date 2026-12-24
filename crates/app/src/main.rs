@@ -62,8 +62,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--help" || a == "-h") {
         println!("usage: tephra [vault-folder | note.md]\n\
                   tephra --version prints the version\n\
-                  a note opens in the vault containing it; a file in no vault on top of the last vault, else in its folder\n\
-                  (without an argument the last opened vault, else the welcome page)");
+                  A note opens in the vault that contains it. A file outside any vault opens on top of the last vault,\n\
+                  or in its own folder if there is none.\n\
+                  Without an argument, the last vault opens, or the welcome page if there is none.");
         return;
     }
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {

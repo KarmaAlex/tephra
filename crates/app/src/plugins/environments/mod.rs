@@ -401,8 +401,8 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
         let looks: Vec<(SharedString, SharedString)> = STYLES.iter().filter_map(|s| Some(((*s).into(), stock(rules, s).map(|c| about(c).name.clone())?.into()))).collect();
         let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
         let looks = settings_row::item(
-            "Looks like",
-            "The environment whose frame and colours it uses.",
+            "Base style",
+            "The environment whose frame and colours are used.",
             vec![],
             settings_row::dropdown(
                 looks,
@@ -794,9 +794,9 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
             let what = match state {
                 State::New if *built_in => "Will be changed",
                 State::New => "Will be added",
-                State::Same => "Same as yours",
-                State::Differs if replace => "Will replace yours",
-                State::Differs => "Yours is kept",
+                State::Same => "No change",
+                State::Differs if replace => "Will be replaced",
+                State::Differs => "Will be kept",
             };
             let key = key.clone();
             h_flex()
@@ -819,7 +819,7 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
             "Choose which version is used when the file has a different one.",
             vec![],
             settings_row::segmented(
-                &[("keep", "Keep mine"), ("replace", "Use the file's")],
+                &[("keep", "Keep current"), ("replace", "Use the file's")],
                 |cx: &App| if read(cx, |k| k.file.as_ref().is_some_and(|f| f.replace)) == Some(true) { "replace".into() } else { "keep".into() },
                 |v: &'static str, cx: &mut App| {
                     if let Some(f) = &mut kept(cx).file {
@@ -832,7 +832,7 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
     }
     choices.push(settings_row::item(
         "Import palettes and options",
-        "The palettes, short names in links and link text from the file replace yours. When off, only environments are imported.",
+        "The palettes, short names in links and link text from the file replace the current ones. When off, only environments are imported.",
         vec![],
         settings_row::switch(
             |cx: &App| read(cx, |k| k.file.as_ref().is_some_and(|f| f.activate)) == Some(true),

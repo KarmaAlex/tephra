@@ -326,7 +326,7 @@ impl SettingsView {
             out.push(div().relative().pb(r(18.)).child(box_).children(crate::script::probe(|| "shortcuts-search".into(), cx)).into_any_element());
         }
         if count == 0 {
-            let text = if find.is_empty() { "There is nothing to set here." } else { "No command matches." };
+            let text = if find.is_empty() { "There are no settings here." } else { "No command matches." };
             out.push(div().text_size(r(14.)).text_color(muted).child(text).into_any_element());
         }
         for (i, g) in groups.iter().enumerate() {
@@ -456,7 +456,7 @@ fn formatting_item(description: &'static str) -> Item {
 
 fn editor_page(cx: &App) -> Vec<Group> {
     let spelling = settings_row::described(
-        "Check spelling",
+        "Spell check",
         |cx: &App| {
             let languages = cx.global::<PluginHost>().setting(SPELLCHECK, "languages");
             languages.as_str().unwrap_or("").split(',').map(|l| crate::plugins::spellcheck::language_name(l.trim())).collect::<Vec<_>>().join(", ").into()
@@ -473,7 +473,7 @@ fn editor_page(cx: &App) -> Vec<Group> {
             "Formatting",
             vec![
                 formatting_item("The popup appears next to selected text. The toolbar stays above the note."),
-                settings_row::item("Choose buttons", "Pick and arrange what the popup and the toolbar hold.", vec![], settings_row::opener("Open Toolbar settings", |window, cx| go(At::Page(Page::Toolbar), window, cx))),
+                settings_row::item("Choose buttons", "Choose and order the buttons in the popup and the toolbar.", vec![], settings_row::opener("Open Toolbar settings", |window, cx| go(At::Page(Page::Toolbar), window, cx))),
             ],
         ),
         Group::new("Typing", typing),
@@ -588,7 +588,7 @@ fn files_page() -> Vec<Group> {
     use tephra_core::sort::SortOrder;
     let sort = settings_row::item(
         "Sort by",
-        "Also in the menu above the file list.",
+        "The order of the file list. It can also be changed from the menu above the list.",
         vec!["fileSortOrder".into(), "order".into()],
         settings_row::dropdown(
             SortOrder::ALL.iter().map(|o| (o.id().into(), o.label().into())).collect(),
@@ -621,8 +621,8 @@ fn advanced_page() -> Vec<Group> {
     counts.dedup();
     let items = vec![
         settings_row::item(
-            "Detail",
-            "Logs hold file names, never the text of your notes.",
+            "Log level",
+            "Logs include file names and paths, but never note text.",
             vec!["logLevel".into(), "logging".into(), "level".into(), "verbosity".into(), "debug".into()],
             settings_row::dropdown(
                 logging::LEVELS.iter().map(|(id, label, _)| (SharedString::from(*id), SharedString::from(*label))).collect(),
@@ -635,7 +635,7 @@ fn advanced_page() -> Vec<Group> {
         ),
         settings_row::item(
             "Past logs to keep",
-            format!("They are in {place}. Both settings apply to every vault."),
+            format!("Logs are saved in {place}. The log settings apply to all vaults."),
             vec!["logsKept".into(), "logging".into()],
             settings_row::dropdown(
                 counts.iter().map(|n| (n.to_string().into(), n.to_string().into())).collect(),
@@ -655,8 +655,8 @@ const REPOSITORY: &str = "https://github.com/KarmaAlex/tephra";
 /// Name, link and role of the main works Tephra builds on; the README has the full list.
 const ATTRIBUTIONS: &[(&str, &str, &str)] = &[
     ("GPUI", "https://gpui.rs", "UI framework, by Zed"),
-    ("RaTeX", "https://crates.io/crates/ratex-parser", "Math typesetting, a Rust port of KaTeX"),
-    ("MathJax", "https://www.mathjax.org", "Math typesetting for formulas RaTeX can't draw, and in PDF export"),
+    ("RaTeX", "https://crates.io/crates/ratex-parser", "Maths typesetting, a Rust port of KaTeX"),
+    ("MathJax", "https://www.mathjax.org", "Maths typesetting in PDF export, and for formulas RaTeX doesn't support"),
     ("Typst", "https://typst.app", "PDF export"),
     ("CodeMirror", "https://codemirror.net", "Source-mode editing engine"),
     ("Spellbook", "https://crates.io/crates/spellbook", "Spell checking with Hunspell dictionaries"),
@@ -788,7 +788,7 @@ fn appearance_page(cx: &App) -> Vec<Group> {
     };
     let colours = settings_row::item(
         "Colours",
-        "System follows your desktop's light or dark mode.",
+        "System uses the light or dark mode of your desktop.",
         vec!["baseTheme".into(), "colors".into(), "dark".into(), "light".into()],
         settings_row::segmented(
             &[("system", "System"), ("light", "Light"), ("dark", "Dark")],
@@ -798,7 +798,7 @@ fn appearance_page(cx: &App) -> Vec<Group> {
     );
     let scale = settings_row::item(
         "Interface scale",
-        "Text, icons and panels together.",
+        "Changes the size of text, icons and panels.",
         vec!["uiScale".into(), "size".into(), "zoom".into()],
         settings_row::dropdown(
             [75, 80, 90, 100, 110, 125, 150, 175, 200].iter().map(|p| (SharedString::from(format!("{}", *p as f32 / 100.0)), SharedString::from(format!("{p}%")))).collect(),
@@ -822,7 +822,7 @@ fn appearance_page(cx: &App) -> Vec<Group> {
             about.push(count(rep.global_vars, "variable"));
         }
         if !rep.classes.is_empty() {
-            about.push(format!("{} that always apply to notes with the class {}", count(rep.class_vars, "variable"), rep.classes.join(", ")));
+            about.push(format!("{} for notes with the class {}, even when this is off", count(rep.class_vars, "variable"), rep.classes.join(", ")));
         }
         if rep.ignored > 0 {
             about.push(format!("{} ignored", count(rep.ignored, "rule")));
@@ -854,7 +854,7 @@ fn appearance_page(cx: &App) -> Vec<Group> {
             .w_full()
             .pt(r(10.))
             .gap(r(10.))
-            .child(note("Snippets are read from .obsidian/snippets. Their CSS variables apply; rules that style elements directly are ignored.", muted))
+            .child(note("Snippets are read from .obsidian/snippets. Only their CSS variables are used. Rules that style elements directly are ignored.", muted))
             .children(reports.iter().map(|r| {
                 v_flex()
                     .gap_0p5()
@@ -878,7 +878,7 @@ fn attachment_items() -> Vec<Item> {
     vec![
         settings_row::item(
             "Save new attachments in",
-            "Pasted and dropped images.",
+            "Where pasted and dropped images are saved.",
             vec!["attachment".into(), "image".into(), "paste".into()],
             settings_row::dropdown(
                 AttachmentMode::ALL.iter().map(|(_, id, label)| (SharedString::from(*id), SharedString::from(*label))).collect(),
@@ -895,7 +895,7 @@ fn attachment_items() -> Vec<Item> {
         ),
         settings_row::item(
             "Attachment folder",
-            "Used when a folder or a subfolder is chosen above.",
+            "The path of the folder, or the name of the subfolder, if one is chosen above.",
             vec!["attachment".into(), "folder".into()],
             settings_row::input(
                 move |cx: &App| SharedString::from(AttachmentMode::parse(&current(cx)).1),

@@ -569,7 +569,7 @@ impl Parser {
         let args = self.args()?;
         let want = if matches!(f, Func::Min | Func::Max | Func::Mod) { 2 } else { 1 };
         if args.len() != want {
-            return Err(format!("{f:?} takes {want} argument(s)").to_lowercase());
+            return Err(format!("{f:?} takes {want} argument{}", if want == 1 { "" } else { "s" }).to_lowercase());
         }
         // `\sin^{-1}` is the inverse, `\sin^2 x` the square of the value
         let inverse = matches!(pow, Some(Ast::Neg(ref b)) if **b == Ast::Num(1.0));

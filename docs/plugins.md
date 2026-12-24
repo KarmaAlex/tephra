@@ -42,7 +42,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `mermaid` | Mermaid | Draws ```` ```mermaid ```` blocks: [flowcharts, sequence diagrams and the other Mermaid diagrams](mermaid.md), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
 | `pdf-export` | PDF export | Exports a note to PDF through Typst, with a preview before saving. |
 | `word-count` | Word count | Words and characters of the note or the selection, in the status line. |
-| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. An [external plugin](external-plugins.md) that comes with the app. Setting "Keep Obsidian's graph cache" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
+| `plots` | Plots | `desmos-graph` blocks (the Desmos plugin's syntax) drawn natively as vectors: functions, implicit curves, shaded inequalities, points; also in PDF export. An [external plugin](external-plugins.md) that comes with the app. Setting "Save graphs for Obsidian" (automatic / on / off): on save, writes each graph as the SVG obsidian-desmos looks for and trashes the files of graphs edited away; a command removes unused ones. |
 | `horizontal-blocks` | Horizontal blocks | Off by default. Side-by-side, resizable columns from ```` ```horizontal ```` / ```` ```hblock ```` blocks, compatible with the community plugin. |
 
 ### Replacing
@@ -119,7 +119,7 @@ PluginManifest {
     id: "word-count",            // also the settings file name and the command namespace
     name: "Word count",
     version: "0.1.0",
-    description: "Words and characters of the active note in the status line.",
+    description: "Shows the word and character count in the status line.",
     group: PluginGroup::Writing, // its section in Settings → Plugins
     enabled_by_default: true,
     settings: vec![/* SettingSpec */],

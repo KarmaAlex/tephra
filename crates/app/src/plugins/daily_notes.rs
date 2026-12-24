@@ -25,13 +25,13 @@ impl DailyNotes {
                 id: "daily-notes",
                 name: "Daily notes",
                 version: "0.1.0",
-                description: "One note a day, from a template.",
+                description: "Creates a note for each day from a template.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "format", label: "Date format", description: "Today's note is called {}.", kind: SettingKind::Format, default: Value::from(saved.get("format").and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("YYYY-MM-DD")) },
-                    SettingSpec { key: "folder", label: "Folder", description: "Empty saves in the vault's top folder.", kind: SettingKind::Text, default: s("folder", "") },
-                    SettingSpec { key: "template", label: "Template", description: "A note to start from.", kind: SettingKind::Note, default: s("template", "") },
+                    SettingSpec { key: "folder", label: "Folder", description: "Where daily notes are saved. Leave empty to use the vault's top folder.", kind: SettingKind::Text, default: s("folder", "") },
+                    SettingSpec { key: "template", label: "Template", description: "The note copied into each new daily note.", kind: SettingKind::Note, default: s("template", "") },
                 ],
                 code_languages: &[],
             },
@@ -87,7 +87,7 @@ impl Plugin for DailyNotes {
                             fill(&t, &title, &date_fmt, &time_fmt, &now)
                         }
                         Err(_) => {
-                            a.window.push_notification(format!("Daily note template \"{tpl}\" not found; created an empty note."), a.cx);
+                            a.window.push_notification(format!("The template \"{tpl}\" was not found, so an empty note was created."), a.cx);
                             String::new()
                         }
                     }

@@ -179,7 +179,7 @@ impl Typing {
         let files = self.files.iter().filter_map(text).collect();
         let mut instance = self.wasm.start()?;
         let Output::TypingRules(TypingRules { triggers, formula_preview, status }) = instance.request(&Request::TypingRules(TypingSetup { settings, files }), START_LIMIT)? else {
-            return Err("its answer is of the wrong kind".into());
+            return Err("unexpected type of output".into());
         };
         let rules = triggers.into_iter().map(|mut trigger| Rule { matcher: Matcher::new(std::mem::take(&mut trigger.before)), trigger }).collect();
         Ok((Live { instance, rules: Rules { rules, preview: formula_preview } }, status))
@@ -195,7 +195,7 @@ impl Typing {
             self.start();
         } else {
             log::warn!("plugin {}: stopped after {MAX_FAILURES} failures", self.wasm.id());
-            shared.status.push(Status { text: format!("The plugin was stopped because it kept failing: {error}. Turn it off and on to try again."), error: true });
+            shared.status.push(Status { text: format!("The plugin was stopped after repeated errors: {error}. Turn it off and on to try again."), error: true });
             shared.state = State::Stopped;
         }
     }
@@ -211,7 +211,7 @@ impl Typing {
             let reply = match live.instance.request(&Request::Typed(typed.request), KEY_LIMIT) {
                 Ok(Output::Typed(reply)) => reply,
                 other => {
-                    let error = other.err().unwrap_or_else(|| "its answer is of the wrong kind".into());
+                    let error = other.err().unwrap_or_else(|| "unexpected type of output".into());
                     self.restart(&mut shared, &error);
                     break;
                 }

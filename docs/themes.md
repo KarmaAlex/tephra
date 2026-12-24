@@ -13,12 +13,12 @@ The code is [`crates/app/src/theme.rs`](../crates/app/src/theme.rs), with the CS
 
 In Settings → Appearance:
 
-- **Base color scheme**: light, dark, or follow the system.
+- **Colours**: light, dark, or the mode of the system.
 - **Theme**: click a preview to apply it. The previews use the light or dark colours in use.
   - **Default**: Obsidian's own look, with a few colours adjusted so that links, faint text and
     callout titles can be read ([`default-look.css`](../crates/app/assets/default-look.css)).
-  - The bundled themes. Each is one theme with a dark and a light variant, and the base color
-    scheme picks which one applies:
+  - The bundled themes. Each is one theme with a dark and a light variant, and the
+    Colours setting decides which one applies:
     - **Tephra**: volcanic ash with ember orange, and warm paper.
     - **Catppuccin Macchiato**: Catppuccin's Macchiato, with Latte as the light variant.
     - **Tidepool**: deep teal with coral, and sea-glass white.

@@ -33,13 +33,13 @@ impl Templates {
                 id: "templates",
                 name: "Templates",
                 version: "0.1.0",
-                description: "Insert a note with title and date filled in.",
+                description: "Inserts a template with the title and date filled in.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "folder", label: "Template folder", description: "The notes in this folder are the templates.", kind: SettingKind::Text, default: Value::from(saved.get("folder").and_then(Value::as_str).unwrap_or("")) },
-                    SettingSpec { key: "dateFormat", label: "Date format", description: "{{date}} becomes {}.", kind: SettingKind::Format, default: s("dateFormat", "YYYY-MM-DD") },
-                    SettingSpec { key: "timeFormat", label: "Time format", description: "{{time}} becomes {}.", kind: SettingKind::Format, default: s("timeFormat", "HH:mm") },
+                    SettingSpec { key: "folder", label: "Template folder", description: "Notes in this folder can be inserted as templates.", kind: SettingKind::Text, default: Value::from(saved.get("folder").and_then(Value::as_str).unwrap_or("")) },
+                    SettingSpec { key: "dateFormat", label: "Date format", description: "{{date}} is replaced by {}.", kind: SettingKind::Format, default: s("dateFormat", "YYYY-MM-DD") },
+                    SettingSpec { key: "timeFormat", label: "Time format", description: "{{time}} is replaced by {}.", kind: SettingKind::Format, default: s("timeFormat", "HH:mm") },
                 ],
                 code_languages: &[],
             },
@@ -107,7 +107,7 @@ impl Plugin for Templates {
             let Some(ws) = a.workspace() else { return };
             let Some(vault) = ws.vault(a.cx) else { return };
             if f1.is_empty() {
-                a.window.push_notification("Set the template folder in Settings → Templates first.", a.cx);
+                a.window.push_notification("Set the template folder in Settings → Plugins → Templates first.", a.cx);
                 return;
             }
             let files = list(&vault.borrow().index, &f1);

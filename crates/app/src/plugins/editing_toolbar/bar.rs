@@ -368,7 +368,7 @@ impl Bar<'_> {
             ColorKind::Font => "Text colour",
             ColorKind::Background => "Background colour",
         };
-        let trigger = Button::new((prefix, 1000 + k as usize)).ghost().icon(Icon::new(IconName::ChevronDown).xsmall()).w(r(ARROW)).h(r(30.)).tooltip(format!("Pick the {}", title.to_lowercase()));
+        let trigger = Button::new((prefix, 1000 + k as usize)).ghost().icon(Icon::new(IconName::ChevronDown).xsmall()).w(r(ARROW)).h(r(30.)).tooltip(format!("Choose the {}", title.to_lowercase()));
         let (open, picker) = (menu.open.clone(), menu.picker.clone());
         let popover = Popover::new(SharedString::from(format!("{prefix}-colours-{}", color_key(k))))
             .trigger(trigger)

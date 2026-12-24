@@ -702,7 +702,7 @@ impl Columns {
             // clicks here are the toolbar's, not the block's (which would show its source)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(ColorPicker::new(&bg_picker).xsmall().accessibility_label("Block background"))
-            .child(ColorPicker::new(&fg_picker).xsmall().accessibility_label("Text color"))
+            .child(ColorPicker::new(&fg_picker).xsmall().accessibility_label("Text colour"))
             .child(button("-", -STEP))
             .child(button("+", STEP))
     }
@@ -813,18 +813,18 @@ impl HorizontalBlocks {
         };
         let styles = vec![("solid", "Solid"), ("dashed", "Dashed"), ("dotted", "Dotted"), ("transparent", "Transparent")];
         let mut settings = vec![
-            spec("themeAware", "Theme-aware colors", "Use the theme's colours instead of the ones picked below.", SettingKind::Toggle),
-            spec("dividerThickness", "Divider thickness", "Px, 1–5.", SettingKind::Number),
-            spec("dividerOpacity", "Divider opacity", "0–1.", SettingKind::Number),
+            spec("themeAware", "Use theme colours", "Blocks use the colours of the theme. When off, they use the colours chosen below.", SettingKind::Toggle),
+            spec("dividerThickness", "Divider thickness", "In pixels, from 1 to 5.", SettingKind::Number),
+            spec("dividerOpacity", "Divider opacity", "From 0 (invisible) to 1 (solid).", SettingKind::Number),
             spec("dividerStyle", "Divider style", "", SettingKind::Choice(styles)),
-            spec("alternatingShading", "Alternating shading", "Zebra-style subtle alternating backgrounds.", SettingKind::Toggle),
+            spec("alternatingShading", "Alternating shading", "Every other block has a slightly darker background.", SettingKind::Toggle),
             spec("showBorders", "Show borders", "", SettingKind::Toggle),
-            spec("borderRadius", "Border radius", "Px.", SettingKind::Number),
-            spec("borderThickness", "Border thickness", "Px.", SettingKind::Number),
-            spec("transparentBackground", "Transparent background", "Make block backgrounds transparent.", SettingKind::Toggle),
-            spec("blockPadding", "Inner padding", "Padding inside each block (px).", SettingKind::Number),
-            spec("blockGap", "Gap between blocks", "Px.", SettingKind::Number),
-            spec("showToolbar", "Toolbar visibility", "Show each block's toolbar (colours, width −/+). Right-click a block for this and the border/shading toggles.", SettingKind::Toggle),
+            spec("borderRadius", "Border radius", "In pixels.", SettingKind::Number),
+            spec("borderThickness", "Border thickness", "In pixels.", SettingKind::Number),
+            spec("transparentBackground", "Transparent background", "Show blocks without a background colour.", SettingKind::Toggle),
+            spec("blockPadding", "Inner padding", "Space between the edge of a block and its content, in pixels.", SettingKind::Number),
+            spec("blockGap", "Gap between blocks", "In pixels.", SettingKind::Number),
+            spec("showToolbar", "Show toolbar", "Show buttons for colours and width on each block. Right-click a block to change its toolbar, borders and shading.", SettingKind::Toggle),
             spec("dragActiveShadow", "Drag active highlight", "", SettingKind::Hidden),
         ];
         for (key, label) in COLOR_KEYS {
@@ -835,7 +835,7 @@ impl HorizontalBlocks {
                 id: ID,
                 name: "Horizontal blocks",
                 version: "1.1.1",
-                description: "Side-by-side columns.",
+                description: "Shows blocks side by side in columns.",
                 group: PluginGroup::Writing,
                 enabled_by_default: false,
                 settings,
@@ -954,11 +954,11 @@ fn settings_colors(sh: &Rc<Shared>, window: &mut Window, cx: &mut App) -> AnyEle
         .flex_col()
         .gap_1()
         .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Colours"))
-        .when(theme_aware, |d| d.child(div().text_xs().text_color(th.muted_foreground).child("Used when “Theme-aware colors” is off.")))
+        .when(theme_aware, |d| d.child(div().text_xs().text_color(th.muted_foreground).child("Used when “Use theme colours” is off.")))
         .children(rows)
         .child(
             div().pt_2().child(
-                Button::new("hblock-reset").label("Reset styling to defaults").small().danger().on_click(move |_, _, cx| {
+                Button::new("hblock-reset").label("Reset styles to default").small().danger().on_click(move |_, _, cx| {
                     // keeps widths, drops the per-block colours (as the original's reset)
                     if let Some(me) = me.upgrade() {
                         me.layouts.borrow_mut().clear_colors();

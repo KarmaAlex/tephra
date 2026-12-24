@@ -93,7 +93,7 @@ fn table() -> Vec<(&'static str, &'static str, Option<&'static str>, Op)> {
         ("superscript", "Superscript", None, Op::Wrap("<sup>", "</sup>")),
         ("subscript", "Subscript", None, Op::Wrap("<sub>", "</sub>")),
         ("editor:toggle-code", "Inline code", None, Op::Wrap("`", "`")),
-        ("toggle-inline-math", "Inline math", None, Op::Wrap("$", "$")),
+        ("toggle-inline-math", "Inline maths", None, Op::Wrap("$", "$")),
         ("get-plain-text", "Copy as plain text", None, Op::PlainText),
         ("insert-blank-lines", "Insert blank lines", None, Op::Lines("insert-blank-lines")),
         ("remove-blank-lines", "Remove blank lines", None, Op::Lines("remove-blank-lines")),
@@ -118,7 +118,7 @@ fn table() -> Vec<(&'static str, &'static str, Option<&'static str>, Op)> {
         ("editor:insert-embed", "Insert embed", None, Op::Link("embed")),
         ("insert-link", "Insert link", Some("ctrl-k"), Op::Link("md")),
         ("hrline", "Horizontal divider", None, Op::InsertLine("\n---\n")),
-        ("editor:insert-mathblock", "Math block", None, Op::Block("$$", "$$")),
+        ("editor:insert-mathblock", "Maths block", None, Op::Block("$$", "$$")),
         ("editor:toggle-checklist-status", "Toggle checklist status", Some("ctrl-l"), Op::Checklist),
         ("toggle-numbered-list", "Numbered list", None, Op::List(List::Numbered)),
         ("toggle-bullet-list", "Bullet list", None, Op::List(List::Bullet)),
@@ -635,13 +635,13 @@ impl EditingToolbar {
                 id: ID,
                 name: "Editing toolbar",
                 version: "0.3.0",
-                description: "Buttons beside selected text, above the note and on empty lines.",
+                description: "Shows formatting buttons next to selected text, above the note and on empty lines.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
                     hidden("showPopup", Value::Bool(true)),
                     hidden("showToolbar", Value::Bool(arranged && saved.get("enableTopToolbar").and_then(Value::as_bool).unwrap_or(true))),
-                    SettingSpec { key: "showInsert", label: "Insert button on empty lines", description: "A + beside the caret adds a table, a callout, an image and more.", kind: SettingKind::Toggle, default: Value::Bool(true) },
+                    SettingSpec { key: "showInsert", label: "Insert button on empty lines", description: "Show a + button beside the caret for adding a table, a callout, an image and more.", kind: SettingKind::Toggle, default: Value::Bool(true) },
                     hidden("cMenuFontColor", s("cMenuFontColor", "#e5484d")),
                     hidden("cMenuBackgroundColor", s("cMenuBackgroundColor", "#f6e6a2")),
                     hidden("menuCommands", toolbar),
@@ -670,7 +670,7 @@ impl Plugin for EditingToolbar {
         let on = |key: &str, default: bool| settings.get(key).and_then(Value::as_bool).unwrap_or(default);
         let shown = on("showToolbar", false);
         let toggle: super::api::Action = Rc::new(move |a: &mut ActionCtx| PluginHost::set_setting(a.cx, ID, "showToolbar", Value::Bool(!shown)));
-        reg.command(Command { id: "toggle-toolbar".into(), name: "Show or hide the toolbar".into(), hotkey: None, run: toggle.clone() });
+        reg.command(Command { id: "toggle-toolbar".into(), name: "Toggle toolbar".into(), hotkey: None, run: toggle.clone() });
         let ops = Rc::new(ops_map());
 
         let toolbar = Shown::new(settings, "menuCommands", default_toolbar, &ops);

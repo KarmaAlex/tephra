@@ -78,7 +78,7 @@ impl CopyBlockLink {
                 id: "copy-block-link",
                 name: "Copy block link",
                 version: "0.1.0",
-                description: "Copy a link to a heading or a block from its menu.",
+                description: "Adds menu items that copy a link to a heading or a block.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![],

@@ -55,7 +55,7 @@ pub struct Look {
     pub hr_px: f32,
     /// H1–H6: size (em of the body), weight, colour (None = the text colour).
     pub headings: [(f32, u16, Option<Rgb>); 6],
-    /// Display math centred (the editor's "Centre display math" setting), else indented.
+    /// Display math centred (the editor's "Centre maths blocks" setting), else indented.
     pub center_math: bool,
 }
 

@@ -78,16 +78,16 @@ fn read_manifest(dir: &Path) -> Result<wire::Manifest, String> {
     let json: Value = serde_json::from_str(&text).map_err(|e| format!("plugin.json: {e}"))?;
     match json["api"].as_u64() {
         Some(v) if v == API_VERSION as u64 => {}
-        Some(v) => return Err(format!("it needs plugin interface {v}, this version has {API_VERSION}")),
+        Some(v) => return Err(format!("plugin interface {v} is required, but this version of Tephra supports {API_VERSION}")),
         None => return Err("plugin.json has no \"api\" version".into()),
     }
     let m: wire::Manifest = serde_json::from_value(json).map_err(|e| format!("plugin.json: {e}"))?;
     // the id names files and commands
     if m.id.is_empty() || m.id.len() > 64 || !m.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        return Err("its id may only have lowercase letters, digits and hyphens".into());
+        return Err("the id can contain only lowercase letters, digits and hyphens".into());
     }
     if dir.file_name().and_then(|n| n.to_str()) != Some(m.id.as_str()) {
-        return Err(format!("its folder must be named {}", m.id));
+        return Err(format!("the plugin folder must be named {}", m.id));
     }
     Ok(m)
 }
@@ -253,7 +253,7 @@ impl Wasm {
         let colors = Colors { text: unused, muted: unused, line: unused, background: unused };
         match self.request(&Request::CacheKey(self.block(language, code, 0.0, colors)))? {
             Output::Key(k) => Ok(k),
-            _ => Err("its answer is of the wrong kind".into()),
+            _ => Err("unexpected type of output".into()),
         }
     }
 }
@@ -388,7 +388,7 @@ pub enum Limit {
 /// How much a request with a time limit may do before the clock is looked at: at most some
 /// milliseconds.
 const FUEL_SLICE: u64 = 10_000_000;
-const TOO_LONG: &str = "it took too long";
+const TOO_LONG: &str = "timed out";
 
 /// A running plugin. After an error it is in an unknown state, and must not be asked again.
 pub struct Instance {
@@ -401,7 +401,7 @@ pub struct Instance {
 fn failed(e: wasmi::Error) -> String {
     match e.as_trap_code() {
         Some(TrapCode::OutOfFuel) => TOO_LONG.to_string(),
-        Some(_) => "it stopped with an error".to_string(),
+        Some(_) => "stopped with an error".to_string(),
         None => e.to_string(),
     }
 }
@@ -413,7 +413,7 @@ impl Instance {
         store.limiter(|l| l);
         store.set_fuel(FUEL).map_err(failed)?;
         let instance = Linker::new(module.engine()).instantiate_and_start(&mut store, module).map_err(failed)?;
-        let memory = instance.get_memory(&store, "memory").ok_or("it exports no memory")?;
+        let memory = instance.get_memory(&store, "memory").ok_or("no exported memory")?;
         let alloc = instance.get_typed_func(&store, "tephra_alloc").map_err(failed)?;
         let run = instance.get_typed_func(&store, "tephra_call").map_err(failed)?;
         Ok(Self { store, memory, alloc, run })
@@ -433,7 +433,7 @@ impl Instance {
         .map_err(failed)?;
         let len = u32::try_from(request.len()).map_err(|_| "the request is too large")?;
         let at = self.alloc.call(&mut *store, len).map_err(failed)?;
-        self.memory.write(&mut *store, at as usize, request).map_err(|_| "it gave a wrong address")?;
+        self.memory.write(&mut *store, at as usize, request).map_err(|_| "invalid memory address")?;
         let mut call = self.run.call_resumable(&mut *store, (at, len)).map_err(failed)?;
         let out = loop {
             call = match (call, limit) {
@@ -443,15 +443,15 @@ impl Instance {
                     c.resume(&mut *store).map_err(failed)?
                 }
                 (TypedResumableCall::OutOfFuel(_), _) => return Err(TOO_LONG.into()),
-                (TypedResumableCall::HostTrap(_), _) => return Err("it called the app, which it can't".into()),
+                (TypedResumableCall::HostTrap(_), _) => return Err("unsupported call to the app".into()),
             };
         };
         let (at, len) = ((out >> 32) as usize, out as u32 as usize);
         if len > MAX_OUTPUT {
-            return Err("its answer is too large".into());
+            return Err("output too large".into());
         }
-        let bytes = self.memory.data(&*store).get(at..at + len).ok_or("it gave a wrong address")?;
-        serde_json::from_slice(bytes).map_err(|_| "its answer can't be read".into())
+        let bytes = self.memory.data(&*store).get(at..at + len).ok_or("invalid memory address")?;
+        serde_json::from_slice(bytes).map_err(|_| "unreadable output".into())
     }
 }
 
@@ -463,7 +463,7 @@ fn check(output: Output, room: f32) -> Result<Result<Drawing, (String, bool)>, S
         Output::Figure(mut f) => {
             // `contains` is false for NaN and infinity
             if !(1.0..=room + 0.5).contains(&f.width) || !(1.0..=4.0 * READING_WIDTH).contains(&f.height) {
-                return Err("its figure doesn't fit".into());
+                return Err("invalid figure size".into());
             }
             for p in &mut f.prims {
                 if let Prim::Text { text, .. } = p {
@@ -475,7 +475,7 @@ fn check(output: Output, room: f32) -> Result<Result<Drawing, (String, bool)>, S
             Ok(Ok(Drawing::Figure(f, prims)))
         }
         Output::Contents { title, depth } => Ok(Ok(Drawing::Contents { title: line(title), depth: depth.clamp(2, 6) })),
-        _ => Err("its answer is of the wrong kind".into()),
+        _ => Err("unexpected type of output".into()),
     }
 }
 
@@ -562,11 +562,11 @@ mod tests {
         let hello = r#"{"message":{"text":"hi","error":false}}"#;
         assert_eq!(run(&format!("i64.const {}", hello.len()), hello), Ok(Output::Message { text: "hi".into(), error: false }));
         let err = |body: &str| run(body, "").unwrap_err();
-        assert_eq!(err("(loop $l (br $l)) i64.const 0"), "it took too long");
-        assert_eq!(err("unreachable"), "it stopped with an error");
-        assert_eq!(err("i64.const 3"), "its answer can't be read");
-        assert_eq!(err("i64.const 0xffff000000000010"), "it gave a wrong address");
-        assert_eq!(err("i64.const 0xffffffff"), "its answer is too large");
+        assert_eq!(err("(loop $l (br $l)) i64.const 0"), "timed out");
+        assert_eq!(err("unreachable"), "stopped with an error");
+        assert_eq!(err("i64.const 3"), "unreadable output");
+        assert_eq!(err("i64.const 0xffff000000000010"), "invalid memory address");
+        assert_eq!(err("i64.const 0xffffffff"), "output too large");
         // 2,000 more pages are 125 MiB
         assert!(run("(drop (memory.grow (i32.const 2000))) i64.const 0", "").unwrap_err().len() > 0);
         assert!(run_module(&wat("i64.const 0", "", r#"(import "env" "open" (func))"#)).is_err(), "nothing can be imported");

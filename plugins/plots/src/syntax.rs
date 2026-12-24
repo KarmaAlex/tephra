@@ -124,19 +124,19 @@ pub fn parse_equation(line: &str) -> Result<Equation, String> {
             eq.order.push("line");
         } else if let Some(st) = parse_style(seg) {
             if eq.style.is_some() {
-                return Err(format!("Duplicate style identifiers detected: {seg}"));
+                return Err(format!("Duplicate style '{seg}': an equation can have only one style"));
             }
             eq.style = Some(st);
             eq.order.push("style");
         } else if let Some(c) = parse_color(seg) {
             if eq.color.is_some() {
-                return Err("Duplicate color identifiers detected, each equation may only contain a single color code.".into());
+                return Err("Duplicate colour: an equation can have only one colour".into());
             }
             eq.color = Some(c);
             eq.order.push("color");
         } else if up.starts_with("LABEL:") || up == "LABEL" {
             if eq.label.is_some() {
-                return Err("Duplicate equation labels detected, each equation may only contain a single label.".into());
+                return Err("Duplicate label: an equation can have only one label".into());
             }
             let text = seg.split_once(':').map(|(_, t)| t.trim().to_string()).unwrap_or_default();
             if up != "LABEL" && text.is_empty() {
@@ -191,7 +191,7 @@ fn parse_settings(src: &str) -> Result<Settings, String> {
     for item in src.split(['\n', ';']).map(str::trim).filter(|l| !l.is_empty()) {
         let parts: Vec<&str> = item.split('=').collect();
         if parts.len() > 2 {
-            return Err("Too many segments, eaching setting must only contain a maximum of one '=' sign".into());
+            return Err("Too many '=' signs: a setting can have only one".into());
         }
         let key = parts[0].trim();
         let value = parts.get(1).map(|v| v.trim());
@@ -204,7 +204,7 @@ fn parse_settings(src: &str) -> Result<Settings, String> {
                 let b = match value.filter(|v| !v.is_empty()) {
                     None => true,
                     Some(v) if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") => v == "true",
-                    Some(_) => return Err(format!("Field '{key}' requres a boolean value 'true'/'false' (omit a value to default to 'true')")),
+                    Some(_) => return Err(format!("Field '{key}' must be 'true' or 'false' (without a value, it is 'true')")),
                 };
                 match key {
                     "grid" => s.grid = b,
@@ -290,7 +290,7 @@ fn parse_settings(src: &str) -> Result<Settings, String> {
 pub fn parse(src: &str) -> Result<GraphSpec, String> {
     let parts: Vec<&str> = src.split("---").collect();
     if parts.len() > 2 {
-        return Err("Too many graph segments, there can only be a singular '---'".into());
+        return Err("Too many '---' lines: a graph can have only one".into());
     }
     let settings = if parts.len() == 2 { parse_settings(parts[0])? } else { Settings::default() };
     let equations = parts[parts.len() - 1].lines().filter(|l| !l.trim().is_empty()).map(parse_equation).collect::<Result<Vec<_>, _>>()?;
@@ -327,7 +327,7 @@ mod tests {
     fn errors_match_upstream() {
         assert!(parse("a\n---\nb\n---\nc").unwrap_err().contains("Too many"));
         assert!(parse("left=2;right=1\n---\ny=x").unwrap_err().contains("Right boundary"));
-        assert!(parse("y=x|red|blue").unwrap_err().contains("Duplicate color"));
+        assert!(parse("y=x|red|blue").unwrap_err().contains("Duplicate colour"));
         assert!(parse("y=x|dashed|dotted").unwrap_err().contains("Duplicate style"));
     }
 }

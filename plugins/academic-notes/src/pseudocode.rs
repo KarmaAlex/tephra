@@ -126,7 +126,7 @@ fn math_match(remain: &str) -> Result<Option<(usize, String)>, String> {
     loop {
         let hay = &remain[from..];
         let Some(rel) = hay.find(end) else {
-            return Err("Math environment is not closed".to_string());
+            return Err("Maths environment is not closed".to_string());
         };
         if rel > 0 && hay.as_bytes()[rel - 1] == b'\\' {
             from += rel + end.len();
@@ -216,7 +216,7 @@ impl<'a> Lexer<'a> {
             self.remain = &self.remain[ord_len..];
             return Ok(atom);
         }
-        Err("Unrecoganizable atom".to_string())
+        Err("Unrecognised atom".to_string())
     }
 
     fn advance(&mut self) -> Result<(), String> {
@@ -1085,7 +1085,7 @@ mod tests {
         // missing \ENDIF (the \end{algorithmic} wrapper is where it looks)
         assert!(parse("\\IF{$x$}\\STATE y").unwrap_err().contains("`endif`"));
         // unclosed math
-        assert_eq!(parse("\\STATE $x").unwrap_err(), "Math environment is not closed");
+        assert_eq!(parse("\\STATE $x").unwrap_err(), "Maths environment is not closed");
         // two environments in one block
         assert_eq!(parse("\\begin{algorithmic}\\end{algorithmic}\\begin{algorithmic}\\end{algorithmic}").unwrap_err(), "Use one algorithm per block.");
     }

@@ -12,7 +12,7 @@ impl Plugin for Charts {
     fn render_block(request: &BlockRequest) -> Output {
         let spec = match parse(&request.code) {
             Ok(s) if s.kind == "bar" || s.kind == "line" => s,
-            Ok(s) => return Output::Message { text: format!("Chart type \"{}\" is not supported yet (bar and line are).", s.kind), error: false },
+            Ok(s) => return Output::Message { text: format!("Chart type \"{}\" is not supported. Use bar or line.", s.kind), error: false },
             Err(e) => return Output::Message { text: format!("Chart: {e}"), error: true },
         };
         let width = request.width * spec.width;
