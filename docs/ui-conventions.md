@@ -205,6 +205,13 @@ Installed Obsidian themes are shown as their authors made them.
 - Use the user's words: "folder", "note", "shortcut". Keep file formats and variable names for
   the places where people choose them.
 - The same thing has the same name in the menu, the command, the settings and the documentation.
+- Software has no human traits. It doesn't know, say, want or hold things: "Logs include file names",
+  not "Logs hold file names". Established terms such as "the plugin stopped" are fine.
+- A description makes sense to someone who doesn't know the feature yet: "Where pasted and dropped
+  images are saved.", not "Pasted and dropped images."
+- When the off state needs explaining, describe the on state first, then add "When off, …".
+- British spelling: "colour", "centre", "maths". Syntax and the names of other products and file
+  formats keep their own.
 
 ## Performance
 
