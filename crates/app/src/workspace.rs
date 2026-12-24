@@ -1399,7 +1399,7 @@ impl Workspace {
         }
         let root = self.vault.borrow().root.clone();
         let (old_abs, new_abs) = (root.join(old), root.join(&new));
-        if new_abs.exists() && !old.eq_ignore_ascii_case(&new) {
+        if taken(&old_abs, &new_abs) {
             return Err(format!("\"{new}\" already exists"));
         }
         // 1. unsaved edits first, so the index (and the plan's byte ranges) match the disk
@@ -1416,7 +1416,7 @@ impl Workspace {
         } else {
             vec![(old.to_string(), new.clone())]
         };
-        let plan = self.vault.borrow().index.rename_plan(&moves);
+        let plan = self.vault.borrow_mut().index.current_rename_plan(&moves);
         // 3. move on disk
         if let Some(parent) = new_abs.parent() {
             std::fs::create_dir_all(parent).map_err(|e| failed("rename", old, e))?;
@@ -1695,7 +1695,7 @@ impl Workspace {
         if self.all_editors().iter().any(|e| e.read(cx).doc.is_dirty()) {
             return Err("a note has unsaved changes that could not be saved".into());
         }
-        let plan = self.vault.borrow().index.merge_plan(src, dst);
+        let plan = self.vault.borrow_mut().index.current_merge_plan(src, dst);
         // links inside the source move with its text: rewrite them in the text being merged
         let (src_plan, rest): (Vec<_>, Vec<_>) = plan.into_iter().partition(|e| e.note == src);
         let text = self.note_text(src, cx).ok_or_else(|| format!("cannot read \"{src}\""))?;
@@ -2475,6 +2475,17 @@ fn failed(what: &str, rel: &str, e: impl std::fmt::Display) -> String {
 /// as the Obsidian baseline does, and measuring never rewrites the vault's saved window.
 fn workspace_off() -> bool {
     std::env::var_os("TEPHRA_BENCH").is_some() || std::env::var_os("TEPHRA_NO_WORKSPACE").is_some()
+}
+
+/// Whether another file or folder is already at `new`. Where the file system ignores case,
+/// `old` itself is found there when only the case of its name changes.
+fn taken(old: &Path, new: &Path) -> bool {
+    if !new.exists() {
+        return false;
+    }
+    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+    let listed = || new.parent().and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|d| d.flatten().any(|e| Some(e.file_name().as_os_str()) == new.file_name()));
+    lower(old) != lower(new) || listed()
 }
 
 /// A file or folder name typed by the user: trimmed, non-empty, no path separators.

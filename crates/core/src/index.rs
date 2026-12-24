@@ -549,6 +549,27 @@ impl VaultIndex {
         self.link_plan(&[(src.to_string(), dst.to_string())], true)
     }
 
+    /// [`Self::rename_plan`] for the notes as they are on disk: those another app has changed
+    /// since they were indexed are read again first, or the edits would land in the wrong places.
+    pub fn current_rename_plan(&mut self, moves: &[(String, String)]) -> Vec<NoteEdit> {
+        let before = |p: &str| moves.iter().find(|(_, n)| n == p).map_or(p, |(o, _)| o).to_string();
+        let plan = self.rename_plan(moves);
+        if self.read_changed(plan.iter().map(|e| before(&e.note))) { self.rename_plan(moves) } else { plan }
+    }
+
+    /// [`Self::merge_plan`] for the notes as they are on disk, as [`Self::current_rename_plan`].
+    pub fn current_merge_plan(&mut self, src: &str, dst: &str) -> Vec<NoteEdit> {
+        let plan = self.merge_plan(src, dst);
+        if self.read_changed(plan.iter().map(|e| e.note.clone())) { self.merge_plan(src, dst) } else { plan }
+    }
+
+    /// Reads those of `notes` again whose text on disk isn't the indexed one; true if any.
+    fn read_changed(&mut self, notes: impl Iterator<Item = String>) -> bool {
+        let changed: Vec<String> = notes.filter(|n| std::fs::read_to_string(self.root.join(n)).ok().as_deref() != self.text(n)).collect();
+        self.refresh_batch(&changed);
+        !changed.is_empty()
+    }
+
     fn link_plan(&self, moves: &[(String, String)], by_current_path: bool) -> Vec<NoteEdit> {
         let map = |p: &str| moves.iter().find(|(o, _)| o == p).map(|(_, n)| n.clone()).unwrap_or_else(|| p.to_string());
         let mut after = self.resolver.clone();
