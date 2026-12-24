@@ -465,9 +465,9 @@ impl<'a> Emitter<'a> {
             InlineKind::Tag => format!("#ilink_[{}];", lit(&text[n.range.clone()])),
             InlineKind::WikiLink { embed: true } => {
                 let target = n.link_target(text);
-                match (self.ctx.embed)(target) {
+                match (self.ctx.embed)(&target) {
                     Some(p) if crate::embeds::is_image(&p) => self.image(p),
-                    _ => format!("#ilink_[{}];", lit(target)),
+                    _ => format!("#ilink_[{}];", lit(&target)),
                 }
             }
             InlineKind::WikiLink { embed: false } => {
@@ -476,8 +476,8 @@ impl<'a> Emitter<'a> {
                 let shown = if raw.contains('|') {
                     text[n.inner.clone()].to_string()
                 } else {
-                    (self.ctx.link_label)(target).unwrap_or_else(|| {
-                        let (note, sub) = target.split_once('#').unwrap_or((target, ""));
+                    (self.ctx.link_label)(&target).unwrap_or_else(|| {
+                        let (note, sub) = target.split_once('#').unwrap_or((&target, ""));
                         let note = note.rsplit('/').next().unwrap_or(note);
                         match (note.is_empty(), sub.is_empty()) {
                             (_, true) => note.to_string(),
@@ -533,7 +533,7 @@ impl<'a> Emitter<'a> {
             }
             InlineKind::Image => {
                 let url = n.link_target(text);
-                match (!url.contains("://")).then(|| (self.ctx.embed)(&url.replace("%20", " "))).flatten() {
+                match (!url.contains("://")).then(|| (self.ctx.embed)(&url)).flatten() {
                     Some(p) => self.image(p),
                     None => lit(&text[n.inner.clone()]),
                 }

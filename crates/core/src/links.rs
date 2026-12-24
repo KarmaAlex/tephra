@@ -1,7 +1,50 @@
 //! Obsidian link resolution (shortest-unique-path rule). Validated by the 16 hidden tests of
 //! bench task t1 (moved here from the reference solution) plus the fixture embed test.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+
+/// A wikilink's text without its `|alias`. In a table cell the pipe is escaped: `[[Note\|alias]]`.
+pub fn without_alias(t: &str) -> &str {
+    t.split_once('|').map_or(t, |(t, _)| t.strip_suffix('\\').unwrap_or(t))
+}
+
+/// Decodes `%20` and the like in the address of a Markdown link to a file. An address that
+/// isn't valid once decoded stays as written.
+pub fn decode_address(url: &str) -> Cow<'_, str> {
+    if !url.contains('%') {
+        return url.into();
+    }
+    let b = url.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16)).map(|d| d as u8);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(h << 4 | l);
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_or(url.into(), Cow::Owned)
+}
+
+/// A file's path as the address of a Markdown link; [`decode_address`] gives the path back.
+pub fn encode_address(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            ' ' | '%' | '(' | ')' | '<' | '>' | '#' | '\\' => out.push_str(&format!("%{:02X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 /// The path part of a link: wrapper, `|alias` and `#subpath` removed, trimmed. None if empty.
 pub fn link_path(link: &str) -> Option<&str> {
@@ -14,9 +57,44 @@ pub fn link_path(link: &str) -> Option<&str> {
     if let Some(s) = t.strip_prefix("[[") {
         t = s.strip_suffix("]]").unwrap_or(s);
     }
-    let t = t.split('|').next().unwrap_or("");
+    let t = without_alias(t);
     let t = t.split('#').next().unwrap_or("").trim();
     (!t.is_empty()).then_some(t)
+}
+
+/// The vault path of a link that says where it starts: `./` and `../` from the folder `dir`,
+/// `/` from the vault folder. None for other links; `Some(None)` outside the vault.
+fn anchored(t: &str, dir: &str) -> Option<Option<String>> {
+    if let Some(rest) = t.strip_prefix('/') {
+        return Some(Some(rest.to_string()));
+    }
+    if !t.starts_with("./") && !t.starts_with("../") {
+        return None;
+    }
+    let mut parts: Vec<&str> = dir.split('/').filter(|c| !c.is_empty()).collect();
+    for c in t.split('/') {
+        match c {
+            "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Some(None);
+                }
+            }
+            c => parts.push(c),
+        }
+    }
+    Some(Some(parts.join("/")))
+}
+
+/// Where a note for a link that leads nowhere is created (a vault path): in the vault folder,
+/// unless the link says where. None if that isn't a place for a note.
+pub fn new_note_path(link: &str, from: &str) -> Option<String> {
+    let t = link_path(link)?;
+    let t = anchored(t, dir_of(from)).unwrap_or_else(|| Some(t.to_string()))?;
+    if t.split('/').any(|c| c.trim().is_empty() || c.starts_with('.')) {
+        return None;
+    }
+    Some(if crate::index::is_note(&t) { t } else { format!("{t}.md") })
 }
 
 fn dir_of(p: &str) -> &str {
@@ -54,20 +132,40 @@ impl Resolver {
     pub fn remove(&mut self, f: &str) {
         let l = f.to_lowercase();
         let name = l.rsplit('/').next().unwrap_or(&l).to_string();
-        self.exact.remove(&l);
+        let mut left = None;
         if let Some(v) = self.by_name.get_mut(&name) {
             v.retain(|x| x != f);
+            left = v.iter().find(|x| x.to_lowercase() == l).cloned();
         }
+        // a name that differs only in case may still be there
+        match left {
+            Some(other) => self.exact.insert(l, other),
+            None => self.exact.remove(&l),
+        };
     }
 
     /// Resolves a link (`![[x]]`, `[[x|alias]]`, `x#heading`, or a bare target) from the note at `from`.
     pub fn resolve(&self, link: &str, from: &str) -> Option<String> {
         let t = link_path(link)?;
+        let place = anchored(t, dir_of(from));
+        let (t, only_there) = match &place {
+            Some(p) => (p.as_deref()?, true),
+            None => (t, false),
+        };
         let last = t.rsplit('/').next().unwrap_or(t);
-        let target = if last.contains('.') { t.to_string() } else { format!("{t}.md") };
+        // what follows a dot may be an extension (`a.png`) or part of a note's name (`v1.2`)
+        let as_written = last.contains('.').then(|| self.find(t, only_there, from)).flatten();
+        as_written.or_else(|| self.find(&format!("{t}.md"), only_there, from))
+    }
+
+    /// The file `target` (with its extension) means from `from`; `only_there`: it is a whole path.
+    fn find(&self, target: &str, only_there: bool, from: &str) -> Option<String> {
         let tl = target.to_lowercase();
         if let Some(f) = self.exact.get(&tl) {
             return Some(f.clone());
+        }
+        if only_there {
+            return None;
         }
         let name = tl.rsplit('/').next().unwrap_or(&tl);
         let suffix = format!("/{tl}");

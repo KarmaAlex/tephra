@@ -2,7 +2,10 @@
 //! `inner` range; the parts of `range` outside `inner` are the syntax markers that live
 //! preview hides (e.g. `**` … `**`, `[[target|` … `]]`).
 
+use std::borrow::Cow;
 use std::ops::Range;
+
+use crate::links::{decode_address, without_alias};
 
 use super::math::{code_span_end, find_math};
 
@@ -119,19 +122,30 @@ impl Inline {
     pub fn is_atom(&self) -> bool {
         matches!(self.kind, InlineKind::Math { .. } | InlineKind::Image | InlineKind::WikiLink { embed: true })
     }
-    /// Link target text for wikilinks/embeds (`target#sub`, without the alias).
-    pub fn link_target<'a>(&self, text: &'a str) -> &'a str {
+    /// What a link points at: `target#sub` for wikilinks and embeds (without the alias), the
+    /// address for Markdown links (decoded, unless it is on the web).
+    pub fn link_target<'a>(&self, text: &'a str) -> Cow<'a, str> {
         match self.kind {
             InlineKind::WikiLink { embed } => {
                 let open = if embed { 3 } else { 2 };
-                let t = &text[self.range.start + open..self.range.end - 2];
-                t.split('|').next().unwrap_or(t)
+                without_alias(&text[self.range.start + open..self.range.end - 2]).into()
             }
             InlineKind::Link | InlineKind::Image => {
-                let s = &text[self.inner.end..self.range.end];
-                s.trim_start_matches(['(', ']']).trim_end_matches(')').split_whitespace().next().unwrap_or("")
+                let url = &text[self.address(text)];
+                if is_web_address(url) { url.into() } else { decode_address(url) }
             }
-            _ => "",
+            _ => "".into(),
+        }
+    }
+
+    /// Byte range of a Markdown link's address, without `<>` and title.
+    pub fn address(&self, text: &str) -> Range<usize> {
+        let s = &text[self.inner.end + 2..self.range.end - 1];
+        let start = self.inner.end + 2 + s.len() - s.trim_start().len();
+        let s = s.trim_start();
+        match s.strip_prefix('<').and_then(|s| s.find('>')) {
+            Some(n) => start + 1..start + 1 + n,
+            None => start..start + s.find(char::is_whitespace).unwrap_or(s.len()),
         }
     }
 }
@@ -284,11 +298,33 @@ fn md_link(s: &str, i: usize) -> Option<(usize, usize)> {
     if j >= b.len() || b.get(j + 1) != Some(&b'(') {
         return None;
     }
-    let close = s[j + 2..].find(')')? + j + 2;
-    if s[j + 2..close].contains('\n') {
-        return None;
+    let open = j + 2;
+    let line = s[open..].split('\n').next()?;
+    let close = closing_paren(line).or_else(|| line.find(')'))?;
+    Some((j, open + close + 1))
+}
+
+/// The parenthesis that ends an address, which may contain others in pairs or be in `<>`.
+fn closing_paren(line: &str) -> Option<usize> {
+    let from = line.strip_prefix('<').and_then(|l| l.find('>')).map_or(0, |n| n + 2);
+    let mut depth = 0;
+    let mut escaped = false;
+    for (i, c) in line[from..].char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(from + i),
+            ')' => depth -= 1,
+            _ => {}
+        }
     }
-    Some((j, close + 1))
+    None
+}
+
+/// Whether an address leaves the vault.
+pub fn is_web_address(url: &str) -> bool {
+    url.contains("://") || url.starts_with("mailto:")
 }
 
 struct Run {

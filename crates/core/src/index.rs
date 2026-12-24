@@ -8,8 +8,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::links::{link_path, Resolver};
+use crate::links::{encode_address, link_path, without_alias, Resolver};
 use crate::markdown::callouts::{flatten, parse_quote};
+use crate::markdown::inline::is_web_address;
 use crate::markdown::{parse_blocks, parse_inline, BlockKind, Inline, InlineKind};
 use crate::search::{self, Expr, FileHit, SearchDoc};
 
@@ -96,28 +97,28 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
                         let open = if embed { 3 } else { 2 };
                         let body = n.range.start + open..n.range.end - 2;
                         let raw = &text[body.clone()];
-                        let path_len = raw.find(['#', '|']).unwrap_or(raw.len());
+                        let target = without_alias(raw);
                         m.links.push(LinkRef {
-                            target: raw.split('|').next().unwrap_or(raw).to_string(),
+                            target: target.to_string(),
                             embed,
                             markdown: false,
                             range: n.range.clone(),
-                            path_range: body.start..body.start + path_len,
+                            path_range: body.start..body.start + target.find('#').unwrap_or(target.len()),
                             line: line_of(text, n.range.start),
                             resolved: None,
                         });
                     }
                     InlineKind::Link | InlineKind::Image => {
                         let url = n.link_target(text);
-                        if !url.is_empty() && !url.contains("://") && !url.starts_with("mailto:") && !url.starts_with('#') {
-                            let start = n.inner.end + text[n.inner.end..n.range.end].find(url).unwrap_or(0);
-                            let decoded = url.replace("%20", " ");
+                        if !url.is_empty() && !is_web_address(&url) && !url.starts_with('#') {
+                            let at = n.address(text);
+                            let raw = &text[at.clone()];
                             m.links.push(LinkRef {
-                                target: decoded,
+                                target: url.into_owned(),
                                 embed: n.kind == InlineKind::Image,
                                 markdown: true,
                                 range: n.range.clone(),
-                                path_range: start..start + url.find('#').unwrap_or(url.len()),
+                                path_range: at.start..at.start + raw.find('#').unwrap_or(raw.len()),
                                 line: line_of(text, n.range.start),
                                 resolved: None,
                             });
@@ -519,13 +520,14 @@ impl VaultIndex {
 
     /// (Re)reads one existing file into the index; no resolution pass. Returns whether anything changed.
     fn load_file(&mut self, rel: &str) -> bool {
-        if self.files.insert(rel.to_string()) {
+        let new_file = self.files.insert(rel.to_string());
+        if new_file {
             self.resolver.add(rel);
         }
         if is_note(rel) {
             match std::fs::read_to_string(self.root.join(rel)) {
-                Ok(text) => self.put_note(rel, &text),
-                Err(_) => false,
+                Ok(text) => self.put_note(rel, &text) || new_file,
+                Err(_) => new_file,
             }
         } else {
             true
@@ -569,9 +571,9 @@ impl VaultIndex {
                     continue;
                 }
                 let old_path_text = link_path(&l.target).unwrap_or("");
-                let keep_ext = old_path_text.rsplit('/').next().is_some_and(|last| last.contains('.')) || !is_note(&want);
+                let keep_ext = is_note(old_path_text) || !is_note(&want);
                 let text = if l.markdown {
-                    want.replace(' ', "%20")
+                    encode_address(&want)
                 } else {
                     after.shortest_link(&want, &new_path, keep_ext)
                 };

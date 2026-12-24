@@ -19,7 +19,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Siza
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
-use tephra_core::links::link_path;
+use tephra_core::links::new_note_path;
 use tephra_core::replace::Edits;
 use tephra_core::sort::{sort_files, sort_folders, FileTimes, SortOrder};
 
@@ -1256,7 +1256,7 @@ impl Workspace {
                 let resolved = self.vault.borrow().resolve(target, &from);
                 let path = match resolved {
                     Some(p) => p,
-                    None => match self.create_note_for_link(target) {
+                    None => match self.create_note_for_link(target, &from) {
                         Ok(p) => {
                             self.rebuild_tree(cx);
                             for t in self.all_editors() {
@@ -1290,13 +1290,9 @@ impl Workspace {
     }
 
     /// Ctrl+click on an unresolved link: create the note at the vault root (Obsidian's default
-    /// location), including any folders in the link.
-    fn create_note_for_link(&mut self, target: &str) -> std::io::Result<PathBuf> {
-        let name = link_path(target).ok_or_else(|| std::io::Error::other("empty link"))?;
-        let rel = if name.rsplit('/').next().is_some_and(|l| l.contains('.')) { name.to_string() } else { format!("{name}.md") };
-        if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-            return Err(std::io::Error::other("the link contains an invalid name"));
-        }
+    /// location) or where the link in the note `from` says, including any folders in the link.
+    fn create_note_for_link(&mut self, target: &str, from: &Path) -> std::io::Result<PathBuf> {
+        let rel = new_note_path(target, &self.rel(from)).ok_or_else(|| std::io::Error::other("the link contains an invalid name"))?;
         let path = self.vault.borrow().root.join(&rel);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

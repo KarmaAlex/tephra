@@ -143,7 +143,7 @@ fn every_embed_resolves() {
             for e in found {
                 total += 1;
                 let target = e.link_target(&text);
-                if tephra_core::links::resolve_link(target, &refs, &rel).is_none() {
+                if tephra_core::links::resolve_link(&target, &refs, &rel).is_none() {
                     missing.push(format!("{rel}: line {}", text[..e.range.start].matches('\n').count() + 1));
                 }
             }
