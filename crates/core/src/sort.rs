@@ -264,4 +264,15 @@ mod tests {
         apply_permutation(&mut v, &[3, 0, 4, 1, 2]);
         assert_eq!(v, ['d', 'a', 'e', 'b', 'c']);
     }
+
+    #[test]
+    fn times_of_files_on_disk() {
+        let p = std::env::temp_dir().join(format!("tephra-times-{}.md", std::process::id()));
+        assert_eq!(FileTimes::of(&p), FileTimes::default(), "a file that isn't there");
+        std::fs::write(&p, "a").unwrap();
+        let old = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        assert_eq!(FileTimes::of(&p).modified, Some(old));
+        std::fs::remove_file(&p).unwrap();
+    }
 }

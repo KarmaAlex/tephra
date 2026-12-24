@@ -529,4 +529,38 @@ mod tests {
         assert_eq!(&s[v[0].range.clone()], "**ù**");
         assert_eq!(&s[v[1].inner.clone()], "\\mathbb{N}");
     }
+
+    #[test]
+    fn link_addresses() {
+        let to = |s: &str| {
+            let v = parse_inline(s, 0..s.len());
+            assert_eq!((v.len(), v[0].range.clone()), (1, 0..s.len()), "{s}");
+            v[0].link_target(s).to_string()
+        };
+        assert_eq!(to("[a](Copy%20(1).md)"), "Copy (1).md", "balanced parentheses belong to the address");
+        assert_eq!(to("[a](https://en.wikipedia.org/wiki/Tree_(graph_theory))"), "https://en.wikipedia.org/wiki/Tree_(graph_theory)");
+        assert_eq!(to("[a](https://x.y/a%20b%28c%29)"), "https://x.y/a%20b%28c%29", "web addresses stay as written");
+        assert_eq!(to("[a](<my note.md>)"), "my note.md");
+        assert_eq!(to("[a](n.md \"title\")"), "n.md");
+        assert_eq!(to("![a](my%20pic.png)"), "my pic.png");
+        assert_eq!(to("[a](Caff%C3%A8.md#Sez%201)"), "Caffè.md#Sez 1");
+        assert_eq!(to("[a](100%.md)"), "100%.md", "not an escape");
+        assert_eq!(to("[a](%ff.md)"), "%ff.md", "not text once decoded");
+        assert_eq!(to("[a]()"), "");
+        assert_eq!(to("[[Note\\|x]]"), "Note", "the pipe of a link in a table cell is escaped");
+        // an address with a parenthesis too many ends at the first one that closes
+        let s = "[a](b(c) d";
+        assert_eq!(&s[parse_inline(s, 0..s.len())[0].range.clone()], "[a](b(c)");
+        assert_eq!(p("[a](b\nc)"), []);
+    }
+
+    #[test]
+    fn colours_in_html_are_not_tags() {
+        for t in ["<span style=\"color: #ff0000\">a</span>", "<span style='color: #abc; background: #def'>a</span>", "<img alt=\"x #y\">"] {
+            assert!(!p(t).iter().any(|n| n.0 == Tag), "{t}: {:?}", p(t));
+        }
+        for t in ["<b>a</b> #tag", "<span style=\"color: red\"> #tag</span>", "a < b #tag > c", "a <b=\"1\" #tag"] {
+            assert!(p(t).iter().any(|n| n.0 == Tag && n.1 == "#tag"), "{t}: {:?}", p(t));
+        }
+    }
 }

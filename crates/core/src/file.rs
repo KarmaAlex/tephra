@@ -138,4 +138,65 @@ mod tests {
         assert_eq!(load(&p).unwrap_err().kind(), io::ErrorKind::InvalidData);
         let _ = fs::remove_dir_all(&d);
     }
+
+    #[test]
+    #[cfg(unix)]
+    fn saving_through_a_link_writes_the_file_it_points_to() {
+        let d = tmpdir("symlink");
+        fs::create_dir(d.join("real")).unwrap();
+        fs::write(d.join("real/n.md"), "old").unwrap();
+        let link = d.join("n.md");
+        std::os::unix::fs::symlink("real/n.md", &link).unwrap();
+        let l = load(&link).unwrap();
+        assert!(matches!(save(&link, "new", Some(l.disk)).unwrap(), SaveOutcome::Saved(_)));
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
+        assert_eq!(fs::read_to_string(d.join("real/n.md")).unwrap(), "new");
+        assert_eq!(fs::read_dir(d.join("real")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_name_as_long_as_the_file_system_allows() {
+        let d = tmpdir("long");
+        for name in [format!("{}.md", "a".repeat(252)), format!("{}.md", "è".repeat(126))] {
+            assert_eq!(name.len(), 255);
+            let p = d.join(&name);
+            let SaveOutcome::Saved(s) = save(&p, "one", None).unwrap() else { panic!() };
+            assert!(matches!(save(&p, "two", Some(s)).unwrap(), SaveOutcome::Saved(_)));
+            assert_eq!(fs::read_to_string(&p).unwrap(), "two");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn permissions_survive_a_save() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("mode");
+        let p = d.join("n.md");
+        fs::write(&p, "a").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
+        let l = load(&p).unwrap();
+        save(&p, "b", Some(l.disk)).unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o640);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_note_deleted_elsewhere_is_a_conflict_not_a_new_file() {
+        let d = tmpdir("gone");
+        let p = d.join("n.md");
+        fs::write(&p, "a").unwrap();
+        let l = load(&p).unwrap();
+        fs::remove_file(&p).unwrap();
+        assert_eq!(save(&p, "b", Some(l.disk)).unwrap(), SaveOutcome::Conflict { on_disk: None });
+        assert!(!p.exists());
+        // emptied by a sync tool, with the same text typed here meanwhile
+        fs::write(&p, "").unwrap();
+        assert!(matches!(save(&p, "", Some(l.disk)).unwrap(), SaveOutcome::Conflict { on_disk: Some(s) } if s.len == 0));
+        // the folder went too: an error, and nothing is created
+        assert!(save(&d.join("no/n.md"), "x", None).is_err());
+        assert!(!d.join("no").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
 }

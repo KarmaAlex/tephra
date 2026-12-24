@@ -284,4 +284,91 @@ mod tests {
         assert_eq!(r.shortest_link("B/C/dup.md", "B/C/x.md", false), "dup");
         assert_eq!(r.shortest_link("Images/Pasted image 20250101.png", "Index.md", true), "Pasted image 20250101.png");
     }
+
+    #[test]
+    fn a_dot_in_a_note_name_is_not_an_extension() {
+        let files = &["Web/Node.js.md", "Plans/v1.2 plan.md", "Data/table.csv", "Img/shot.png", "Img/shot.png.md"];
+        let to = |l: &str| resolve_link(l, files, "Index.md");
+        assert_eq!(to("[[Node.js]]").as_deref(), Some("Web/Node.js.md"));
+        assert_eq!(to("[[v1.2 plan#Goals|plan]]").as_deref(), Some("Plans/v1.2 plan.md"));
+        assert_eq!(to("[[Plans/v1.2 plan.md]]").as_deref(), Some("Plans/v1.2 plan.md"));
+        assert_eq!(to("[[table.csv]]").as_deref(), Some("Data/table.csv"));
+        assert_eq!(to("[[shot.png]]").as_deref(), Some("Img/shot.png"), "the file with exactly that name wins");
+        assert_eq!(to("[[Node.ts]]"), None);
+        assert_eq!(Resolver::new(files.iter().copied()).shortest_link("Web/Node.js.md", "Index.md", false), "Node.js");
+    }
+
+    #[test]
+    fn relative_and_absolute_paths() {
+        let to = |l: &str, from: &str| resolve_link(l, FILES, from);
+        assert_eq!(to("../dup.md", "B/C/x.md").as_deref(), Some("B/dup.md"));
+        assert_eq!(to("./dup.md", "B/C/x.md").as_deref(), Some("B/C/dup.md"));
+        assert_eq!(to("../../A/dup", "B/C/x.md").as_deref(), Some("A/dup.md"));
+        assert_eq!(to("./dup", "Index.md"), None, "only that folder is meant");
+        assert_eq!(to("../../../Index", "B/C/x.md"), None, "outside the vault");
+        assert_eq!(to("/Index", "Notes/x.md").as_deref(), Some("Index.md"));
+        assert_eq!(to("/dup", "A/x.md"), None, "a path from the vault folder");
+    }
+
+    #[test]
+    fn a_pipe_escaped_for_a_table_ends_the_path() {
+        assert_eq!(super::link_path("[[Graphs\\|alias]]"), Some("Graphs"));
+        assert_eq!(super::link_path("![[Pasted image 20250101.png\\|200]]"), Some("Pasted image 20250101.png"));
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case() {
+        let mut r = Resolver::new(["note.md"]);
+        r.add("Note.md"); // a case-only rename seen as "created", then "removed"
+        r.remove("note.md");
+        assert_eq!(r.resolve("note", "x.md").as_deref(), Some("Note.md"));
+        let mut r = Resolver::new(["note.md", "Note.md"]);
+        r.remove("Note.md");
+        assert_eq!(r.resolve("Note", "x.md").as_deref(), Some("note.md"), "the other file is still there");
+        r.remove("note.md");
+        assert_eq!(r.resolve("note", "x.md"), None);
+    }
+
+    #[test]
+    fn a_removed_file_gives_way_to_the_next_candidate() {
+        let mut r = Resolver::new(FILES.iter().copied());
+        r.remove("A/dup.md");
+        assert_eq!(r.resolve("dup", "Index.md").as_deref(), Some("B/dup.md"));
+    }
+
+    #[test]
+    fn where_a_missing_note_is_created() {
+        let at = |l: &str| super::new_note_path(l, "A/B/n.md");
+        assert_eq!(at("[[New]]").as_deref(), Some("New.md"));
+        assert_eq!(at("[[Sub/New#Part|x]]").as_deref(), Some("Sub/New.md"));
+        assert_eq!(at("New.md").as_deref(), Some("New.md"));
+        assert_eq!(at("[[v1.2]]").as_deref(), Some("v1.2.md"), "still a note");
+        assert_eq!(at("./New").as_deref(), Some("A/B/New.md"));
+        assert_eq!(at("../New").as_deref(), Some("A/New.md"));
+        assert_eq!(at("/New").as_deref(), Some("New.md"));
+        for bad in ["../../../New", "a/../b", "a//b", "a/", "[[#x]]", ".hidden", ".obsidian/x"] {
+            assert_eq!(at(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn headings_are_found_as_obsidian_writes_them() {
+        use super::{find_heading, heading_for_link};
+        let hs = [(1, "Chapter 1: Trees"), (2, "Proof"), (1, "Chapter 2"), (2, "Notes"), (3, "Proof"), (2, "C# and `F#`"), (2, "A [[Link|x]] **b**"), (2, "Caffè, è?"), (2, "well-known")];
+        let find = |s: &str| find_heading(&hs, s);
+        assert_eq!(find("Chapter 1 Trees"), Some(0));
+        assert_eq!(find("chapter 1: trees"), Some(0));
+        assert_eq!((find("Proof"), find("Chapter 2#Proof"), find("Chapter 2#Notes#Proof")), (Some(1), Some(4), Some(4)));
+        assert_eq!((find("Gone#Proof"), find("Chapter 1#Notes")), (Some(1), Some(3)), "the last part counts most");
+        assert_eq!(find("caffè è"), Some(7));
+        for none in ["", "#", "Chapter", "well known", "?"] {
+            assert_eq!(find(none), None, "{none:?}");
+        }
+        // the link to any heading leads back to it
+        for (i, h) in [(0, hs[0]), (5, hs[5]), (6, hs[6]), (7, hs[7]), (8, hs[8])] {
+            let link = heading_for_link(h.1);
+            assert!(!link.contains(['#', '|', '[', ']', '^']), "{link}");
+            assert_eq!(find(&link), Some(i), "{link}");
+        }
+    }
 }

@@ -90,3 +90,19 @@ fn queries_without_a_single_text_are_refused() {
         assert!(replace_query("big cat", q, "x", TEXT).is_err(), "{q}");
     }
 }
+
+#[test]
+fn whole_words_with_symbols_at_their_edges() {
+    let o = SearchOptions { whole_word: true, ..TEXT };
+    assert_eq!(replace("C++ or C", "C++", "Rust", o), "Rust or C");
+    assert_eq!(replace("#todo #todos", "#todo", "#done", o), "#done #todos");
+}
+
+#[test]
+fn matches_next_to_each_other_and_characters_that_fold_differently() {
+    assert_eq!(replace("ÈÈè", "è", "ab", TEXT), "ababab");
+    // İ lowercases to two characters, ẞ to a shorter one: neither moves what follows
+    assert_eq!(replace("İẞ cat İ Cat", "cat", "dog", TEXT), "İẞ dog İ dog");
+    assert_eq!(replace("a\r\nb\r\n", r"\r?\n", r"\n", REGEX), "a\r\nb\r\n");
+    assert_eq!(replace("a  b", " *", "-", REGEX), "a-b", "empty matches are skipped");
+}
