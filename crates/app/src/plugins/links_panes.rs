@@ -516,4 +516,16 @@ mod tests {
         assert_eq!(o, vec![("A/Alberi.md".to_string(), true, false, 1), ("Nuova".to_string(), false, false, 1)], "self links skipped");
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn links_in_properties_are_listed_as_the_property_reads() {
+        let (root, idx) = vault(&[("B.md", "b"), ("A.md", "---\nup: \"[[B]]\"\nseen:\n  - \"[[B|other name]]\"\n---\ntext"), ("C.md", ""), ("D.md", ""), ("E.md", "")]);
+        let l = linked(&idx, "B.md");
+        assert_eq!(l.len(), 1);
+        let texts: Vec<(&str, &str)> = l[0].1.iter().map(|m| (m.text.as_str(), &m.text[m.hl[0].clone()])).collect();
+        assert_eq!(texts, [("up: \"B\"", "B"), ("\"other name\"", "other name")]);
+        assert!(unlinked(&idx, "B.md").is_empty());
+        assert_eq!(outgoing(&idx, "A.md", idx.text("A.md").unwrap()), [("B.md".to_string(), true, false, 2)]);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

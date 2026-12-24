@@ -34,6 +34,8 @@ pub struct LinkRef {
     pub range: Range<usize>,
     /// Byte range of the path part (what a rename rewrites).
     pub path_range: Range<usize>,
+    /// The quotation mark around the link when it is the value of a property.
+    pub quote: Option<char>,
     pub line: usize,
     pub resolved: Option<String>,
 }
@@ -80,6 +82,7 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
             BlockKind::Frontmatter => {
                 let fm = &text[b.content.clone()];
                 m.tags.extend(frontmatter_tags(fm));
+                m.links.extend(property_links(text, b.content.clone()));
                 m.frontmatter = Some(fm.to_string());
             }
             BlockKind::Code { .. } | BlockKind::MathBlock | BlockKind::Blank | BlockKind::Rule => {}
@@ -105,6 +108,7 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
                             markdown: false,
                             range: n.range.clone(),
                             path_range: body.start..body.start + target.find('#').unwrap_or(target.len()),
+                            quote: None,
                             line: line_of(text, n.range.start),
                             resolved: None,
                         });
@@ -120,6 +124,7 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
                                 markdown: true,
                                 range: n.range.clone(),
                                 path_range: at.start..at.start + raw.find('#').unwrap_or(raw.len()),
+                                quote: None,
                                 line: line_of(text, n.range.start),
                                 resolved: None,
                             });
@@ -134,6 +139,126 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
         }
     }
     m
+}
+
+/// The links in the properties of a note (`content` = its frontmatter without the `---` lines).
+/// As in Obsidian, a property is a link when the link is the whole value, in quotes: `"[[Note]]"`.
+fn property_links(text: &str, content: Range<usize>) -> Vec<LinkRef> {
+    let mut out = Vec::new();
+    // the indentation of a property whose text is on the lines below it (`|` or `>`)
+    let mut block: Option<usize> = None;
+    let mut start = content.start;
+    for (i, line) in text[content.clone()].split('\n').enumerate() {
+        let at = start;
+        start += line.len() + 1;
+        let mut rest = line.trim_start();
+        let indent = line.len() - rest.len();
+        if rest.is_empty() || block.is_some_and(|b| indent > b) {
+            continue;
+        }
+        block = None;
+        while let Some(r) = rest.strip_prefix("- ") {
+            rest = r.trim_start();
+        }
+        rest = after_key(rest);
+        if rest.starts_with(['|', '>']) {
+            block = Some(indent);
+            continue;
+        }
+        let mut pos = at + line.len() - rest.len();
+        let list = rest.starts_with('[');
+        if list {
+            (rest, pos) = (&rest[1..], pos + 1);
+        }
+        // the value, or each value of a `[a, b]` list, which can go on over several lines
+        loop {
+            let blank = rest.len() - rest.trim_start().len();
+            (rest, pos) = (&rest[blank..], pos + blank);
+            let len = match quoted_len(rest) {
+                Some(n) => {
+                    let after = rest[n..].trim_start();
+                    let ends = after.is_empty() || after.starts_with(['#', ',', ']']);
+                    out.extend(property_link(rest, n, pos, i + 1).filter(|_| ends));
+                    n
+                }
+                None => 0,
+            };
+            match rest[len..].find(',') {
+                Some(c) if list || len > 0 => (rest, pos) = (&rest[len + c + 1..], pos + len + c + 1),
+                _ => break,
+            }
+        }
+    }
+    out
+}
+
+/// The value on a line of YAML: what follows `name: `, or the whole line without one.
+fn after_key(s: &str) -> &str {
+    let from = quoted_len(s).unwrap_or(0);
+    if from == 0 && s.starts_with(['[', '{', '#', '"', '\'']) {
+        return s;
+    }
+    match s[from..].find(": ") {
+        Some(i) if from == 0 || s[from..from + i].trim().is_empty() => s[from + i + 2..].trim_start(),
+        _ => s,
+    }
+}
+
+/// The length of the quoted YAML text that `s` starts with, quotes included.
+fn quoted_len(s: &str) -> Option<usize> {
+    let quote = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut chars = s.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == quote {
+            if quote == '"' || chars.peek().is_none_or(|n| n.1 != quote) {
+                return Some(i + 1);
+            }
+            chars.next();
+        } else if c == '\\' && quote == '"' {
+            chars.next();
+        }
+    }
+    None
+}
+
+/// The link that the quoted text of `len` bytes at the start of `s` consists of, if it is one;
+/// `at` = where `s` is in the note.
+fn property_link(s: &str, len: usize, at: usize, line: usize) -> Option<LinkRef> {
+    let quote = s.chars().next()?;
+    let raw = s[1..len - 1].strip_prefix("[[")?.strip_suffix("]]")?;
+    if raw.contains("[[") || raw.contains("]]") {
+        return None;
+    }
+    let target = without_alias(raw);
+    let body = at + 3;
+    (!target.trim().is_empty()).then(|| LinkRef {
+        target: without_quoting(target, quote),
+        embed: false,
+        markdown: false,
+        range: at + 1..at + len - 1,
+        path_range: body..body + target.find('#').unwrap_or(target.len()),
+        quote: Some(quote),
+        line,
+        resolved: None,
+    })
+}
+
+/// Quoted YAML text as it reads.
+fn without_quoting(s: &str, quote: char) -> String {
+    if quote == '\'' {
+        return s.replace("''", "'");
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
+    }
+    out
+}
+
+/// `s` as it is written inside quoted YAML text.
+fn in_quotes(s: &str, quote: char) -> String {
+    if quote == '"' { s.replace('\\', "\\\\").replace('"', "\\\"") } else { s.replace('\'', "''") }
 }
 
 /// Tags listed in YAML frontmatter (`tags:` or `tag:`), as Obsidian reads them:
@@ -599,6 +724,7 @@ impl VaultIndex {
                 } else {
                     after.shortest_link(&want, &new_path, keep_ext)
                 };
+                let text = l.quote.map_or(text.clone(), |q| in_quotes(&text, q));
                 edits.push((l.path_range.clone(), text));
             }
             if !edits.is_empty() {
@@ -907,6 +1033,48 @@ mod tests {
         std::fs::write(root.join("A.md"), "[[B]]").unwrap();
         let plan = idx.current_merge_plan("sub/B.md", "Dst.md");
         assert_eq!(after(&idx, &plan, "A.md"), "[[Dst]]");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn links_in_properties_are_links() {
+        let (root, idx) = vault(&[
+            ("A.md", "---\nup: \"[[B]]\"\nrelated:\n  - \"[[B|other name]]\"\n  - '[[B#Sec]]'\nflow: [\"[[B]]\", x, '[[Missing]]']\n---\ntext [[B]]\n"),
+            ("sub/B.md", "## Sec\n"),
+        ]);
+        let a = idx.note("A.md").unwrap();
+        let l: Vec<_> = a.links.iter().map(|l| (l.target.as_str(), l.line, l.resolved.is_some())).collect();
+        assert_eq!(l, [("B", 1, true), ("B", 3, true), ("B#Sec", 4, true), ("B", 5, true), ("Missing", 5, false), ("B", 7, true)]);
+        assert_eq!(idx.backlinks("sub/B.md").len(), 5);
+        let text = idx.text("A.md").unwrap();
+        assert_eq!(a.links.iter().map(|l| &text[l.range.clone()]).collect::<Vec<_>>(), ["[[B]]", "[[B|other name]]", "[[B#Sec]]", "[[B]]", "[[Missing]]", "[[B]]"]);
+        let plan = idx.rename_plan(&[("sub/B.md".into(), "sub/C.md".into())]);
+        assert_eq!(after(&idx, &plan, "A.md"), "---\nup: \"[[C]]\"\nrelated:\n  - \"[[C|other name]]\"\n  - '[[C#Sec]]'\nflow: [\"[[C]]\", x, '[[Missing]]']\n---\ntext [[C]]\n");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_property_is_a_link_only_as_a_whole_quoted_value() {
+        let links = |fm: &str| parse_note("A.md", &format!("---\n{fm}\n---\n")).links.into_iter().map(|l| l.target).collect::<Vec<_>>();
+        for none in ["a: \"see [[B]]\"", "a: \"[[B]] and [[C]]\"", "a: [[B]]", "a: \"[[B]]", "a: \"[[]]\"", "# a: \"[[B]]\"", "a: |\n  \"[[B]]\"\n  - \"[[B]]\"", "a: \"B\"", "\"[[B]]\": x"] {
+            assert!(links(none).is_empty(), "{none}");
+        }
+        assert_eq!(links("a: |\n  \"[[B]]\"\nb: \"[[C]]\""), ["C"], "after the text of another property");
+        assert_eq!(links("a: \"[[B]]\" # comment"), ["B"]);
+        assert_eq!(links("a:\n- \"[[B]]\"\r\nb:\n  c: \"[[D]]\"\r"), ["B", "D"]);
+        assert_eq!(links("a: ['x, [[B]]', \"[[C, D]]\"]"), ["C, D"], "a comma in quotes");
+        assert_eq!(links("\"a: b\": \"[[B]]\""), ["B"]);
+        assert_eq!(links("a: [\n  \"[[B]]\",\n  \"[[C]]\"\n]"), ["B", "C"]);
+    }
+
+    #[test]
+    fn a_renamed_link_in_a_property_keeps_its_quotes_valid() {
+        let text = "---\na: \"[[B]]\"\nb: '[[B|it''s]]'\n---\n[[B]]";
+        let (root, idx) = vault(&[("A.md", text), ("B.md", "")]);
+        let plan = idx.rename_plan(&[("B.md".into(), "It's \"C\".md".into())]);
+        let new = after(&idx, &plan, "A.md");
+        assert_eq!(new, "---\na: \"[[It's \\\"C\\\"]]\"\nb: '[[It''s \"C\"|it''s]]'\n---\n[[It's \"C\"]]");
+        assert_eq!(parse_note("A.md", &new).links.iter().map(|l| l.target.as_str()).collect::<Vec<_>>(), ["It's \"C\""; 3]);
         let _ = std::fs::remove_dir_all(root);
     }
 
