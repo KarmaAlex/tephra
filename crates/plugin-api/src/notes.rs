@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::environments::Environment;
 use crate::Rgba;
 
 /// The rules of a plugin with `callouts` in its manifest, asked for once.
@@ -36,6 +37,9 @@ pub struct Callout {
     /// Commands that open a statement in the body, with what closes it: `("IF", "\\ENDIF")`.
     /// Enter after `\IF{…}` adds the closing line.
     pub closers: Vec<(String, String)>,
+    /// What the settings pages of a plugin with `environments` show of it. Without `kinds` it
+    /// stands for the note's formulas.
+    pub environment: Option<Environment>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -67,9 +71,10 @@ pub enum Item {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Label {
-    /// Shown on the item itself: "Theorem 1.2". Empty: nothing.
+    /// Shown on the item itself: "Theorem 1.2". Empty: nothing, it only has a reference.
     pub text: String,
-    /// Shown by links to it: "thm 1.2".
+    /// Shown by links to it: "thm 1.2". The app replaces `{title}` with the callout's title and
+    /// `{file}` with the note's name.
     pub reference: String,
 }
 

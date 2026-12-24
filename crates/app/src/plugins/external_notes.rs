@@ -13,6 +13,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use tephra_plugin_api::environments::{fill, APPEARANCE, CHANGES, CUSTOM};
 use tephra_plugin_api::{BodyRequest, Callout, CalloutRules, Item, Label, Line, Look, Output, Request};
 
 use super::api::*;
@@ -24,12 +25,15 @@ use super::set_lines;
 /// Notes and callout bodies whose answers are kept.
 const CACHED: usize = 64;
 
-pub fn register(reg: &mut Registrar, wasm: &Arc<Wasm>, contents_panel: bool) {
-    let rules = Rc::new(Rules { wasm: wasm.clone(), known: Default::default(), notes: Default::default(), labels: Default::default(), bodies: Default::default() });
+pub fn register(reg: &mut Registrar, wasm: &Arc<Wasm>, contents_panel: bool, environments: bool) {
+    let rules = Rc::new(Rules { wasm: wasm.clone(), known: Default::default(), stock: Default::default(), notes: Default::default(), labels: Default::default(), bodies: Default::default() });
     reg.callout_renderer(rules.clone());
     reg.editor_hook(Rc::new(rules.clone()));
     reg.link_labeler(Rc::new(rules.clone()));
     reg.hover_policy(Rc::new(rules.clone()));
+    if environments {
+        reg.settings_pages(super::environments::pages(rules.clone()));
+    }
     if contents_panel {
         reg.sidebar_view(contents_view(rules));
     }
@@ -46,10 +50,12 @@ struct Labelled {
 
 type Body = Rc<Result<Vec<Line>, (String, bool)>>;
 
-struct Rules {
+pub(super) struct Rules {
     wasm: Arc<Wasm>,
     /// Asked for at the first callout that is drawn.
     known: std::cell::OnceCell<(CalloutRules, HashMap<String, usize>)>,
+    /// The callouts without what people changed or added.
+    stock: std::cell::OnceCell<Vec<Callout>>,
     /// By note, for its text and the vault index.
     notes: RefCell<HashMap<String, (u64, Rc<Vec<Labelled>>)>>,
     /// By the items of a note.
@@ -69,6 +75,26 @@ fn hash(f: impl FnOnce(&mut std::collections::hash_map::DefaultHasher)) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     f(&mut h);
     h.finish()
+}
+
+/// The title in a callout's header line, `> [!type|meta]- Title`.
+fn title_of(header: &str) -> &str {
+    header.split_once(']').map(|(_, t)| t.trim_start_matches(['-', '+']).trim()).unwrap_or_default()
+}
+
+/// Fills `{title}` and `{file}` in a reference. Without a title, what set it off goes too.
+pub(super) fn finish(reference: &str, title: &str, path: &str) -> String {
+    if !reference.contains('{') {
+        return reference.to_string();
+    }
+    let reference = if title.is_empty() { reference.replace("({title})", "") } else { reference.to_string() };
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let filled = fill(&reference, |word| match word {
+        "title" => Some(title),
+        "file" => Some(file.strip_suffix(".md").unwrap_or(file)),
+        _ => None,
+    });
+    if title.is_empty() { filled.trim_end_matches([' ', '\u{b7}', ':', ',', '-', '\u{2013}', '\u{2014}']).to_string() } else { filled }
 }
 
 /// Block ids (and `\label`s) that links point at in `note`: from other notes (the index) and
@@ -124,6 +150,38 @@ impl Rules {
         rules.callouts.get(*by_kind.get(kind)?)
     }
 
+    pub(super) fn id(&self) -> PluginId {
+        self.wasm.id()
+    }
+
+    pub(super) fn settings(&self) -> &serde_json::Map<String, serde_json::Value> {
+        self.wasm.settings()
+    }
+
+    pub(super) fn callouts(&self) -> &[Callout] {
+        &self.known().0.callouts
+    }
+
+    /// The callouts that come with the plugin, as they are before anyone changes them.
+    pub(super) fn stock(&self) -> &[Callout] {
+        self.stock.get_or_init(|| {
+            let mut settings = self.wasm.settings().clone();
+            for key in [CUSTOM, CHANGES, APPEARANCE] {
+                settings.remove(key);
+            }
+            match self.ask(&Request::CalloutRules { settings }) {
+                Some(Output::CalloutRules(r)) => r.callouts,
+                _ => Vec::new(),
+            }
+        })
+    }
+
+    /// The label of the last of `items`.
+    pub(super) fn sample(&self, items: Vec<Item>) -> Option<Label> {
+        let items: Vec<NoteItem> = items.into_iter().enumerate().map(|(line, item)| NoteItem { line, end_line: line, ids: Vec::new(), item }).collect();
+        self.labels(&items).last().cloned().flatten()
+    }
+
     fn labels(&self, items: &[NoteItem]) -> Rc<Vec<Option<Label>>> {
         if items.iter().all(|i| matches!(i.item, Item::Heading { .. })) {
             return Rc::default();
@@ -158,7 +216,14 @@ impl Rules {
         }
         let items = items(note.text, || referenced_ids(note));
         let labels = self.labels(&items);
-        let labelled = items.into_iter().zip(labels.iter()).filter_map(|(i, l)| Some(Labelled { line: i.line, end_line: i.end_line, ids: i.ids, callout: matches!(i.item, Item::Callout { .. }), label: l.clone()? }));
+        let lines: Vec<&str> = if labels.iter().flatten().any(|l| l.reference.contains("{title}")) { note.text.lines().collect() } else { Vec::new() };
+        let labelled = items.into_iter().zip(labels.iter()).filter_map(|(i, l)| {
+            let callout = matches!(i.item, Item::Callout { .. });
+            let l = l.as_ref()?;
+            let title = lines.get(i.line).filter(|_| callout).map(|l| title_of(l)).unwrap_or_default();
+            let label = Label { text: l.text.clone(), reference: finish(&l.reference, title, note.path) };
+            Some(Labelled { line: i.line, end_line: i.end_line, ids: i.ids, callout, label })
+        });
         let v: Rc<Vec<Labelled>> = Rc::new(labelled.collect());
         keep(&self.notes, note.path.to_string(), (key, v.clone()));
         v
@@ -170,7 +235,7 @@ impl Rules {
         let text = note.text;
         let depth = self.known().0.contents_depth;
         let labelled = self.of_note(note);
-        let mut callouts = labelled.iter().filter(|l| l.callout).peekable();
+        let mut callouts = labelled.iter().filter(|l| l.callout && !l.label.text.is_empty()).peekable();
         let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
         let mut out = Vec::new();
         let mut level = 0u8;
@@ -185,7 +250,7 @@ impl Rules {
                 BlockKind::Quote => {
                     while let Some(c) = callouts.next_if(|c| starts.get(c.line).is_some_and(|s| *s < b.range.end)) {
                         let header = text[starts[c.line]..].lines().next().unwrap_or_default();
-                        let title = header.split_once(']').map(|(_, t)| t.trim_start_matches(['-', '+']).trim()).unwrap_or_default();
+                        let title = title_of(header);
                         let shown = if title.is_empty() { c.label.text.clone() } else { format!("{} · {title}", c.label.text) };
                         out.push((level.saturating_add(1).min(7), shown, starts[c.line], true));
                     }
@@ -546,7 +611,7 @@ mod tests {
             return None;
         }
         let wasm = Wasm::new("academic-notes", wasm, settings.as_object().unwrap().clone());
-        Some(Rc::new(Rules { wasm: wasm.into(), known: Default::default(), notes: Default::default(), labels: Default::default(), bodies: Default::default() }))
+        Some(Rc::new(Rules { wasm: wasm.into(), known: Default::default(), stock: Default::default(), notes: Default::default(), labels: Default::default(), bodies: Default::default() }))
     }
 
     #[test]
@@ -560,6 +625,14 @@ mod tests {
         // typing in a paragraph asks nothing: the items are the same
         labels(&format!("text\n\n{note}"));
         assert_eq!(r.labels.borrow().len(), 1);
+    }
+
+    #[test]
+    fn references_take_the_title_and_the_file() {
+        let f = |r: &str, title: &str| super::finish(r, title, "maths/Limits.md");
+        assert_eq!(f("thm 1.2", "Bound"), "thm 1.2");
+        assert_eq!(f("{title}, {file} 1 {x}", "Bound"), "Bound, Limits 1 {x}");
+        assert_eq!((f("pf \u{b7} {title}", ""), f("thm 1 ({title})", ""), f("pf \u{b7} {title}", "Of it")), ("pf".into(), "thm 1".into(), "pf \u{b7} Of it".into()));
     }
 
     #[test]

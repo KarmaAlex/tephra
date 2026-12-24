@@ -14,6 +14,7 @@ pub mod external_notes;
 pub mod external_typing;
 pub mod draw;
 pub mod editing_toolbar;
+pub mod environments;
 pub mod file_recovery;
 pub mod graph;
 pub mod horizontal_blocks;
@@ -466,6 +467,7 @@ mod tests {
             r.sidebar_view(SidebarView { id: "v".into(), title: "V".into(), icon: gpui_kit::assets::IconName::Star, side: Side::Right, tab: Some("V"), count: None, extra: false, render: Rc::new(|_, _, _| div().into_any_element()) });
             r.menu_item(MenuItem { id: "m".into(), label: "M".into(), target: MenuTarget::File, run: Rc::new(|_, _| {}) });
             r.settings_tab(SettingsTab { id: "t".into(), title: "T".into(), render: Rc::new(|_, _| div().into_any_element()) });
+            r.settings_pages(SettingsPages { page: Rc::new(|_, _| None) });
             r.text_decorator(Rc::new(Nop));
             r.link_labeler(Rc::new(Nop));
             r.editor_menu(Rc::new(|_, _| Vec::new()));
@@ -486,18 +488,18 @@ mod tests {
         let mut h = PluginHost::new(None, vec![Box::new(KitchenSink(manifest("a", true))), Box::new(KitchenSink(manifest("b", false)))]);
         assert!(h.load_plugin("a"));
         assert!(!h.load_plugin("a"), "loading twice is a no-op");
-        assert_eq!(h.reg.count("a"), 17);
+        assert_eq!(h.reg.count("a"), 18);
         assert_eq!(h.reg.commands[0].1.id, "a:c");
         h.apply_enabled("b", true);
-        assert_eq!(h.reg.count("b"), 17);
+        assert_eq!(h.reg.count("b"), 18);
         let g = h.generation;
         h.apply_enabled("a", false);
         assert_eq!(h.reg.count("a"), 0, "unload must remove every registration");
-        assert_eq!(h.reg.count("b"), 17, "other plugins untouched");
+        assert_eq!(h.reg.count("b"), 18, "other plugins untouched");
         assert!(!h.is_loaded("a") && h.is_loaded("b") && !h.is_enabled("a"));
         assert!(h.generation > g);
         h.apply_setting("b", "k", Value::Bool(false)); // reloads b
-        assert_eq!((h.reg.count("b"), h.setting("b", "k")), (17, Value::Bool(false)));
+        assert_eq!((h.reg.count("b"), h.setting("b", "k")), (18, Value::Bool(false)));
     }
 
     #[test]

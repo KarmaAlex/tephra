@@ -40,6 +40,8 @@ crates/app     tephra — the GPUI app
                             and turns them into Typst
                plugins/external_notes.rs  callouts, labels and references as external plugins
                             define them; note_items.rs finds them, set_lines.rs draws pseudocode
+               plugins/environments/  the settings pages where such callout types are added and
+                            changed; share.rs reads and writes the file they are exported to
                plugins/external_typing.rs  external plugins that take part in typing: matches their
                             triggers natively, keeps an instance of each, makes their edits
                plugins/picture_cache.rs  the obsidian-desmos SVG cache: same file names, kept

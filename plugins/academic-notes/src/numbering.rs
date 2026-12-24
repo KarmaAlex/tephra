@@ -3,7 +3,7 @@
 //! `sectionNumberSource: order`, separate counters per type) a note's H2 headings are its
 //! sections, numbered in order. Inside section `s` the n-th callout of a type is `s.n`; before
 //! the first H2 it is `0.n`; a note without H2 headings numbers plainly (`n`). Proofs,
-//! remarks and observations are not numbered.
+//! remarks and solutions are not numbered; references to them show their name and title.
 //!
 //! Also observed on a synthetic vault:
 //! - `[!figure]` and `[!table]` callouts: "Figure 1.2" / "Table 1.1" (own counters, same
@@ -18,119 +18,70 @@ use std::collections::HashMap;
 
 use tephra_plugin_api::{Item, Label};
 
-/// (group, display name, short name for references, numbered?) of a callout type.
-pub fn env(kind: &str) -> Option<(&'static str, &'static str, &'static str, bool)> {
-    Some(match kind {
-        "def" | "definition" => ("def", "Definition", "def", true),
-        "asm" | "assumption" => ("def", "Assumption", "def", true),
-        "thm" | "theorem" => ("thm", "Theorem", "thm", true),
-        "axiom" | "axm" => ("thm", "Axiom", "thm", true),
-        "hyp" | "hypothesis" => ("thm", "Hypothesis", "thm", true),
-        "lem" | "lemma" => ("lem", "Lemma", "lem", true),
-        "prop" | "prp" | "proposition" => ("prop", "Proposition", "prop", true),
-        "cor" | "corollary" => ("cor", "Corollary", "cor", true),
-        "claim" | "clm" => ("claim", "Claim", "clm", true),
-        "conjecture" | "cnj" => ("claim", "Conjecture", "clm", true),
-        "example" | "exm" | "ex" | "exa" => ("example", "Example", "ex", true),
-        "exercise" | "exr" => ("example", "Exercise", "ex", true),
-        "algorithm" | "alg" => ("algorithm", "Algorithm", "alg", true),
-        "solution" | "sol" => ("solution", "Solution", "sol", false),
-        "proof" | "pf" => ("proof", "Proof", "pf", false),
-        "remark" | "rem" | "rmk" => ("remark", "Remark", "rem", false),
-        "figure" | "fig" => ("figure", "Figure", "fig", true),
-        "table" | "tab" => ("table", "Table", "tab", true),
-        _ => return None,
-    })
-}
+use crate::environments::{Catalogue, Group};
 
-/// Formats for references (Academic Notes' `theoremFormat`, `figureFormat`…): `{type}` and
-/// `{number}` are replaced.
-pub struct Formats {
-    pub theorem: String,
-    pub figure: String,
-    pub table: String,
-    pub algorithm: String,
-    pub equation: String,
-}
-
-impl Default for Formats {
-    fn default() -> Self {
-        Self { theorem: "{type} {number}".into(), figure: "fig {number}".into(), table: "tab {number}".into(), algorithm: "alg {number}".into(), equation: "eq:{number}".into() }
-    }
-}
-
-impl Formats {
-    fn short(&self, group: &str, short: &str, num: &str) -> String {
-        let f = match group {
-            "figure" => &self.figure,
-            "table" => &self.table,
-            "algorithm" => &self.algorithm,
-            _ => &self.theorem,
-        };
-        f.replace("{type}", short).replace("{number}", num)
-    }
-}
-
-/// The label of each item (None: it has no number).
-pub fn number(items: &[Item], f: &Formats) -> Vec<Option<Label>> {
+/// The label of each item (None: it has neither a number nor a name).
+pub fn number(items: &[Item], envs: &Catalogue) -> Vec<Option<Label>> {
     let sectioned = items.contains(&Item::Heading { level: 2 });
     let mut section = 0usize;
     let mut counters: HashMap<&str, usize> = HashMap::new();
     // figures by position: their number, and subfigures so far
     let mut figures: HashMap<usize, (String, u8)> = HashMap::new();
-    let num_of = |section: usize, n: usize| if sectioned { format!("{section}.{n}") } else { n.to_string() };
-    let mut next = |group: &'static str, section: usize, clear: bool| {
-        if clear {
-            counters.clear();
-            return String::new();
-        }
-        let n = counters.entry(group).or_insert(0);
-        *n += 1;
-        num_of(section, *n)
-    };
-    let label = |at: usize, item: &Item| match item {
-        Item::Heading { level } => {
-            if *level == 2 {
-                section += 1;
-                next("", section, true);
-            }
-            None
-        }
-        Item::Callout { kind, parent } if kind == "subfigure" => {
-            let mut around = *parent;
-            while let Some(p) = around.filter(|p| !figures.contains_key(p)) {
-                around = match items.get(p) {
-                    Some(Item::Callout { parent, .. }) if parent.is_none_or(|q| q < p) => *parent,
-                    _ => None,
-                };
-            }
-            let (num, k) = figures.get_mut(&around?)?;
-            let letter = (b'a' + *k % 26) as char;
-            *k = k.wrapping_add(1);
-            Some(Label { text: format!("({letter})"), reference: format!("{} ({letter})", f.short("figure", "fig", num)) })
-        }
-        Item::Callout { kind, .. } => {
-            let (group, name, short, true) = env(kind)? else { return None };
-            let num = next(group, section, false);
-            if group == "figure" {
-                figures.insert(at, (num.clone(), 0));
-            }
-            Some(Label { text: format!("{name} {num}"), reference: f.short(group, short, &num) })
-        }
-        Item::Equation { referenced: false, .. } => None,
-        Item::Equation { tag, .. } => {
-            let (text, num) = match tag {
-                Some(t) => (String::new(), t.clone()),
-                None => {
-                    let num = next("equation", section, false);
-                    (format!("({num})"), num)
+    let mut labels = Vec::with_capacity(items.len());
+    for (at, item) in items.iter().enumerate() {
+        let env = match item {
+            Item::Heading { level } => {
+                if *level == 2 {
+                    section += 1;
+                    counters.clear();
                 }
-            };
-            Some(Label { text, reference: f.equation.replace("{number}", &num) })
-        }
-    };
-    let mut label = label;
-    items.iter().enumerate().map(|(at, item)| label(at, item)).collect()
+                None
+            }
+            Item::Callout { kind, .. } => envs.of(kind),
+            Item::Equation { referenced, .. } => referenced.then(|| envs.equation()),
+        };
+        let Some(env) = env else {
+            labels.push(None);
+            continue;
+        };
+        let mut next = || {
+            let n = counters.entry(&env.about.key).or_insert(0);
+            *n += 1;
+            if sectioned { format!("{section}.{n}") } else { n.to_string() }
+        };
+        let label = |text: String, num: Option<&str>| Label { text, reference: envs.reference(env, num) };
+        labels.push(match item {
+            Item::Equation { tag: Some(tag), .. } => Some(label(String::new(), Some(tag))),
+            Item::Equation { .. } => {
+                let num = next();
+                Some(label(format!("({num})"), Some(&num)))
+            }
+            Item::Callout { parent, .. } if env.group == Group::Subfigure => {
+                let mut around = *parent;
+                while let Some(p) = around.filter(|p| !figures.contains_key(p)) {
+                    around = match items.get(p) {
+                        Some(Item::Callout { parent, .. }) if parent.is_none_or(|q| q < p) => *parent,
+                        _ => None,
+                    };
+                }
+                around.and_then(|p| figures.get_mut(&p)).map(|(num, k)| {
+                    let letter = (b'a' + *k % 26) as char;
+                    *k = k.wrapping_add(1);
+                    label(format!("({letter})"), Some(&format!("{num} ({letter})")))
+                })
+            }
+            _ if !env.about.numbered => Some(label(String::new(), None)),
+            _ => {
+                let num = next();
+                let label = label(format!("{} {num}", env.about.name), Some(&num));
+                if env.group == Group::Figure {
+                    figures.insert(at, (num, 0));
+                }
+                Some(label)
+            }
+        });
+    }
+    labels
 }
 
 #[cfg(test)]
@@ -152,13 +103,13 @@ mod tests {
     }
 
     fn labels(items: &[Item]) -> Vec<(String, String)> {
-        let l = number(items, &Formats::default());
+        let l = number(items, &Catalogue::new(&Default::default()));
         assert_eq!(l.len(), items.len());
         l.into_iter().flatten().map(|l| (l.text, l.reference)).collect()
     }
 
     fn texts(items: &[Item]) -> Vec<String> {
-        labels(items).into_iter().map(|l| l.0).collect()
+        labels(items).into_iter().map(|l| l.0).filter(|t| !t.is_empty()).collect()
     }
 
     #[test]
@@ -179,6 +130,16 @@ mod tests {
         let got = labels(&items);
         let got: Vec<(&str, &str)> = got.iter().map(|l| (l.0.as_str(), l.1.as_str())).collect();
         assert_eq!(got, [("Figure 0.1", "fig 0.1"), ("Figure 1.1", "fig 1.1"), ("Figure 1.2", "fig 1.2"), ("(a)", "fig 1.2 (a)"), ("(b)", "fig 1.2 (b)"), ("Table 1.1", "tab 1.1"), ("Theorem 1.1", "thm 1.1"), ("Table 2.1", "tab 2.1")]);
+    }
+
+    #[test]
+    fn unnumbered_environments_have_a_reference() {
+        assert_eq!(labels(&[c("pf"), c("thm")]), [(String::new(), "pf \u{b7} {title}".into()), ("Theorem 1".into(), "thm 1".into())]);
+    }
+
+    #[test]
+    fn each_type_counts_on_its_own() {
+        assert_eq!(texts(&[c("claim"), c("conjecture"), c("clm"), c("def"), c("asm")]), ["Claim 1", "Conjecture 1", "Claim 2", "Definition 1", "Assumption 1"]);
     }
 
     #[test]

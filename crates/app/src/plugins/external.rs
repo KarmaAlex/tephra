@@ -103,10 +103,12 @@ pub struct External {
     cache: Option<wire::ObsidianCache>,
     callouts: bool,
     contents_panel: bool,
+    environments: bool,
     typing: bool,
     /// Keys of the settings that name a file in the vault.
     files: Vec<&'static str>,
     vault: PathBuf,
+    module: Compiled,
 }
 
 impl External {
@@ -150,7 +152,7 @@ impl External {
             settings,
             code_languages: languages.leak(),
         };
-        Self { manifest, wasm, cache, callouts: m.callouts, contents_panel: m.contents_panel, typing: m.typing, files, vault: vault.to_path_buf() }
+        Self { manifest, wasm, cache, callouts: m.callouts, contents_panel: m.contents_panel, environments: m.environments, typing: m.typing, files, vault: vault.to_path_buf(), module: Arc::default() }
     }
 }
 
@@ -188,12 +190,12 @@ impl Plugin for External {
         &self.manifest
     }
     fn on_load(&mut self, settings: &Map<String, Value>, reg: &mut Registrar) {
-        let wasm = Arc::new(Wasm::new(self.manifest.id, self.wasm.clone(), settings.clone()));
+        let wasm = Arc::new(Wasm { module: self.module.clone(), ..Wasm::new(self.manifest.id, self.wasm.clone(), settings.clone()) });
         if let Some(c) = &self.cache {
             picture_cache::register(reg, &self.vault, c, &wasm, self.manifest.code_languages, settings);
         }
         if self.callouts {
-            external_notes::register(reg, &wasm, self.contents_panel);
+            external_notes::register(reg, &wasm, self.contents_panel, self.environments);
         }
         if self.typing {
             external_typing::register(reg, &wasm, &self.vault, &self.files);
@@ -205,18 +207,20 @@ impl Plugin for External {
     }
 }
 
+/// Compiled for the first request, and kept while settings change.
+type Compiled = Arc<OnceLock<Result<Module, String>>>;
+
 /// A plugin's module and the settings it runs with.
 pub struct Wasm {
     id: PluginId,
     path: PathBuf,
-    /// Compiled for the first request.
-    module: OnceLock<Result<Module, String>>,
+    module: Compiled,
     settings: Map<String, Value>,
 }
 
 impl Wasm {
     pub fn new(id: PluginId, path: PathBuf, settings: Map<String, Value>) -> Self {
-        Self { id, path, module: OnceLock::new(), settings }
+        Self { id, path, module: Arc::default(), settings }
     }
 
     pub fn id(&self) -> PluginId {

@@ -33,7 +33,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `outgoing-links` | Outgoing links | Notes and files the active note links to or embeds. |
 | `outline` | Outline | The active note's headings; click one to jump to it. |
 | `tag-pane` | Tags | All tags in the vault with their counts; click one to search for it. |
-| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. An [external plugin](external-plugins.md) that comes with the app. |
+| `academic-notes` | Academic Notes | Numbered theorem-like, figure, table and algorithm callouts, numbered equations, references that show numbers, pseudocode, and the contents block. Environments can be added, changed, imported and exported in its settings. An [external plugin](external-plugins.md) that comes with the app. |
 | `copy-block-link` | Copy block link | Copies a link or embed to a heading or block, adding a `^id` when needed. |
 | `editing-toolbar` | Editing toolbar | A formatting popup beside selected text, a + button on empty lines, and an optional toolbar above the note. Every button is also a command. |
 | `charts` | Charts | Draws ```` ```chart ```` blocks (Obsidian Charts syntax), also in PDF export. An [external plugin](external-plugins.md) that comes with the app. |
@@ -173,6 +173,7 @@ are namespaced automatically as `<plugin id>:<id>`.
 | `menu_item(MenuItem)` | An entry in the file list's right-click menu and the note header's menu (`MenuTarget::File`), in the header's menu only (`MenuTarget::Note`), or in the editor's right-click menu (`MenuTarget::Editor`). |
 | `editor_menu(EditorMenuProvider)` | Editor right-click entries computed when the menu opens, such as spelling suggestions. |
 | `settings_tab(SettingsTab)` | A custom section under the plugin's generated settings. |
+| `settings_pages(SettingsPages)` | More of the settings, built from `settings_row` items. `page("")` is shown under the generated settings; `open_plugin_page(id, path, …)` opens any other path as a page of its own in the same window, as "Academic Notes / Theorem". For lists whose entries have settings of their own. |
 | `code_block_renderer(lang, impl CodeBlockRenderer)` | Draws fenced code blocks of one language. The source shows while the caret is inside the block. It can also export the block to Typst for PDF. |
 | `callout_renderer(impl CalloutRenderer)` | Claims callout types: their style, numbering (`Theorem 1.2`, `(1.2)`), a custom body, its Typst export and an end mark. |
 | `link_labeler(Rc<dyn LinkLabeler>)` | Display text for alias-less internal links (`[[#^lemma1]]` → "Lemma 1.1"). |

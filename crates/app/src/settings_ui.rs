@@ -52,13 +52,15 @@ impl Page {
 }
 
 /// What the window shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum At {
     /// The list of pages, which has a screen of its own where there is no room beside it.
     List,
     Page(Page),
     /// A plugin's own settings, below the Plugins page.
     Plugin(&'static str),
+    /// One of its own pages (see [`SettingsPages`](crate::plugins::SettingsPages)), by path.
+    Below(&'static str, SharedString),
 }
 
 /// Rows under a small heading.
@@ -117,6 +119,17 @@ fn show(at: At, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Shows a page of a plugin in the open window: one of its own, or with an empty path its settings.
+pub fn open_plugin_page(id: &'static str, path: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    let path: SharedString = path.into();
+    go(if path.is_empty() { At::Plugin(id) } else { At::Below(id, path) }, window, cx);
+}
+
+/// Tells the open window from ones before it, for pages that keep something while it is open.
+pub fn current(cx: &App) -> Option<EntityId> {
+    cx.try_global::<Current>().and_then(|c| c.0.upgrade()).map(|v| v.entity_id())
+}
+
 /// Shows another page of the open window.
 fn go(at: At, window: &mut Window, cx: &mut App) {
     let Some(view) = cx.try_global::<Current>().and_then(|c| c.0.upgrade()) else { return };
@@ -150,7 +163,7 @@ impl Render for SettingsView {
         let width = size(window, cx).0 / px(crate::theme::ui_scale(cx));
         let narrow = width < NARROW;
         let query = self.query.read(cx).value().trim().to_lowercase();
-        let at = match self.at {
+        let at = match self.at.clone() {
             At::List if !narrow => At::Page(Page::Editor),
             at => at,
         };
@@ -174,7 +187,7 @@ impl Render for SettingsView {
             .children(crate::script::probe(|| "settings-search".into(), cx));
 
         if list {
-            let body = if words.is_empty() { self.nav(at, true, cx).into_any_element() } else { self.results(&words, room, window, cx) };
+            let body = if words.is_empty() { self.nav(&at, true, cx).into_any_element() } else { self.results(&words, room, window, cx) };
             let header = self.header("Settings".into(), None, None, pad, cx);
             return v_flex().size_full().child(header).child(div().px(r(20.)).pb(r(10.)).child(search)).child(self.body(body, pad, cx)).into_any_element();
         }
@@ -182,17 +195,20 @@ impl Render for SettingsView {
         let (header, body) = if !words.is_empty() && !narrow {
             (self.header("Search results".into(), None, None, pad, cx), self.results(&words, room, window, cx))
         } else {
+            let name = |id| cx.try_global::<PluginHost>().and_then(|h| h.plugin_name(id)).unwrap_or(id);
             let back = match at {
                 At::Plugin(_) => Some(("Plugins", At::Page(Page::Plugins))),
+                At::Below(id, _) => Some((name(id), At::Plugin(id))),
                 _ if narrow => Some(("Settings", At::List)),
                 _ => None,
             };
-            let (title, switch): (SharedString, _) = match at {
-                At::Plugin(id) => (cx.try_global::<PluginHost>().and_then(|h| h.plugin_name(id)).unwrap_or(id).into(), Some(id)),
+            let (title, switch): (SharedString, _) = match &at {
+                At::Plugin(id) => (name(id).into(), Some(*id)),
+                At::Below(id, path) => (plugin_page_at(id, path, cx).map(|p| p.title).unwrap_or_default(), None),
                 At::Page(page) => (page.title().into(), None),
                 At::List => ("Settings".into(), None),
             };
-            let page = self.page(at, room, window, cx);
+            let page = self.page(&at, room, window, cx);
             (self.header(title, back, switch, pad, cx), page)
         };
         let main = v_flex().flex_1().min_w_0().h_full().child(header).child(self.body(body, pad, cx));
@@ -212,18 +228,18 @@ impl Render for SettingsView {
             .border_color(theme.border)
             .rounded_l(p(cx, 13.))
             .child(search)
-            .child(self.nav(at, false, cx));
+            .child(self.nav(&at, false, cx));
         h_flex().size_full().items_start().child(side).child(main).into_any_element()
     }
 }
 
 impl SettingsView {
     /// The list of pages.
-    fn nav(&self, at: At, screen: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn nav(&self, at: &At, screen: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let current = match at {
-            At::Page(page) => Some(page),
-            At::Plugin(_) => Some(Page::Plugins),
+            At::Page(page) => Some(*page),
+            At::Plugin(_) | At::Below(..) => Some(Page::Plugins),
             At::List => None,
         };
         v_flex().w_full().gap(r(2.)).children(Page::ALL.into_iter().map(|(page, title, icon)| {
@@ -268,7 +284,7 @@ impl SettingsView {
                     .relative()
                     .gap(r(6.))
                     .ml(r(-6.))
-                    .child(Button::new("settings-back").ghost().h(r(30.)).px(r(6.)).child(div().text_size(r(18.)).font_weight(FontWeight::NORMAL).text_color(theme.muted_foreground).child(label)).on_click(move |_, window, cx| go(to, window, cx)))
+                    .child(Button::new("settings-back").ghost().h(r(30.)).px(r(6.)).child(div().text_size(r(18.)).font_weight(FontWeight::NORMAL).text_color(theme.muted_foreground).child(label)).on_click(move |_, window, cx| go(to.clone(), window, cx)))
                     .child(div().text_color(theme.muted_foreground).child("/"))
                     .children(crate::script::probe(|| "settings-back".into(), cx))
             }))
@@ -294,7 +310,7 @@ impl SettingsView {
             .children(crate::script::probe(|| "settings-body".into(), cx))
     }
 
-    fn page(&self, at: At, room: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn page(&self, at: &At, room: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let find = self.keys.read(cx).value();
         let groups = groups(at, &find, cx);
         let place = Place { page: at.key(), room };
@@ -302,10 +318,10 @@ impl SettingsView {
         let mut n = 0;
         let muted = cx.theme().muted_foreground;
         let mut out: Vec<AnyElement> = Vec::new();
-        if at == At::Page(Page::Plugins) {
+        if *at == At::Page(Page::Plugins) {
             out.push(div().pb(r(16.)).text_size(r(14.)).text_color(muted).child("Changes apply at once. Turning a plugin off removes everything it adds.").into_any_element());
         }
-        if at == At::Page(Page::Shortcuts) {
+        if *at == At::Page(Page::Shortcuts) {
             let box_ = Input::new(&self.keys).aria_label("Find a command, or press its keys").cleanable(true).prefix(Icon::new(Lucide::Search).small().text_color(muted)).h(r(36.)).bg(cx.theme().background).text_size(r(14.));
             out.push(div().relative().pb(r(18.)).child(box_).children(crate::script::probe(|| "shortcuts-search".into(), cx)).into_any_element());
         }
@@ -336,13 +352,14 @@ impl SettingsView {
             // the page's own name finds everything on it
             let name = title.to_lowercase();
             let rest: Vec<String> = words.iter().filter(|w| !name.contains(w.as_str())).cloned().collect();
-            let items: Vec<Item> = groups(at, "", cx).into_iter().flat_map(|g| g.items).filter(|it| it.matches(&rest)).collect();
+            let items: Vec<Item> = groups(&at, "", cx).into_iter().flat_map(|g| g.items).filter(|it| it.matches(&rest)).collect();
             let place = Place { page: at.key(), room };
             for (i, it) in items.iter().enumerate() {
                 if i == 0 {
                     let first = out.is_empty();
                     let id = SharedString::from(format!("result-{}", place.page));
-                    let link = Button::new(id).ghost().h(r(24.)).px(r(4.)).ml(r(-4.)).child(h_flex().gap(r(4.)).text_size(r(13.)).font_weight(FontWeight::SEMIBOLD).child(title.clone()).child(Icon::new(Lucide::ChevronRight).xsmall())).on_click(move |_, window, cx| go(at, window, cx));
+                    let to = at.clone();
+                    let link = Button::new(id).ghost().h(r(24.)).px(r(4.)).ml(r(-4.)).child(h_flex().gap(r(4.)).text_size(r(13.)).font_weight(FontWeight::SEMIBOLD).child(title.clone()).child(Icon::new(Lucide::ChevronRight).xsmall())).on_click(move |_, window, cx| go(to.clone(), window, cx));
                     out.push(h_flex().when(!first, |d| d.pt(r(22.))).text_color(cx.theme().muted_foreground).child(link).into_any_element());
                 }
                 out.push(it.draw(&place, i + 1 == items.len(), window, cx));
@@ -356,11 +373,12 @@ impl SettingsView {
 }
 
 impl At {
-    fn key(self) -> SharedString {
+    fn key(&self) -> SharedString {
         match self {
             At::List => "list".into(),
             At::Page(page) => settings_row::slug(page.title()).into(),
-            At::Plugin(id) => id.into(),
+            At::Plugin(id) => (*id).into(),
+            At::Below(id, path) => format!("{id}/{path}").into(),
         }
     }
 }
@@ -369,7 +387,7 @@ fn heading(title: SharedString, first: bool, cx: &App) -> Div {
     div().when(!first, |d| d.pt(r(22.))).pb(r(2.)).text_size(r(13.)).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground).child(title)
 }
 
-fn groups(at: At, find: &str, cx: &App) -> Vec<Group> {
+fn groups(at: &At, find: &str, cx: &App) -> Vec<Group> {
     match at {
         At::List => Vec::new(),
         At::Page(Page::Editor) => editor_page(cx),
@@ -381,6 +399,7 @@ fn groups(at: At, find: &str, cx: &App) -> Vec<Group> {
         At::Page(Page::Advanced) => advanced_page(),
         At::Page(Page::About) => about_page(),
         At::Plugin(id) => plugin_page(id, cx),
+        At::Below(id, path) => plugin_page_at(id, path, cx).map(|p| p.groups).unwrap_or_default(),
     }
 }
 
@@ -493,7 +512,7 @@ fn gear(id: &'static str, cx: &App) -> Option<AnyElement> {
         return None;
     }
     let to = if toolbar { At::Page(Page::Toolbar) } else { At::Plugin(id) };
-    let button = crate::ui::icon_button(SharedString::from(format!("gear-{id}")), Lucide::Settings).w(r(30.)).h(r(30.)).tooltip(format!("{name} settings")).on_click(move |_, window, cx| go(to, window, cx));
+    let button = crate::ui::icon_button(SharedString::from(format!("gear-{id}")), Lucide::Settings).w(r(30.)).h(r(30.)).tooltip(format!("{name} settings")).on_click(move |_, window, cx| go(to.clone(), window, cx));
     Some(div().relative().child(button).children(crate::script::probe(move || format!("gear:{id}"), cx)).into_any_element())
 }
 
@@ -513,7 +532,15 @@ fn plugins_page(cx: &App) -> Vec<Group> {
 }
 
 fn plugin_page(id: &'static str, cx: &App) -> Vec<Group> {
-    cx.try_global::<PluginHost>().map(|h| vec![Group::new("", plugin_items(h, id))]).unwrap_or_default()
+    let mut groups = cx.try_global::<PluginHost>().map(|h| vec![Group::new("", plugin_items(h, id))]).unwrap_or_default();
+    groups.extend(plugin_page_at(id, "", cx).into_iter().flat_map(|p| p.groups));
+    groups
+}
+
+/// A page a plugin builds itself.
+fn plugin_page_at(id: &str, path: &str, cx: &App) -> Option<crate::plugins::SettingsPage> {
+    let pages = cx.try_global::<PluginHost>()?.reg.settings_pages.iter().find(|(p, _)| *p == id)?.1.clone();
+    (pages.page)(path, cx)
 }
 
 /// A plugin's settings: a row for each one in its manifest, then its custom sections.
