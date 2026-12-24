@@ -25,6 +25,8 @@ install -d "$DOC"
 {
     echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
     echo "Upstream-Name: tephra"
+    echo "Comment: The libraries in the Mermaid plugin and their licenses are in"
+    echo " /usr/share/tephra/plugins/mermaid/THIRD-PARTY.txt."
     echo
     echo "Files: *"
     echo "License: MIT"

@@ -19,4 +19,5 @@ Spell checking: put hunspell dictionaries (en_US.aff + en_US.dic) in <vault>\.te
 or point the DICPATH environment variable at a folder containing them.
 
 Licenses: LICENSE.txt (tephra, MIT); the embedded UI fonts are under LICENSE-IBMPlexSans.txt
-(SIL OFL 1.1) and LICENSE-DejaVu.txt.
+(SIL OFL 1.1) and LICENSE-DejaVu.txt. The libraries in the Mermaid plugin and their licenses are in
+plugins\mermaid\THIRD-PARTY.txt.

@@ -12,8 +12,8 @@ Obsidian's memory on a math-heavy note ([measurements](docs/performance.md)).
 
 - **Live preview** that shows the Markdown source only where the caret is, plus reading and source
   views, tabs and split panes.
-- **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots, charts and
-  [graphs of nodes and edges](docs/dot-graphs.md).
+- **Typeset math**, LaTeX snippets, numbered theorems and equations, function plots, charts,
+  [Mermaid diagrams](docs/mermaid.md), and [graphs of nodes and edges](docs/dot-graphs.md).
 - **Links and discovery:** backlinks, graph, outline, tags, bookmarks, and full-text search with
   Obsidian's query syntax.
 - **Everyday tools:** daily notes, templates, spell check, file recovery and PDF export.
@@ -114,6 +114,9 @@ It stands on these works:
   embedded for the editor's source-mode engine.
 - **[Typst](https://typst.app)** (with `typst-pdf`, `resvg`) — PDF export, run in a separate
   worker process.
+- **[merman](https://github.com/Latias94/merman)**, a version of [Mermaid](https://mermaid.js.org) in
+  Rust, and **[usvg](https://github.com/linebender/resvg)** — Mermaid diagrams. The licenses of
+  everything in that plugin are in [`THIRD-PARTY.txt`](plugins/mermaid/THIRD-PARTY.txt).
 - **[spellbook](https://crates.io/crates/spellbook)** with Hunspell dictionaries — spellcheck.
 - **[DejaVu fonts](https://dejavu-fonts.github.io)** (Bitstream Vera license) and
   **[IBM Plex Sans](https://github.com/IBM/plex)** (SIL Open Font License 1.1) — embedded into

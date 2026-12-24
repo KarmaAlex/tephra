@@ -26,7 +26,7 @@ block or callout it is asked to draw, the room for it, the theme's colours, its 
 numbering, the kinds of headings, callouts and formulas in a note, not their text. A plugin that takes part
 in typing also gets the text around the caret, or the whole note, when one of its triggers fires, and the
 files its settings name. Each call is
-limited to about half a second of work, 64 MiB of memory and an answer of 4 MiB. When a plugin
+limited to about half a second of work, 64 MiB of memory and an answer of 4 MiB, and `plugin.wasm` to 24 MiB. When a plugin
 breaks a limit or crashes, the block shows an error and the app carries on. A block that takes longer than
 a frame can wait is drawn on a thread and appears when it is ready.
 

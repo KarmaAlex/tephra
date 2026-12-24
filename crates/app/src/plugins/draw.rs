@@ -34,11 +34,12 @@ pub fn to_typst(prims: &[Prim], w: f32, h: f32) -> String {
             Prim::Text { x, y, text, size, color, align } => {
                 let (dx, al) = match align {
                     Align::Left => (*x, "left"),
-                    Align::Center => (x - 100.0, "center"),
-                    Align::Right => (x - 200.0, "right"),
+                    Align::Center => (x - 1000.0, "center"),
+                    Align::Right => (x - 2000.0, "right"),
                 };
-                let bw = if *align == Align::Left { "auto" } else { "200pt" };
-                s += &format!("  place(dx: {dx:.1}pt, dy: {y:.1}pt, box(width: {bw}, align({al}, text(size: {size:.1}pt, fill: {}, \"{}\"))))\n", c(color), esc(text));
+                // wide enough for any line; `lh_` gives it the height that `canvas_of` does
+                let bw = if *align == Align::Left { "auto" } else { "2000pt" };
+                s += &format!("  place(dx: {dx:.1}pt, dy: {y:.1}pt, box(width: {bw}, align({al}, text(size: {size:.1}pt, ..lh_(1.3), fill: {}, \"{}\"))))\n", c(color), esc(text));
             }
             Prim::Path { pts, color, width, dash } => {
                 if pts.len() < 2 {

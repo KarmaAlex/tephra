@@ -16,7 +16,7 @@ DIST_TARGET := $(patsubst debian,deb,$(HOST_OS))
 BUNDLES := crates/app/assets/mathjax-svg.js plugins/latex-suite/cm6-headless.js
 
 .DEFAULT_GOAL := build
-.PHONY: help build plugins themes bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
+.PHONY: help build plugins notices themes bundles mathjax-bundle cm6-bundle test test-all export-check ui-smoke \
         dist arch deb windows clean-dist \
         perf perf-obsidian
 
@@ -29,6 +29,9 @@ build: $(BUNDLES) plugins themes ## release build of the app, its plugins and th
 
 plugins: $(BUNDLES) ## the WebAssembly plugins in plugins/  -> target/release/plugins/
 	tools/build-plugins.sh
+
+notices:         ## (re)write the licenses of the libraries in the Mermaid plugin (needs Python)
+	tools/third-party-notices.py mermaid
 
 themes:          ## the bundled themes  -> target/release/themes/
 	rm -rf target/release/themes
@@ -54,7 +57,7 @@ export-check: $(BUNDLES) ## every fixture note converts to Typst and compiles to
 	cargo test --release -p tephra fixture_notes_export -- --ignored --nocapture
 
 ui-smoke: build  ## scripted UI tests (need a display; windows open briefly)
-	for t in smoke layout sidebars reflow overscroll bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer plugins recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find rename deletekey plots dot logging touch resize; do tests/ui/$$t.sh || exit 1; done
+	for t in smoke layout sidebars reflow overscroll bars links watcher idle snippets assist academic algenter alglines search tasks hotkeys panes sync toolbar pdf daily composer plugins recovery preview graph theme settings files filelist focus toolbar-layout move openfile firstline caret emptyfolder fonts vaults mathpreview sort hblocks workspace find rename deletekey plots dot mermaid logging touch resize; do tests/ui/$$t.sh || exit 1; done
 
 # --- packages (all land in dist/) -------------------------------------------------------------------
 # Each package is built on the system it is for. CI builds all three (.github/workflows/packages.yml).

@@ -57,7 +57,8 @@ crates/app     tephra — the GPUI app
 crates/plugin-api   tephra-plugin-api — the interface between the app and WebAssembly plugins
 plugins/       external plugins that ship with the app, one crate each: charts,
                dot-graphs (DOT parser; stress, layered, circular and radial layouts; label placement),
-               academic-notes (callout types, numbering, pseudocode parser), plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares) and
+               academic-notes (callout types, numbering, pseudocode parser), plots (LaTeX expression parser and evaluator, adaptive sampling, marching squares),
+               mermaid (parsing and layout by the `merman` crate; turns its shapes or SVG into figures) and
                latex-suite (snippets; runs the user's JavaScript in its own QuickJS)
 tools/build-plugins.sh   builds them into target/release/plugins/
 tools/js-bundles   builds the embedded MathJax-SVG and headless-CM6 bundles (Node, esbuild)

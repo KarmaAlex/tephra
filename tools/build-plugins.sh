@@ -10,5 +10,7 @@ for manifest in plugins/*/plugin.json; do
     cargo build --locked --profile plugin --target wasm32-unknown-unknown -p "tephra-$id"
     mkdir -p "$OUT/$id"
     cp "$manifest" "$OUT/$id/"
+    notices="plugins/$id/THIRD-PARTY.txt"
+    [ ! -f "$notices" ] || cp "$notices" "$OUT/$id/"
     cp "target/wasm32-unknown-unknown/plugin/tephra_${id//-/_}.wasm" "$OUT/$id/plugin.wasm"
 done
