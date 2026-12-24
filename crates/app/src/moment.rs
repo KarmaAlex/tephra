@@ -24,6 +24,12 @@ fn ordinal(n: u32) -> String {
     format!("{n}{suffix}")
 }
 
+/// Year and number of moment's locale week (en): it starts on Sunday, and week 1 holds January 1.
+fn locale_week(d: &NaiveDateTime) -> (i32, u32) {
+    let saturday = d.date() + chrono::Days::new(6 - u64::from(d.weekday().num_days_from_sunday()));
+    (saturday.year(), saturday.ordinal0() / 7 + 1)
+}
+
 fn token(t: &str, d: &NaiveDateTime) -> String {
     let wd = d.weekday().num_days_from_sunday() as usize;
     let h12 = match d.hour() % 12 {
@@ -48,10 +54,12 @@ fn token(t: &str, d: &NaiveDateTime) -> String {
         "dd" => DAYS[wd][..2].to_string(),
         "d" | "e" => wd.to_string(),
         "E" => d.weekday().number_from_monday().to_string(),
-        // ISO week (moment's W) and locale week (w; en: weeks start on Sunday)
-        "WW" | "ww" => format!("{:02}", if t == "WW" { d.iso_week().week() } else { (d.ordinal() + 6 - d.weekday().num_days_from_sunday()) / 7 + 1 }),
-        "W" | "w" => (if t == "W" { d.iso_week().week() } else { (d.ordinal() + 6 - d.weekday().num_days_from_sunday()) / 7 + 1 }).to_string(),
-        "GGGG" | "gggg" => format!("{:04}", d.iso_week().year()),
+        "WW" => format!("{:02}", d.iso_week().week()),
+        "W" => d.iso_week().week().to_string(),
+        "GGGG" => format!("{:04}", d.iso_week().year()),
+        "ww" => format!("{:02}", locale_week(d).1),
+        "w" => locale_week(d).1.to_string(),
+        "gggg" => format!("{:04}", locale_week(d).0),
         "HH" => format!("{:02}", d.hour()),
         "H" => d.hour().to_string(),
         "hh" => format!("{h12:02}"),
