@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/KarmaAlex/tephra/compare/v0.7.0...v0.8.0) - 2026-12-24
+
+### Added
+
+- draw graphs of nodes and edges from DOT blocks
+- report snippet functions that fail
+- make LaTeX snippets a WebAssembly plugin
+- make Academic Notes a WebAssembly plugin
+- make Plots a WebAssembly plugin
+- load WebAssembly plugins, and make Charts the first one
+
+### Fixed
+
+- keep the note drawn after scrolling far past its top
+
+### Other
+
+- Merge branch 'main' into fix/blank-after-scroll
+
 ## [0.7.0](https://github.com/KarmaAlex/tephra/compare/v0.6.0...v0.7.0) - 2026-12-23
 
 ### Added
