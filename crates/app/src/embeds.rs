@@ -86,7 +86,7 @@ impl Vault {
     }
 
     /// Saves pasted image bytes as `<attachments>/Pasted image YYYYMMDDHHmmss.png`
-    /// (Obsidian's naming) and returns the file name to embed.
+    /// (Obsidian's naming) and returns the link to embed.
     pub fn save_pasted_image(&mut self, bytes: &[u8], is_png: bool, note: &Path, setting: Option<&str>) -> io::Result<String> {
         let png = if is_png {
             bytes.to_vec()
@@ -105,11 +105,11 @@ impl Vault {
             n += 1;
         }
         self.write_new(&dir, &name, &png)?;
-        Ok(name)
+        Ok(self.link_to(&dir.join(name), note))
     }
 
     /// Copies a dropped file into the attachment folder (keeping its name; ` 1`, ` 2`…
-    /// appended if taken) and returns the name to embed. Never overwrites.
+    /// appended if taken) and returns the link to embed. Never overwrites.
     pub fn import_file(&mut self, src: &Path, note: &Path, setting: Option<&str>) -> io::Result<String> {
         let dir = self.attachments(setting, note)?;
         let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
@@ -117,12 +117,18 @@ impl Vault {
         let mut name = src.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
         let mut n = 1;
         while dir.join(&name).exists() {
-            name = format!("{stem} {n}.{ext}");
+            name = if ext.is_empty() { format!("{stem} {n}") } else { format!("{stem} {n}.{ext}") };
             n += 1;
         }
         let bytes = std::fs::read(src)?;
         self.write_new(&dir, &name, &bytes)?;
-        Ok(name)
+        Ok(self.link_to(&dir.join(name), note))
+    }
+
+    /// The text that embeds `file` in `note`: its name, with folders where the name alone means
+    /// another file.
+    fn link_to(&self, file: &Path, note: &Path) -> String {
+        self.index.shortest_link(&self.relative(file), &self.relative(note))
     }
 }
 
