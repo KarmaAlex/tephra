@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0](https://github.com/KarmaAlex/tephra/compare/v0.9.0...v0.10.0) - 2026-12-24
+
+### Added
+
+- add, edit, import and export the environments of Academic Notes
+- report snippet functions that fail
+- make LaTeX snippets a WebAssembly plugin
+- make Academic Notes a WebAssembly plugin
+- make Plots a WebAssembly plugin
+- load WebAssembly plugins, and make Charts the first one
+- draw graphs of nodes and edges from DOT blocks
+- draw Mermaid diagrams
+
+### Fixed
+
+- clearer and more consistent wording across the app
+- clearer wording in the settings of Academic Notes
+- keep the settings open when Enter is pressed in a text box
+
 ## [0.9.0](https://github.com/KarmaAlex/tephra/compare/v0.8.0...v0.9.0) - 2026-12-24
 
 ### Added
