@@ -507,7 +507,7 @@ impl CodeBlockRenderer for Block {
 
     fn export_typst(&self, code: &str, _md: &dyn Fn(&str) -> String) -> Option<String> {
         // drawn as the editor draws it in a full-width pane, 1 pt per pixel, then scaled to the
-        // PDF's column at its text size (`u_`: a reading-view pixel)
+        // PDF's column at its text size (`u_`: a reading-view pixel), or to a page when it is taller
         let colors = Colors { text: Rgba(0x22, 0x22, 0x22, 1.0), muted: Rgba(0x5c, 0x5c, 0x5c, 1.0), line: Rgba(0xe0, 0xe0, 0xe0, 1.0), background: Rgba(255, 255, 255, 1.0) };
         let answer = self.blocks.answer(self.language, code, READING_WIDTH, colors);
         let (f, prims) = match answer.as_ref().as_ref().ok()? {
@@ -517,9 +517,10 @@ impl CodeBlockRenderer for Block {
         let drawing = to_typst(prims, f.width, f.height);
         let drawing = if f.frame { format!("box(stroke: 0.5pt + luma(200), {drawing})") } else { drawing };
         Some(format!(
-            "#block(width: 100%, inset: (y: 8 * u_), align(center, layout(size => scale(calc.min(size.width, {READING_WIDTH} * u_) * {:.3} / {:.1}pt * 100%, origin: top + left, reflow: true, {drawing}))))",
+            "#block(width: 100%, inset: (y: 8 * u_), align(center, layout(size => scale(calc.min(calc.min(size.width, {READING_WIDTH} * u_) * {:.3} / {:.1}pt, size.height / {:.1}pt) * 100%, origin: top + left, reflow: true, {drawing}))))",
             f.width / READING_WIDTH,
-            f.width
+            f.width,
+            f.height
         ))
     }
 }
