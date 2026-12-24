@@ -48,7 +48,7 @@ pub fn target(text: &str, caret: usize, fresh_id: &str) -> Option<Target> {
     let ix = blocks.iter().position(|b| b.range.start <= caret && caret <= b.range.end && b.kind != BlockKind::Blank)?;
     let b = &blocks[ix];
     match b.kind {
-        BlockKind::Heading { .. } => return Some(Target::Heading(text[b.content.clone()].trim().to_string())),
+        BlockKind::Heading { .. } => return Some(Target::Heading(tephra_core::links::heading_for_link(&text[b.content.clone()]))),
         BlockKind::Frontmatter | BlockKind::Blank | BlockKind::Rule => return None,
         _ => {}
     }
@@ -151,5 +151,22 @@ mod tests {
         assert_eq!(id.len(), 6);
         assert!(id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
         assert_ne!(new_id(42), new_id(43));
+    }
+
+    #[test]
+    fn ids_of_every_kind_of_block() {
+        let new = |t: &str, at: &str| match target(t, t.find(at).unwrap(), "id") {
+            Some(Target::Block { insert: Some((o, s)), .. }) => format!("{}{s}{}", &t[..o], &t[o..]),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(new("| a |\n|---|\n| b |\n\nx", "b"), "| a |\n|---|\n| b |\n^id\n\nx");
+        assert_eq!(new("```\ncode ^no\n```", "code"), "```\ncode ^no\n```\n^id", "code isn't an id");
+        assert_eq!(new("- a\n- b", "a"), "- a ^id\n- b");
+        assert_eq!(new("last è", "è"), "last è ^id");
+        assert_eq!(target("## A: b|c #d", 4, "id"), Some(Target::Heading("A b c d".into())));
+        for (t, at) in [("---\na: 1\n---\nx", 5), ("a\n\n---\n", 4), ("", 0), ("a\n\n\nb", 3)] {
+            assert_eq!(target(t, at, "id"), None, "{t:?}");
+        }
+        assert_eq!(target("x^2 is not an id: a^b", 0, "id"), Some(Target::Block { id: "id".into(), insert: Some((21, " ^id".into())) }));
     }
 }

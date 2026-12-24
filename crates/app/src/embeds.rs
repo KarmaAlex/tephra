@@ -86,7 +86,7 @@ impl Vault {
     }
 
     /// Saves pasted image bytes as `<attachments>/Pasted image YYYYMMDDHHmmss.png`
-    /// (Obsidian's naming) and returns the file name to embed.
+    /// (Obsidian's naming) and returns the link to embed.
     pub fn save_pasted_image(&mut self, bytes: &[u8], is_png: bool, note: &Path, setting: Option<&str>) -> io::Result<String> {
         let png = if is_png {
             bytes.to_vec()
@@ -105,11 +105,11 @@ impl Vault {
             n += 1;
         }
         self.write_new(&dir, &name, &png)?;
-        Ok(name)
+        Ok(self.link_to(&dir.join(name), note))
     }
 
     /// Copies a dropped file into the attachment folder (keeping its name; ` 1`, ` 2`…
-    /// appended if taken) and returns the name to embed. Never overwrites.
+    /// appended if taken) and returns the link to embed. Never overwrites.
     pub fn import_file(&mut self, src: &Path, note: &Path, setting: Option<&str>) -> io::Result<String> {
         let dir = self.attachments(setting, note)?;
         let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
@@ -117,12 +117,18 @@ impl Vault {
         let mut name = src.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
         let mut n = 1;
         while dir.join(&name).exists() {
-            name = format!("{stem} {n}.{ext}");
+            name = if ext.is_empty() { format!("{stem} {n}") } else { format!("{stem} {n}.{ext}") };
             n += 1;
         }
         let bytes = std::fs::read(src)?;
         self.write_new(&dir, &name, &bytes)?;
-        Ok(name)
+        Ok(self.link_to(&dir.join(name), note))
+    }
+
+    /// The text that embeds `file` in `note`: its name, with folders where the name alone means
+    /// another file.
+    fn link_to(&self, file: &Path, note: &Path) -> String {
+        self.index.shortest_link(&self.relative(file), &self.relative(note))
     }
 }
 
@@ -201,5 +207,35 @@ mod tests {
         assert_eq!(v.attachment_dir("Images/Pasted/", &note), root.join("Images/Pasted"));
         assert_eq!(v.attachment_dir("../out", &note), root, "never outside the vault");
         assert_eq!(v.attachment_dir("./", Path::new("/elsewhere/n.md")), root, "a note outside the vault");
+    }
+
+    #[test]
+    fn dropped_files_keep_their_name_and_embed_themselves() {
+        let root = std::env::temp_dir().join(format!("tephra-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["v/Img", "v/Notes", "out"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("v/plan.png"), "the one in the vault folder").unwrap();
+        for f in ["plan.png", "LICENSE", "a.tar.gz"] {
+            std::fs::write(root.join("out").join(f), f).unwrap();
+        }
+        let mut v = Vault::open(root.join("v"));
+        let note = root.join("v/Notes/n.md");
+        let mut import = |f: &str| {
+            let link = v.import_file(&root.join("out").join(f), &note, Some("Img")).unwrap();
+            let to = v.resolve(&link, &note).unwrap_or_else(|| panic!("{link}"));
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), f, "{link} is the file that was dropped");
+            link
+        };
+        assert_eq!(import("plan.png"), "Img/plan.png", "the name alone is another picture");
+        assert_eq!(import("plan.png"), "plan 1.png");
+        assert_eq!((import("a.tar.gz"), import("a.tar.gz")), ("a.tar.gz".into(), "a.tar 1.gz".into()));
+        for name in ["LICENSE", "LICENSE 1"] {
+            v.import_file(&root.join("out/LICENSE"), &note, Some("Img")).unwrap();
+            assert!(root.join("v/Img").join(name).is_file(), "{name}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join("v/plan.png")).unwrap(), "the one in the vault folder");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

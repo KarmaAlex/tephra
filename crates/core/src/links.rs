@@ -1,7 +1,92 @@
 //! Obsidian link resolution (shortest-unique-path rule). Validated by the 16 hidden tests of
 //! bench task t1 (moved here from the reference solution) plus the fixture embed test.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+
+/// A wikilink's text without its `|alias`. In a table cell the pipe is escaped: `[[Note\|alias]]`.
+pub fn without_alias(t: &str) -> &str {
+    t.split_once('|').map_or(t, |(t, _)| t.strip_suffix('\\').unwrap_or(t))
+}
+
+/// A heading as the `#…` part of a link: without the characters that mean something there.
+pub fn heading_for_link(heading: &str) -> String {
+    let mut s = heading.to_string();
+    for mark in ["%%", "[[", "]]", "#", "|", "^", ":", "\\"] {
+        s = s.replace(mark, " ");
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What two spellings of a heading have in common: Obsidian ignores case and punctuation.
+fn heading_key(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_ascii_punctuation() && !matches!(c, '-' | '_' | '\'') { ' ' } else { c }).collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Which of a note's `headings` (level and text, in order) the `#…` part of a link means.
+/// `A#B` is the heading B under A, or any B when there is none.
+pub fn find_heading(headings: &[(u8, &str)], sub: &str) -> Option<usize> {
+    let keys: Vec<String> = headings.iter().map(|h| heading_key(h.1)).collect();
+    let is = |i: usize, want: &str| if want.is_empty() { false } else { keys[i] == want };
+    let whole = heading_key(sub);
+    if let Some(i) = (0..keys.len()).find(|&i| is(i, &whole)) {
+        return Some(i);
+    }
+    let parts: Vec<String> = sub.split('#').map(heading_key).filter(|p| !p.is_empty()).collect();
+    let (last, above) = parts.split_last()?;
+    let under = |i: usize| {
+        let (mut level, mut wanted) = (headings[i].0, above.iter().rev().peekable());
+        for j in (0..i).rev() {
+            if headings[j].0 < level {
+                level = headings[j].0;
+                if wanted.peek().is_some_and(|w| is(j, w)) {
+                    wanted.next();
+                }
+            }
+        }
+        wanted.peek().is_none()
+    };
+    let same = || (0..keys.len()).filter(|&i| is(i, last));
+    same().find(|&i| under(i)).or_else(|| same().next())
+}
+
+/// Decodes `%20` and the like in the address of a Markdown link to a file. An address that
+/// isn't valid once decoded stays as written.
+pub fn decode_address(url: &str) -> Cow<'_, str> {
+    if !url.contains('%') {
+        return url.into();
+    }
+    let b = url.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16)).map(|d| d as u8);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(h << 4 | l);
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_or(url.into(), Cow::Owned)
+}
+
+/// A file's path as the address of a Markdown link; [`decode_address`] gives the path back.
+pub fn encode_address(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            ' ' | '%' | '(' | ')' | '<' | '>' | '#' | '\\' => out.push_str(&format!("%{:02X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 /// The path part of a link: wrapper, `|alias` and `#subpath` removed, trimmed. None if empty.
 pub fn link_path(link: &str) -> Option<&str> {
@@ -14,9 +99,44 @@ pub fn link_path(link: &str) -> Option<&str> {
     if let Some(s) = t.strip_prefix("[[") {
         t = s.strip_suffix("]]").unwrap_or(s);
     }
-    let t = t.split('|').next().unwrap_or("");
+    let t = without_alias(t);
     let t = t.split('#').next().unwrap_or("").trim();
     (!t.is_empty()).then_some(t)
+}
+
+/// The vault path of a link that says where it starts: `./` and `../` from the folder `dir`,
+/// `/` from the vault folder. None for other links; `Some(None)` outside the vault.
+fn anchored(t: &str, dir: &str) -> Option<Option<String>> {
+    if let Some(rest) = t.strip_prefix('/') {
+        return Some(Some(rest.to_string()));
+    }
+    if !t.starts_with("./") && !t.starts_with("../") {
+        return None;
+    }
+    let mut parts: Vec<&str> = dir.split('/').filter(|c| !c.is_empty()).collect();
+    for c in t.split('/') {
+        match c {
+            "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Some(None);
+                }
+            }
+            c => parts.push(c),
+        }
+    }
+    Some(Some(parts.join("/")))
+}
+
+/// Where a note for a link that leads nowhere is created (a vault path): in the vault folder,
+/// unless the link says where. None if that isn't a place for a note.
+pub fn new_note_path(link: &str, from: &str) -> Option<String> {
+    let t = link_path(link)?;
+    let t = anchored(t, dir_of(from)).unwrap_or_else(|| Some(t.to_string()))?;
+    if t.split('/').any(|c| c.trim().is_empty() || c.starts_with('.')) {
+        return None;
+    }
+    Some(if crate::index::is_note(&t) { t } else { format!("{t}.md") })
 }
 
 fn dir_of(p: &str) -> &str {
@@ -54,20 +174,40 @@ impl Resolver {
     pub fn remove(&mut self, f: &str) {
         let l = f.to_lowercase();
         let name = l.rsplit('/').next().unwrap_or(&l).to_string();
-        self.exact.remove(&l);
+        let mut left = None;
         if let Some(v) = self.by_name.get_mut(&name) {
             v.retain(|x| x != f);
+            left = v.iter().find(|x| x.to_lowercase() == l).cloned();
         }
+        // a name that differs only in case may still be there
+        match left {
+            Some(other) => self.exact.insert(l, other),
+            None => self.exact.remove(&l),
+        };
     }
 
     /// Resolves a link (`![[x]]`, `[[x|alias]]`, `x#heading`, or a bare target) from the note at `from`.
     pub fn resolve(&self, link: &str, from: &str) -> Option<String> {
         let t = link_path(link)?;
+        let place = anchored(t, dir_of(from));
+        let (t, only_there) = match &place {
+            Some(p) => (p.as_deref()?, true),
+            None => (t, false),
+        };
         let last = t.rsplit('/').next().unwrap_or(t);
-        let target = if last.contains('.') { t.to_string() } else { format!("{t}.md") };
+        // what follows a dot may be an extension (`a.png`) or part of a note's name (`v1.2`)
+        let as_written = last.contains('.').then(|| self.find(t, only_there, from)).flatten();
+        as_written.or_else(|| self.find(&format!("{t}.md"), only_there, from))
+    }
+
+    /// The file `target` (with its extension) means from `from`; `only_there`: it is a whole path.
+    fn find(&self, target: &str, only_there: bool, from: &str) -> Option<String> {
         let tl = target.to_lowercase();
         if let Some(f) = self.exact.get(&tl) {
             return Some(f.clone());
+        }
+        if only_there {
+            return None;
         }
         let name = tl.rsplit('/').next().unwrap_or(&tl);
         let suffix = format!("/{tl}");
@@ -143,5 +283,92 @@ mod tests {
         assert_eq!(r.shortest_link("B/C/dup.md", "Index.md", false), "C/dup");
         assert_eq!(r.shortest_link("B/C/dup.md", "B/C/x.md", false), "dup");
         assert_eq!(r.shortest_link("Images/Pasted image 20250101.png", "Index.md", true), "Pasted image 20250101.png");
+    }
+
+    #[test]
+    fn a_dot_in_a_note_name_is_not_an_extension() {
+        let files = &["Web/Node.js.md", "Plans/v1.2 plan.md", "Data/table.csv", "Img/shot.png", "Img/shot.png.md"];
+        let to = |l: &str| resolve_link(l, files, "Index.md");
+        assert_eq!(to("[[Node.js]]").as_deref(), Some("Web/Node.js.md"));
+        assert_eq!(to("[[v1.2 plan#Goals|plan]]").as_deref(), Some("Plans/v1.2 plan.md"));
+        assert_eq!(to("[[Plans/v1.2 plan.md]]").as_deref(), Some("Plans/v1.2 plan.md"));
+        assert_eq!(to("[[table.csv]]").as_deref(), Some("Data/table.csv"));
+        assert_eq!(to("[[shot.png]]").as_deref(), Some("Img/shot.png"), "the file with exactly that name wins");
+        assert_eq!(to("[[Node.ts]]"), None);
+        assert_eq!(Resolver::new(files.iter().copied()).shortest_link("Web/Node.js.md", "Index.md", false), "Node.js");
+    }
+
+    #[test]
+    fn relative_and_absolute_paths() {
+        let to = |l: &str, from: &str| resolve_link(l, FILES, from);
+        assert_eq!(to("../dup.md", "B/C/x.md").as_deref(), Some("B/dup.md"));
+        assert_eq!(to("./dup.md", "B/C/x.md").as_deref(), Some("B/C/dup.md"));
+        assert_eq!(to("../../A/dup", "B/C/x.md").as_deref(), Some("A/dup.md"));
+        assert_eq!(to("./dup", "Index.md"), None, "only that folder is meant");
+        assert_eq!(to("../../../Index", "B/C/x.md"), None, "outside the vault");
+        assert_eq!(to("/Index", "Notes/x.md").as_deref(), Some("Index.md"));
+        assert_eq!(to("/dup", "A/x.md"), None, "a path from the vault folder");
+    }
+
+    #[test]
+    fn a_pipe_escaped_for_a_table_ends_the_path() {
+        assert_eq!(super::link_path("[[Graphs\\|alias]]"), Some("Graphs"));
+        assert_eq!(super::link_path("![[Pasted image 20250101.png\\|200]]"), Some("Pasted image 20250101.png"));
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case() {
+        let mut r = Resolver::new(["note.md"]);
+        r.add("Note.md"); // a case-only rename seen as "created", then "removed"
+        r.remove("note.md");
+        assert_eq!(r.resolve("note", "x.md").as_deref(), Some("Note.md"));
+        let mut r = Resolver::new(["note.md", "Note.md"]);
+        r.remove("Note.md");
+        assert_eq!(r.resolve("Note", "x.md").as_deref(), Some("note.md"), "the other file is still there");
+        r.remove("note.md");
+        assert_eq!(r.resolve("note", "x.md"), None);
+    }
+
+    #[test]
+    fn a_removed_file_gives_way_to_the_next_candidate() {
+        let mut r = Resolver::new(FILES.iter().copied());
+        r.remove("A/dup.md");
+        assert_eq!(r.resolve("dup", "Index.md").as_deref(), Some("B/dup.md"));
+    }
+
+    #[test]
+    fn where_a_missing_note_is_created() {
+        let at = |l: &str| super::new_note_path(l, "A/B/n.md");
+        assert_eq!(at("[[New]]").as_deref(), Some("New.md"));
+        assert_eq!(at("[[Sub/New#Part|x]]").as_deref(), Some("Sub/New.md"));
+        assert_eq!(at("New.md").as_deref(), Some("New.md"));
+        assert_eq!(at("[[v1.2]]").as_deref(), Some("v1.2.md"), "still a note");
+        assert_eq!(at("./New").as_deref(), Some("A/B/New.md"));
+        assert_eq!(at("../New").as_deref(), Some("A/New.md"));
+        assert_eq!(at("/New").as_deref(), Some("New.md"));
+        for bad in ["../../../New", "a/../b", "a//b", "a/", "[[#x]]", ".hidden", ".obsidian/x"] {
+            assert_eq!(at(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn headings_are_found_as_obsidian_writes_them() {
+        use super::{find_heading, heading_for_link};
+        let hs = [(1, "Chapter 1: Trees"), (2, "Proof"), (1, "Chapter 2"), (2, "Notes"), (3, "Proof"), (2, "C# and `F#`"), (2, "A [[Link|x]] **b**"), (2, "Caffè, è?"), (2, "well-known")];
+        let find = |s: &str| find_heading(&hs, s);
+        assert_eq!(find("Chapter 1 Trees"), Some(0));
+        assert_eq!(find("chapter 1: trees"), Some(0));
+        assert_eq!((find("Proof"), find("Chapter 2#Proof"), find("Chapter 2#Notes#Proof")), (Some(1), Some(4), Some(4)));
+        assert_eq!((find("Gone#Proof"), find("Chapter 1#Notes")), (Some(1), Some(3)), "the last part counts most");
+        assert_eq!(find("caffè è"), Some(7));
+        for none in ["", "#", "Chapter", "well known", "?"] {
+            assert_eq!(find(none), None, "{none:?}");
+        }
+        // the link to any heading leads back to it
+        for (i, h) in [(0, hs[0]), (5, hs[5]), (6, hs[6]), (7, hs[7]), (8, hs[8])] {
+            let link = heading_for_link(h.1);
+            assert!(!link.contains(['#', '|', '[', ']', '^']), "{link}");
+            assert_eq!(find(&link), Some(i), "{link}");
+        }
     }
 }

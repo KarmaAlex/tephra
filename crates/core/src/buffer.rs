@@ -227,6 +227,7 @@ impl Document {
         if range.is_empty() && text.is_empty() {
             return;
         }
+        let sel_before = self.sel;
         let removed = self.slice(range.clone());
         self.apply(range.start, &removed, text);
         let shift = |p: usize| {
@@ -248,7 +249,7 @@ impl Document {
             }
             None => {
                 let now = Instant::now();
-                self.undo.push(Transaction { changes: vec![change], sel_before: self.sel, sel_after: self.sel, kind: EditKind::Other, last_time: now });
+                self.undo.push(Transaction { changes: vec![change], sel_before, sel_after: self.sel, kind: EditKind::Other, last_time: now });
             }
         }
     }
@@ -694,5 +695,121 @@ mod tests {
         let mut s = "ünïcodé x".to_string();
         s.replace_range(r, &t);
         assert_eq!(s, "ünïcodé yx");
+    }
+
+    /// Offsets of the lines as the Markdown parser sees them.
+    #[test]
+    fn only_line_feeds_end_a_line() {
+        for sep in ["\u{2028}", "\u{2029}", "\u{85}", "\u{b}", "\u{c}", "\r"] {
+            let text = format!("a{sep}è\nb");
+            let d = Document::new(&text);
+            assert_eq!(d.line_count(), 2, "{sep:?}");
+            assert_eq!(d.line_text(0), format!("a{sep}è"));
+            assert_eq!((d.line_of(text.len()), d.line_start(1)), (1, text.len() - 1));
+            let mut at = 0;
+            while at < d.len() {
+                let next = d.next_grapheme(at);
+                assert!(next > at && text.is_char_boundary(next), "{sep:?}: {at} -> {next}");
+                at = next;
+            }
+        }
+    }
+
+    #[test]
+    fn a_joined_change_without_history_undoes_to_the_old_selection() {
+        let mut d = Document::new("ab");
+        d.set_selection(Selection::caret(2));
+        d.replace_joined(0..0, "xyz");
+        assert_eq!(d.selection(), Selection::caret(5));
+        assert!(d.undo());
+        assert_eq!((d.text().as_str(), d.selection()), ("ab", Selection::caret(2)));
+    }
+
+    #[test]
+    fn graphemes_are_single_steps() {
+        let s = "e\u{301}👨‍👩‍👧🇮🇹\r\nx";
+        let d = Document::new(s);
+        let mut stops = vec![0];
+        while *stops.last().unwrap() < s.len() {
+            stops.push(d.next_grapheme(*stops.last().unwrap()));
+        }
+        assert_eq!(stops.windows(2).map(|w| &s[w[0]..w[1]]).collect::<Vec<_>>(), ["e\u{301}", "👨‍👩‍👧", "🇮🇹", "\r\n", "x"]);
+        let mut back = vec![s.len()];
+        while *back.last().unwrap() > 0 {
+            back.push(d.prev_grapheme(*back.last().unwrap()));
+        }
+        back.reverse();
+        assert_eq!(back, stops);
+    }
+
+    #[test]
+    fn edits_inside_a_character_are_moved_to_its_start() {
+        let mut d = Document::new("aè😀");
+        d.replace(2..2, "x", EditKind::Other);
+        assert_eq!(d.text(), "axè😀");
+        d.replace(0..usize::MAX, "", EditKind::Other);
+        assert!(d.is_empty());
+        assert!(d.undo() && d.undo());
+        assert_eq!(d.text(), "aè😀");
+    }
+
+    #[test]
+    fn deleting_groups_in_both_directions() {
+        let t = t0();
+        let mut d = Document::new("abcdef");
+        d.replace_at(5..6, "", EditKind::Delete, t);
+        d.replace_at(4..5, "", EditKind::Delete, t); // backspace
+        assert!(d.undo());
+        assert_eq!(d.text(), "abcdef");
+        d.replace_at(1..2, "", EditKind::Delete, t);
+        d.replace_at(1..2, "", EditKind::Delete, t); // the delete key
+        d.replace_at(1..1, "x", EditKind::Insert, t);
+        assert!(d.undo());
+        assert_eq!(d.text(), "adef", "typing is a step of its own");
+        assert!(d.undo());
+        assert_eq!(d.text(), "abcdef");
+    }
+
+    #[test]
+    fn saved_state_follows_undo_and_edits() {
+        let mut d = Document::new("a");
+        assert!(!d.is_dirty());
+        d.replace(1..1, "b", EditKind::Insert);
+        d.mark_saved();
+        assert!(!d.is_dirty());
+        d.undo();
+        assert!(d.is_dirty(), "the undone text isn't what was saved");
+        d.reset("other");
+        assert!(!d.is_dirty() && !d.can_undo() && !d.can_redo());
+    }
+
+    #[test]
+    fn utf16_offsets_count_surrogate_pairs() {
+        let d = Document::new("è😀b");
+        assert_eq!((d.offset_to_utf16(2), d.offset_to_utf16(6), d.len_utf16()), (1, 3, 4));
+        assert_eq!((d.utf16_to_offset(1), d.utf16_to_offset(3), d.utf16_to_offset(99)), (2, 6, 7));
+        assert_eq!(d.utf16_to_offset(2), 2, "inside a pair");
+    }
+
+    #[test]
+    fn remote_changes_inside_what_was_typed_drop_that_step() {
+        let mut d = Document::new("one two");
+        d.replace(0..3, "ONE", EditKind::Other);
+        d.replace(4..7, "TWO", EditKind::Other);
+        d.apply_remote(1..2, "è"); // inside "ONE", typed first
+        assert_eq!(d.text(), "OèE TWO");
+        assert!(d.undo());
+        assert_eq!(d.text(), "OèE two", "the newer step still undoes, at its new place");
+        assert!(!d.undo());
+        assert_eq!(d.text(), "OèE two");
+    }
+
+    #[test]
+    fn diff_never_splits_a_character() {
+        for (a, b) in [("è", "é"), ("aèb", "aéb"), ("😀", "😁"), ("aa", "aaa"), ("", "x"), ("abab", "ab"), ("è", ""), ("x\r\n", "x\n")] {
+            let (r, new) = Document::diff(a, b).unwrap();
+            assert_eq!(format!("{}{new}{}", &a[..r.start], &a[r.end..]), b);
+        }
+        assert_eq!(Document::diff("è", "è"), None);
     }
 }

@@ -1653,7 +1653,7 @@ mod tests {
         assert_eq!(c.children.len(), 3);
         assert!(matches!(c.children[1], ProjNode::Display { .. }));
         let p = proj(t, t.find("a^2").unwrap()); // caret in the callout: source, no split
-        assert!(matches!(p.blocks[0].node, ProjNode::Block(_)) || matches!(&p.blocks[0].node, ProjNode::Callout(c) if c.children.iter().all(|n| !matches!(n, ProjNode::Display { .. }))));
+        assert!(matches!(p.blocks[0].node, ProjNode::Block(_)));
     }
 
     #[test]
@@ -1780,5 +1780,101 @@ mod tests {
             assert_eq!(children.len(), 1, "caret outside the formula: {t:?}");
         }
         assert_eq!(quoted_tex("$$\n> x^2\n>  + y\n> $$"), "x^2\n+ y");
+    }
+
+    #[test]
+    fn html_formats_and_aligns() {
+        use tephra_core::markdown::parse_inline;
+        let hl = hsla(0.15, 1., 0.5, 0.4);
+        let format = |open: &str| html_format(open, &TextMark::default(), hl);
+        let m = TextMark::default;
+        for (open, want) in [("<u>", m().underline()), ("<strong>", m().bold()), ("<i>", m().italic()), ("<strike>", m().strikethrough()), ("<mark>", m().highlight(hl)), ("<span>", m())] {
+            assert_eq!(format(open), (want, None), "{open}");
+        }
+        let red = crate::css::parse_color("#f00");
+        assert!(red.is_some());
+        assert_eq!(format("<font color=\"#f00\">").1, red);
+        assert_eq!(format("<span style=\"color: #f00\">").1, red);
+        assert_eq!(format("<b style=\"background-color: #f00\">"), (m().bold().highlight(red.unwrap()), None));
+        let align = |t: &str| block_align(t, &(0..t.len()), &parse_inline(t, 0..t.len()));
+        assert_eq!(align("<center>a</center>"), Some(BlockAlign::Center));
+        assert_eq!(align("<p align=\"RIGHT\">a</p>  "), Some(BlockAlign::Right));
+        assert_eq!(align("<p style=\"text-align:justify\">a</p>"), Some(BlockAlign::Justify));
+        for t in ["<p align=\"left\">a</p>", "<center>a</center> b", "x <center>a</center>", "<u>a</u>", "a"] {
+            assert_eq!(align(t), None, "{t}");
+        }
+        assert_eq!(plain("a<b>c</b> *d* ==e=="), "ac d e");
+    }
+
+    #[test]
+    fn code_languages_by_their_usual_names() {
+        for (l, want) in [("C++", "cpp"), ("h", "c"), ("zsh", "bash"), ("PY", "python"), ("yml", "yaml"), ("json", "javascript"), ("rust", "rust")] {
+            assert_eq!(code_lang(l).as_deref(), Some(want), "{l}");
+        }
+        assert_eq!(code_lang(""), None);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_note_is_shown_as_written() {
+        for t in ["", "# not a heading\n**è**\r\n", "{}\n"] {
+            let p = project_plain(t, Selection::caret(0), 7);
+            assert_eq!((p.leaves.len(), p.leaves[0].1.len, p.version), (1, t.len(), 7));
+            for (i, _) in t.char_indices() {
+                assert_eq!((p.leaves[0].1.to_src(i), p.leaves[0].1.to_leaf(i)), (i, i));
+            }
+        }
+    }
+
+    /// Whatever the caret reveals, what is on screen leads back to the text it came from.
+    #[test]
+    fn positions_lead_back_to_the_text() {
+        let notes = [
+            "# Title *è* `c`\n\ntext **b _i_** ~~s~~ ==h== \\* #tag [[A|b]] [l](u) $x^2$ ^id",
+            "- a\n\t- [ ] tàsk\n1. [x] done\n\n---\n\n> quote\n> > deeper",
+            "> [!note] Title $y$\n> body\n> - item\n> \n> $$\n> z\n> $$\n\nafter",
+            "| a | **b** |\n|---|:-:|\n| è \\| x |  |\n",
+            "```rust\nfn a() {}\n\n```\n$$\nx\n$$\n%% note %%\n<u>under</u> H<sub>2</sub>O a<br>b",
+            "---\ntags: [a]\n---\n\n\n![[x.png]] ![a](b.png) https://x.org\n**open _marks `x",
+            "```\nnever closed\n",
+            "$$\nnever closed",
+            "\n\n\n",
+            "👩‍👩‍👧 *👍🏽* e\u{301}",
+        ];
+        let none = |_: &str| None;
+        for note in notes {
+            for text in [note.to_string(), note.replace('\n', "\r\n")] {
+                for mode in [ViewMode::LivePreview, ViewMode::Source, ViewMode::Reading] {
+                    let carets = text.char_indices().map(|c| c.0).filter(|&i| !text[..i].ends_with('\r')).chain([text.len()]);
+                    for caret in carets {
+                        let p = project(&ProjectionInput { text: &text, sel: Selection::caret(caret), mode, version: 0, palette: Palette { highlight: hsla(0.15, 1., 0.5, 0.4), strike_done: true }, resolve: &none, code_mode: &|_| CodeMode::Plain, link_label: &|_| None, key_base: 0 });
+                        let at = format!("{text:?} at {caret}, {mode:?}");
+                        assert!(p.leaves.windows(2).all(|w| w[0].1.src.start <= w[1].1.src.start), "leaves in order: {at}");
+                        for (k, m) in &p.leaves {
+                            assert_eq!(p.leaf(*k), Some(m), "{at}");
+                            let mut len = 0;
+                            for s in &m.segs {
+                                assert!(m.src.start <= s.src.start && s.src.end <= m.src.end && s.src.end <= text.len(), "{s:?} in {at}");
+                                assert!(text.is_char_boundary(s.src.start) && text.is_char_boundary(s.src.end), "{s:?} in {at}");
+                                assert!(s.kind != SegKind::Text || s.leaf.len() == s.src.len(), "{s:?} in {at}");
+                                assert_eq!(s.leaf.start, len, "no gaps: {s:?} in {at}");
+                                len = s.leaf.end;
+                            }
+                            assert_eq!(len, m.len, "{at}");
+                        }
+                        if let Some((k, i)) = p.locate(caret) {
+                            let m = p.leaf(k).unwrap();
+                            assert!(i <= m.len, "{at}");
+                            assert!(text.is_char_boundary(m.to_src(i)), "{at}");
+                            // what is under the caret is revealed, so typing goes where it shows
+                            if mode == ViewMode::Source {
+                                assert_eq!(m.to_src(i), caret, "{at}");
+                            }
+                        } else {
+                            assert!(p.leaves.is_empty(), "{at}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

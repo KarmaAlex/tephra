@@ -8,8 +8,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::links::{link_path, Resolver};
+use crate::links::{encode_address, link_path, without_alias, Resolver};
 use crate::markdown::callouts::{flatten, parse_quote};
+use crate::markdown::inline::is_web_address;
 use crate::markdown::{parse_blocks, parse_inline, BlockKind, Inline, InlineKind};
 use crate::search::{self, Expr, FileHit, SearchDoc};
 
@@ -96,28 +97,28 @@ pub fn parse_note(path: &str, text: &str) -> NoteMeta {
                         let open = if embed { 3 } else { 2 };
                         let body = n.range.start + open..n.range.end - 2;
                         let raw = &text[body.clone()];
-                        let path_len = raw.find(['#', '|']).unwrap_or(raw.len());
+                        let target = without_alias(raw);
                         m.links.push(LinkRef {
-                            target: raw.split('|').next().unwrap_or(raw).to_string(),
+                            target: target.to_string(),
                             embed,
                             markdown: false,
                             range: n.range.clone(),
-                            path_range: body.start..body.start + path_len,
+                            path_range: body.start..body.start + target.find('#').unwrap_or(target.len()),
                             line: line_of(text, n.range.start),
                             resolved: None,
                         });
                     }
                     InlineKind::Link | InlineKind::Image => {
                         let url = n.link_target(text);
-                        if !url.is_empty() && !url.contains("://") && !url.starts_with("mailto:") && !url.starts_with('#') {
-                            let start = n.inner.end + text[n.inner.end..n.range.end].find(url).unwrap_or(0);
-                            let decoded = url.replace("%20", " ");
+                        if !url.is_empty() && !is_web_address(&url) && !url.starts_with('#') {
+                            let at = n.address(text);
+                            let raw = &text[at.clone()];
                             m.links.push(LinkRef {
-                                target: decoded,
+                                target: url.into_owned(),
                                 embed: n.kind == InlineKind::Image,
                                 markdown: true,
                                 range: n.range.clone(),
-                                path_range: start..start + url.find('#').unwrap_or(url.len()),
+                                path_range: at.start..at.start + raw.find('#').unwrap_or(raw.len()),
                                 line: line_of(text, n.range.start),
                                 resolved: None,
                             });
@@ -519,13 +520,14 @@ impl VaultIndex {
 
     /// (Re)reads one existing file into the index; no resolution pass. Returns whether anything changed.
     fn load_file(&mut self, rel: &str) -> bool {
-        if self.files.insert(rel.to_string()) {
+        let new_file = self.files.insert(rel.to_string());
+        if new_file {
             self.resolver.add(rel);
         }
         if is_note(rel) {
             match std::fs::read_to_string(self.root.join(rel)) {
-                Ok(text) => self.put_note(rel, &text),
-                Err(_) => false,
+                Ok(text) => self.put_note(rel, &text) || new_file,
+                Err(_) => new_file,
             }
         } else {
             true
@@ -545,6 +547,27 @@ impl VaultIndex {
     /// each note's current path (`src`'s own edits under `src`).
     pub fn merge_plan(&self, src: &str, dst: &str) -> Vec<NoteEdit> {
         self.link_plan(&[(src.to_string(), dst.to_string())], true)
+    }
+
+    /// [`Self::rename_plan`] for the notes as they are on disk: those another app has changed
+    /// since they were indexed are read again first, or the edits would land in the wrong places.
+    pub fn current_rename_plan(&mut self, moves: &[(String, String)]) -> Vec<NoteEdit> {
+        let before = |p: &str| moves.iter().find(|(_, n)| n == p).map_or(p, |(o, _)| o).to_string();
+        let plan = self.rename_plan(moves);
+        if self.read_changed(plan.iter().map(|e| before(&e.note))) { self.rename_plan(moves) } else { plan }
+    }
+
+    /// [`Self::merge_plan`] for the notes as they are on disk, as [`Self::current_rename_plan`].
+    pub fn current_merge_plan(&mut self, src: &str, dst: &str) -> Vec<NoteEdit> {
+        let plan = self.merge_plan(src, dst);
+        if self.read_changed(plan.iter().map(|e| e.note.clone())) { self.merge_plan(src, dst) } else { plan }
+    }
+
+    /// Reads those of `notes` again whose text on disk isn't the indexed one; true if any.
+    fn read_changed(&mut self, notes: impl Iterator<Item = String>) -> bool {
+        let changed: Vec<String> = notes.filter(|n| std::fs::read_to_string(self.root.join(n)).ok().as_deref() != self.text(n)).collect();
+        self.refresh_batch(&changed);
+        !changed.is_empty()
     }
 
     fn link_plan(&self, moves: &[(String, String)], by_current_path: bool) -> Vec<NoteEdit> {
@@ -569,9 +592,9 @@ impl VaultIndex {
                     continue;
                 }
                 let old_path_text = link_path(&l.target).unwrap_or("");
-                let keep_ext = old_path_text.rsplit('/').next().is_some_and(|last| last.contains('.')) || !is_note(&want);
+                let keep_ext = is_note(old_path_text) || !is_note(&want);
                 let text = if l.markdown {
-                    want.replace(' ', "%20")
+                    encode_address(&want)
                 } else {
                     after.shortest_link(&want, &new_path, keep_ext)
                 };
@@ -738,5 +761,151 @@ mod tests {
         assert_eq!(cssclasses("---\ncssclass: old\n---\n"), ["old"]);
         assert!(cssclasses("# no frontmatter\ncssclasses: x").is_empty());
         assert!(cssclasses("---\ncssclasses: x\n").is_empty(), "unclosed");
+    }
+
+    /// The note `rel` after `plan`.
+    fn after(idx: &VaultIndex, plan: &[NoteEdit], rel: &str) -> String {
+        let text = idx.text(rel).unwrap();
+        plan.iter().find(|e| e.note == rel).map_or(text.to_string(), |e| apply_edits(text, &e.edits))
+    }
+
+    #[test]
+    fn links_in_table_cells_escape_their_pipe() {
+        let (root, idx) = vault(&[("A.md", "| a | b |\n|---|---|\n| [[B\\|x]] | ![[i.png\\|200]] |\n"), ("sub/B.md", ""), ("i.png", "")]);
+        let l = &idx.note("A.md").unwrap().links;
+        assert_eq!(l.iter().map(|l| (l.target.as_str(), l.resolved.as_deref())).collect::<Vec<_>>(), [("B", Some("sub/B.md")), ("i.png", Some("i.png"))]);
+        assert_eq!(idx.backlinks("sub/B.md").len(), 1);
+        let plan = idx.rename_plan(&[("sub/B.md".into(), "sub/C.md".into())]);
+        assert_eq!(after(&idx, &plan, "A.md"), "| a | b |\n|---|---|\n| [[C\\|x]] | ![[i.png\\|200]] |\n", "the pipe stays escaped");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn renaming_a_note_with_a_dot_in_its_name() {
+        let (root, idx) = vault(&[("A.md", "[[Node.js]] [[Node.js#Setup|js]] [[Node.js.md]]"), ("Node.js.md", "")]);
+        let to = |n: &str| after(&idx, &idx.rename_plan(&[("Node.js.md".into(), n.into())]), "A.md");
+        assert_eq!(to("Deno.md"), "[[Deno]] [[Deno#Setup|js]] [[Deno.md]]", "only a written .md stays");
+        assert_eq!(to("v1.2.md"), "[[v1.2]] [[v1.2#Setup|js]] [[v1.2.md]]");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn markdown_links_with_encoded_paths_and_parentheses() {
+        let text = "[a](My%20note.md) [b](Caff%C3%A8.md#Sez) [c](Copy%20(1).md) ![d](<my pic.png> \"title\") [e](100%.md) [f](https://x.y/a%20b)";
+        let (root, idx) = vault(&[("A.md", text), ("My note.md", ""), ("Caffè.md", ""), ("Copy (1).md", ""), ("my pic.png", ""), ("100%.md", "")]);
+        let l: Vec<_> = idx.note("A.md").unwrap().links.iter().map(|l| (l.target.as_str(), l.resolved.as_deref())).collect();
+        assert_eq!(l, [("My note.md", Some("My note.md")), ("Caffè.md#Sez", Some("Caffè.md")), ("Copy (1).md", Some("Copy (1).md")), ("my pic.png", Some("my pic.png")), ("100%.md", Some("100%.md"))]);
+        // the new address reads back as the new name
+        for new in ["Other note.md", "a) b.md", "50% (x).md", "sub/x y.md"] {
+            let moved = after(&idx, &idx.rename_plan(&[("My note.md".into(), new.into())]), "A.md");
+            assert_eq!(parse_note("A.md", &moved).links[0].target, new, "{moved}");
+            let moved = after(&idx, &idx.rename_plan(&[("Caffè.md".into(), new.into())]), "A.md");
+            assert_eq!(parse_note("A.md", &moved).links[1].target, format!("{new}#Sez"), "{moved}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn moving_a_folder_keeps_links_inside_and_into_it() {
+        let (root, idx) = vault(&[
+            ("P/A.md", "[[B]] [[P/B|b]] [r](../Out.md) ![[pic.png]]"),
+            ("P/B.md", "[[A#H]]"),
+            ("P/pic.png", ""),
+            ("Out.md", "[[P/A]] [m](P/B.md)"),
+        ]);
+        let moves: Vec<(String, String)> = ["A.md", "B.md", "pic.png"].iter().map(|f| (format!("P/{f}"), format!("Old/P2/{f}"))).collect();
+        let plan = idx.rename_plan(&moves);
+        let edited = |note: &str, old: &str| plan.iter().find(|e| e.note == note).map(|e| apply_edits(idx.text(old).unwrap(), &e.edits));
+        assert_eq!(edited("Old/P2/A.md", "P/A.md").as_deref(), Some("[[B]] [[B|b]] [r](Out.md) ![[pic.png]]"));
+        assert_eq!(edited("Old/P2/B.md", "P/B.md"), None, "the short link still works");
+        assert_eq!(edited("Out.md", "Out.md").as_deref(), Some("[[A]] [m](Old/P2/B.md)"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn case_only_renames_keep_their_links() {
+        let (root, mut idx) = vault(&[("A.md", "[[note]]"), ("note.md", "")]);
+        std::fs::rename(root.join("note.md"), root.join("tmp")).unwrap();
+        std::fs::rename(root.join("tmp"), root.join("Note.md")).unwrap();
+        idx.refresh_batch(&["Note.md".into(), "note.md".into()]);
+        // where the file system ignores case both names exist, and either is right
+        let to = idx.note("A.md").unwrap().links[0].resolved.clone();
+        assert!(to.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("note.md")), "{to:?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn links_in_code_math_and_comments_are_not_links() {
+        let m = parse_note("A.md", "`[[a]]` $[[b]]$ %%[[c]]%% \\[[d]] [[]] [[e\n]]\n```\n[[f]]\n```\n$$\n[[g]]\n$$\n[[h]]\n");
+        assert_eq!(m.links.iter().map(|l| l.target.as_str()).collect::<Vec<_>>(), ["h"]);
+        assert_eq!(m.links[0].line, 8);
+    }
+
+    #[test]
+    fn windows_line_endings_leave_no_trace_in_the_metadata() {
+        let m = parse_note("A.md", "---\r\ntags: [x]\r\n---\r\n# Title\r\n\r\ntext [[B]] #t\r\nx ^id\r\n> [!note] Head\r\n> body\r\n");
+        assert_eq!((m.headings[0].text.as_str(), m.links[0].target.as_str()), ("Title", "B"));
+        assert_eq!((m.tags, m.block_ids), (vec!["x".to_string(), "t".into()], vec![("id".to_string(), 6)]));
+        assert_eq!((m.callouts[0].title.as_str(), m.callouts[0].line, m.callouts[0].end_line), ("Head", 7, 8));
+    }
+
+    #[test]
+    fn folders_appear_and_disappear_as_a_whole() {
+        let (root, mut idx) = vault(&[("A.md", "[[In]] ![[p.png]]")]);
+        std::fs::create_dir_all(root.join("New/deep")).unwrap();
+        std::fs::create_dir_all(root.join("New/.git")).unwrap();
+        std::fs::write(root.join("New/deep/In.md"), "[[A]]").unwrap();
+        std::fs::write(root.join("New/p.png"), "").unwrap();
+        std::fs::write(root.join("New/.git/x.md"), "").unwrap();
+        idx.refresh_batch(&["New".into(), ".obsidian/app.json".into()]);
+        assert_eq!(idx.files().map(String::as_str).collect::<Vec<_>>(), ["A.md", "New/deep/In.md", "New/p.png"]);
+        assert!(idx.note("A.md").unwrap().links.iter().all(|l| l.resolved.is_some()));
+        assert_eq!(idx.backlinks("A.md").len(), 1);
+        std::fs::create_dir_all(root.join("Newer")).unwrap();
+        std::fs::write(root.join("Newer/B.md"), "").unwrap();
+        idx.refresh("Newer");
+        std::fs::remove_dir_all(root.join("New")).unwrap();
+        idx.refresh("New");
+        assert_eq!(idx.files().map(String::as_str).collect::<Vec<_>>(), ["A.md", "Newer/B.md"], "a folder with a longer name stays");
+        assert!(idx.backlinks("A.md").is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_note_that_is_not_text_can_still_be_linked() {
+        let (root, mut idx) = vault(&[("A.md", "[[Bin]] [[Bin2]]")]);
+        std::fs::write(root.join("Bin.md"), [0xff, 0xfe, 0]).unwrap();
+        idx.refresh("Bin.md");
+        assert_eq!(idx.note("A.md").unwrap().links[0].resolved.as_deref(), Some("Bin.md"));
+        assert!(idx.note("Bin.md").is_none());
+        std::fs::write(root.join("Bin2.md"), [0xff, 0xfe, 0]).unwrap();
+        assert_eq!(VaultIndex::build(&root).backlinks("Bin2.md").len(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn tags_merge_across_case_and_keep_unicode() {
+        let (root, idx) = vault(&[("A.md", "#Città #città/x #a-b_c, #1 #1a (#no) x#no"), ("B.md", "---\ntag: CITTÀ\n---\n")]);
+        let tags = idx.tags();
+        let get = |t: &str| tags.iter().find(|(n, _)| n.to_lowercase() == t).map(|t| t.1);
+        assert_eq!((get("città"), get("città/x"), get("a-b_c"), get("1a"), get("1")), (Some(2), Some(1), Some(1), Some(1), None));
+        assert_eq!(tags.len(), 4, "{tags:?}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plans_follow_what_another_app_just_wrote() {
+        let (root, mut idx) = vault(&[("A.md", "[[B]]"), ("sub/B.md", "[[B#x]]"), ("C.md", "[[B]]")]);
+        std::fs::write(root.join("A.md"), "è longer first line\n[[B|b]] [[B]]").unwrap();
+        std::fs::write(root.join("sub/B.md"), "é [[B#x]]").unwrap();
+        std::fs::remove_file(root.join("C.md")).unwrap();
+        let plan = idx.current_rename_plan(&[("sub/B.md".into(), "sub/D.md".into())]);
+        assert_eq!(plan.iter().map(|e| e.note.as_str()).collect::<Vec<_>>(), ["A.md", "sub/D.md"]);
+        assert_eq!(after(&idx, &plan, "A.md"), "è longer first line\n[[D|b]] [[D]]");
+        assert_eq!(apply_edits("é [[B#x]]", &plan[1].edits), "é [[D#x]]");
+        std::fs::write(root.join("A.md"), "[[B]]").unwrap();
+        let plan = idx.current_merge_plan("sub/B.md", "Dst.md");
+        assert_eq!(after(&idx, &plan, "A.md"), "[[Dst]]");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

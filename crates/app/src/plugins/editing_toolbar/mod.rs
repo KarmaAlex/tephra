@@ -435,7 +435,7 @@ fn apply_change(a: &mut ActionCtx, f: &dyn Fn(&str, Range<usize>) -> Option<Chan
     ed.update(a.cx, |e, cx| {
         let text = e.doc.text();
         let sel = e.doc.selection().range();
-        if let Some(c) = f(&text, sel) {
+        if let Some(c) = ops::on_plain_lines(&text, sel, f) {
             e.edit(c.range, &c.text, EditKind::Other, cx);
             e.set_selection(c.sel, false, cx);
         }

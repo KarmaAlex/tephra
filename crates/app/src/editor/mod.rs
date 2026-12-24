@@ -690,12 +690,9 @@ impl Editor {
             }
             hit
         } else {
-            // `[[note#A#B]]` targets heading B (under A)
-            let want = sub.rsplit('#').next().unwrap_or(sub).trim().to_lowercase();
-            tephra_core::markdown::parse_blocks(&text)
-                .into_iter()
-                .find(|b| matches!(b.kind, tephra_core::markdown::BlockKind::Heading { .. }) && text[b.content.clone()].trim().to_lowercase() == want)
-                .map(|b| b.range.start)
+            let meta = tephra_core::index::parse_note("", &text);
+            let headings: Vec<(u8, &str)> = meta.headings.iter().map(|h| (h.level, h.text.as_str())).collect();
+            tephra_core::links::find_heading(&headings, sub).map(|i| meta.headings[i].offset)
         };
         match found {
             Some(off) => self.set_selection(Selection::caret(off), false, cx),

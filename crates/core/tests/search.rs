@@ -350,3 +350,26 @@ fn regex_lines_end_before_a_windows_line_ending() {
     assert_eq!(marked("^t.o$", &v[0], REGEX), ["two"]);
     assert_eq!(marked("o.*", &v[0], REGEX), ["one", "o"], "the line ending isn't part of the line");
 }
+
+#[test]
+fn whole_word_next_to_symbols() {
+    let o = SearchOptions { whole_word: true, ..Default::default() };
+    let d = doc("A.md", "C++ and C, not ABC++; see #tag, #tags and x#tag. (it)", &[]);
+    assert_eq!(marked("C++", &d, o), ["C++"]);
+    assert_eq!(marked("#tag", &d, o), ["#tag", "#tag"]);
+    assert_eq!(marked("\"(it)\"", &d, o), ["(it)"]);
+    assert_eq!(marked("c", &d, o), ["C", "C"]);
+    let d = doc("B.md", "perché perch è_a è", &[]);
+    assert_eq!(marked("perch", &d, o).len(), 1, "accented letters are part of the word");
+    assert_eq!(marked("è", &d, o).len(), 1);
+}
+
+#[test]
+fn unfinished_queries_find_what_is_there_so_far() {
+    let d = [doc("A.md", "alpha beta", &["work"])];
+    for q in ["\"alpha", "(alpha", "alpha)", "alpha OR", "OR alpha", "alpha -", "((alpha) beta", "alpha tag:", "-(", ")(", "\"\" alpha"] {
+        let hits = parse_query(q).map(|_| run(q, &d).len());
+        assert!(matches!(hits, None | Some(1)), "{q}: {hits:?}");
+    }
+    assert!(parse_query("()").is_none() && parse_query("- \"\" tag:").is_none());
+}

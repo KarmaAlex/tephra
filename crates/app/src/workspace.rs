@@ -19,7 +19,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Siza
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
-use tephra_core::links::link_path;
+use tephra_core::links::new_note_path;
 use tephra_core::replace::Edits;
 use tephra_core::sort::{sort_files, sort_folders, FileTimes, SortOrder};
 
@@ -1256,7 +1256,7 @@ impl Workspace {
                 let resolved = self.vault.borrow().resolve(target, &from);
                 let path = match resolved {
                     Some(p) => p,
-                    None => match self.create_note_for_link(target) {
+                    None => match self.create_note_for_link(target, &from) {
                         Ok(p) => {
                             self.rebuild_tree(cx);
                             for t in self.all_editors() {
@@ -1290,13 +1290,9 @@ impl Workspace {
     }
 
     /// Ctrl+click on an unresolved link: create the note at the vault root (Obsidian's default
-    /// location), including any folders in the link.
-    fn create_note_for_link(&mut self, target: &str) -> std::io::Result<PathBuf> {
-        let name = link_path(target).ok_or_else(|| std::io::Error::other("empty link"))?;
-        let rel = if name.rsplit('/').next().is_some_and(|l| l.contains('.')) { name.to_string() } else { format!("{name}.md") };
-        if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-            return Err(std::io::Error::other("the link contains an invalid name"));
-        }
+    /// location) or where the link in the note `from` says, including any folders in the link.
+    fn create_note_for_link(&mut self, target: &str, from: &Path) -> std::io::Result<PathBuf> {
+        let rel = new_note_path(target, &self.rel(from)).ok_or_else(|| std::io::Error::other("the link contains an invalid name"))?;
         let path = self.vault.borrow().root.join(&rel);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -1403,7 +1399,7 @@ impl Workspace {
         }
         let root = self.vault.borrow().root.clone();
         let (old_abs, new_abs) = (root.join(old), root.join(&new));
-        if new_abs.exists() && !old.eq_ignore_ascii_case(&new) {
+        if taken(&old_abs, &new_abs) {
             return Err(format!("\"{new}\" already exists"));
         }
         // 1. unsaved edits first, so the index (and the plan's byte ranges) match the disk
@@ -1420,7 +1416,7 @@ impl Workspace {
         } else {
             vec![(old.to_string(), new.clone())]
         };
-        let plan = self.vault.borrow().index.rename_plan(&moves);
+        let plan = self.vault.borrow_mut().index.current_rename_plan(&moves);
         // 3. move on disk
         if let Some(parent) = new_abs.parent() {
             std::fs::create_dir_all(parent).map_err(|e| failed("rename", old, e))?;
@@ -1699,7 +1695,7 @@ impl Workspace {
         if self.all_editors().iter().any(|e| e.read(cx).doc.is_dirty()) {
             return Err("a note has unsaved changes that could not be saved".into());
         }
-        let plan = self.vault.borrow().index.merge_plan(src, dst);
+        let plan = self.vault.borrow_mut().index.current_merge_plan(src, dst);
         // links inside the source move with its text: rewrite them in the text being merged
         let (src_plan, rest): (Vec<_>, Vec<_>) = plan.into_iter().partition(|e| e.note == src);
         let text = self.note_text(src, cx).ok_or_else(|| format!("cannot read \"{src}\""))?;
@@ -2481,6 +2477,17 @@ fn workspace_off() -> bool {
     std::env::var_os("TEPHRA_BENCH").is_some() || std::env::var_os("TEPHRA_NO_WORKSPACE").is_some()
 }
 
+/// Whether another file or folder is already at `new`. Where the file system ignores case,
+/// `old` itself is found there when only the case of its name changes.
+fn taken(old: &Path, new: &Path) -> bool {
+    if !new.exists() {
+        return false;
+    }
+    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+    let listed = || new.parent().and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|d| d.flatten().any(|e| Some(e.file_name().as_os_str()) == new.file_name()));
+    lower(old) != lower(new) || listed()
+}
+
 /// A file or folder name typed by the user: trimmed, non-empty, no path separators.
 fn file_name_input(name: &str) -> Result<String, String> {
     let name = name.trim();
@@ -2495,7 +2502,7 @@ fn file_name_input(name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name_input;
+    use super::{file_name_input, taken};
 
     #[test]
     fn typed_names_stay_names() {
@@ -2504,5 +2511,23 @@ mod tests {
         assert!(file_name_input("..").is_err());
         assert!(file_name_input("Sub/Plan").is_err(), "moving is not renaming");
         assert!(file_name_input("a\\b").is_err());
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_case_may_belong_to_another_note() {
+        let dir = std::env::temp_dir().join(format!("tephra-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("Città.md"), dir.join("CITTÀ.md"));
+        std::fs::write(&a, "a").unwrap();
+        assert!(!taken(&a, &b), "a case-only rename");
+        assert!(!taken(&a, &dir.join("Other.md")));
+        std::fs::write(dir.join("Other.md"), "").unwrap();
+        assert!(taken(&a, &dir.join("Other.md")));
+        std::fs::write(&b, "b").unwrap();
+        if std::fs::read_to_string(&a).unwrap() == "a" {
+            assert!(taken(&a, &b), "two notes on this file system");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

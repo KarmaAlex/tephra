@@ -2,7 +2,10 @@
 //! `inner` range; the parts of `range` outside `inner` are the syntax markers that live
 //! preview hides (e.g. `**` … `**`, `[[target|` … `]]`).
 
+use std::borrow::Cow;
 use std::ops::Range;
+
+use crate::links::{decode_address, without_alias};
 
 use super::math::{code_span_end, find_math};
 
@@ -119,19 +122,30 @@ impl Inline {
     pub fn is_atom(&self) -> bool {
         matches!(self.kind, InlineKind::Math { .. } | InlineKind::Image | InlineKind::WikiLink { embed: true })
     }
-    /// Link target text for wikilinks/embeds (`target#sub`, without the alias).
-    pub fn link_target<'a>(&self, text: &'a str) -> &'a str {
+    /// What a link points at: `target#sub` for wikilinks and embeds (without the alias), the
+    /// address for Markdown links (decoded, unless it is on the web).
+    pub fn link_target<'a>(&self, text: &'a str) -> Cow<'a, str> {
         match self.kind {
             InlineKind::WikiLink { embed } => {
                 let open = if embed { 3 } else { 2 };
-                let t = &text[self.range.start + open..self.range.end - 2];
-                t.split('|').next().unwrap_or(t)
+                without_alias(&text[self.range.start + open..self.range.end - 2]).into()
             }
             InlineKind::Link | InlineKind::Image => {
-                let s = &text[self.inner.end..self.range.end];
-                s.trim_start_matches(['(', ']']).trim_end_matches(')').split_whitespace().next().unwrap_or("")
+                let url = &text[self.address(text)];
+                if is_web_address(url) { url.into() } else { decode_address(url) }
             }
-            _ => "",
+            _ => "".into(),
+        }
+    }
+
+    /// Byte range of a Markdown link's address, without `<>` and title.
+    pub fn address(&self, text: &str) -> Range<usize> {
+        let s = &text[self.inner.end + 2..self.range.end - 1];
+        let start = self.inner.end + 2 + s.len() - s.trim_start().len();
+        let s = s.trim_start();
+        match s.strip_prefix('<').and_then(|s| s.find('>')) {
+            Some(n) => start + 1..start + 1 + n,
+            None => start..start + s.find(char::is_whitespace).unwrap_or(s.len()),
         }
     }
 }
@@ -227,7 +241,7 @@ pub fn parse_inline(text: &str, range: Range<usize>) -> Vec<Inline> {
                     continue;
                 }
             }
-            b'#' if char_before(s, i).is_none_or(char::is_whitespace) => {
+            b'#' if char_before(s, i).is_none_or(char::is_whitespace) && !in_attribute(s, i) => {
                 let len: usize = s[i + 1..]
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
@@ -261,6 +275,13 @@ pub fn parse_inline(text: &str, range: Range<usize>) -> Vec<Inline> {
     nest(all)
 }
 
+/// Whether `i` is in an attribute of an HTML tag, such as the colour in `<span style="color: #f00">`.
+fn in_attribute(s: &str, i: usize) -> bool {
+    let Some(open) = s[..i].rfind('<') else { return false };
+    let before = &s[open + 1..i];
+    before.starts_with(|c: char| c.is_ascii_alphabetic()) && !before.contains('>') && ["=\"", "='"].iter().any(|q| before.contains(q)) && s[i..].split('<').next().is_some_and(|t| t.contains('>'))
+}
+
 /// `[text](url)` starting at `i` (pointing at `[`): returns (end of text, end of link), relative.
 fn md_link(s: &str, i: usize) -> Option<(usize, usize)> {
     let b = s.as_bytes();
@@ -284,11 +305,33 @@ fn md_link(s: &str, i: usize) -> Option<(usize, usize)> {
     if j >= b.len() || b.get(j + 1) != Some(&b'(') {
         return None;
     }
-    let close = s[j + 2..].find(')')? + j + 2;
-    if s[j + 2..close].contains('\n') {
-        return None;
+    let open = j + 2;
+    let line = s[open..].split('\n').next()?;
+    let close = closing_paren(line).or_else(|| line.find(')'))?;
+    Some((j, open + close + 1))
+}
+
+/// The parenthesis that ends an address, which may contain others in pairs or be in `<>`.
+fn closing_paren(line: &str) -> Option<usize> {
+    let from = line.strip_prefix('<').and_then(|l| l.find('>')).map_or(0, |n| n + 2);
+    let mut depth = 0;
+    let mut escaped = false;
+    for (i, c) in line[from..].char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(from + i),
+            ')' => depth -= 1,
+            _ => {}
+        }
     }
-    Some((j, close + 1))
+    None
+}
+
+/// Whether an address leaves the vault.
+pub fn is_web_address(url: &str) -> bool {
+    url.contains("://") || url.starts_with("mailto:")
 }
 
 struct Run {
@@ -485,5 +528,39 @@ mod tests {
         let v = parse_inline(s, 3..s.len());
         assert_eq!(&s[v[0].range.clone()], "**ù**");
         assert_eq!(&s[v[1].inner.clone()], "\\mathbb{N}");
+    }
+
+    #[test]
+    fn link_addresses() {
+        let to = |s: &str| {
+            let v = parse_inline(s, 0..s.len());
+            assert_eq!((v.len(), v[0].range.clone()), (1, 0..s.len()), "{s}");
+            v[0].link_target(s).to_string()
+        };
+        assert_eq!(to("[a](Copy%20(1).md)"), "Copy (1).md", "balanced parentheses belong to the address");
+        assert_eq!(to("[a](https://en.wikipedia.org/wiki/Tree_(graph_theory))"), "https://en.wikipedia.org/wiki/Tree_(graph_theory)");
+        assert_eq!(to("[a](https://x.y/a%20b%28c%29)"), "https://x.y/a%20b%28c%29", "web addresses stay as written");
+        assert_eq!(to("[a](<my note.md>)"), "my note.md");
+        assert_eq!(to("[a](n.md \"title\")"), "n.md");
+        assert_eq!(to("![a](my%20pic.png)"), "my pic.png");
+        assert_eq!(to("[a](Caff%C3%A8.md#Sez%201)"), "Caffè.md#Sez 1");
+        assert_eq!(to("[a](100%.md)"), "100%.md", "not an escape");
+        assert_eq!(to("[a](%ff.md)"), "%ff.md", "not text once decoded");
+        assert_eq!(to("[a]()"), "");
+        assert_eq!(to("[[Note\\|x]]"), "Note", "the pipe of a link in a table cell is escaped");
+        // an address with a parenthesis too many ends at the first one that closes
+        let s = "[a](b(c) d";
+        assert_eq!(&s[parse_inline(s, 0..s.len())[0].range.clone()], "[a](b(c)");
+        assert_eq!(p("[a](b\nc)"), []);
+    }
+
+    #[test]
+    fn colours_in_html_are_not_tags() {
+        for t in ["<span style=\"color: #ff0000\">a</span>", "<span style='color: #abc; background: #def'>a</span>", "<img alt=\"x #y\">"] {
+            assert!(!p(t).iter().any(|n| n.0 == Tag), "{t}: {:?}", p(t));
+        }
+        for t in ["<b>a</b> #tag", "<span style=\"color: red\"> #tag</span>", "a < b #tag > c", "a <b=\"1\" #tag"] {
+            assert!(p(t).iter().any(|n| n.0 == Tag && n.1 == "#tag"), "{t}: {:?}", p(t));
+        }
     }
 }

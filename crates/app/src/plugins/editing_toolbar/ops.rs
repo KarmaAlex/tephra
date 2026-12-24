@@ -13,6 +13,31 @@ pub struct Change {
     pub sel: Selection,
 }
 
+/// Runs `f` on text whose lines end with `\n` alone, whatever the note has, and gives its change
+/// back with the note's own line endings.
+pub fn on_plain_lines(t: &str, sel: Range<usize>, f: &dyn Fn(&str, Range<usize>) -> Option<Change>) -> Option<Change> {
+    if !t.contains("\r\n") {
+        return f(t, sel);
+    }
+    let plain = |p: usize| {
+        let p = if t[..p].ends_with('\r') && t[p..].starts_with('\n') { p - 1 } else { p };
+        p - t[..p].matches("\r\n").count()
+    };
+    // the offset in `t` of the offset `p` in its text with plain line ends
+    let back = |t: &str, p: usize| {
+        let (b, mut at) = (t.as_bytes(), 0);
+        for _ in 0..p {
+            at += if b[at..].starts_with(b"\r\n") { 2 } else { 1 };
+        }
+        at
+    };
+    let c = f(&t.replace("\r\n", "\n"), plain(sel.start)..plain(sel.end))?;
+    let range = back(t, c.range.start)..back(t, c.range.end);
+    let text = c.text.replace('\n', "\r\n");
+    let new = format!("{}{text}{}", &t[..range.start], &t[range.end..]);
+    Some(Change { range, sel: Selection::new(back(&new, c.sel.anchor), back(&new, c.sel.head)), text })
+}
+
 fn line_start(t: &str, at: usize) -> usize {
     t[..at].rfind('\n').map_or(0, |i| i + 1)
 }
@@ -122,21 +147,17 @@ pub fn heading(t: &str, sel: Range<usize>, level: usize) -> Change {
 fn list_parts(l: &str) -> (&str, &str, &str) {
     let indent = &l[..l.len() - l.trim_start().len()];
     let rest = &l[indent.len()..];
-    for task in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] "] {
-        if let Some(r) = rest.strip_prefix(task) {
-            return (indent, &rest[..task.len()], r);
-        }
-    }
-    for b in ["- ", "* ", "+ "] {
-        if let Some(r) = rest.strip_prefix(b) {
-            return (indent, &rest[..2], r);
-        }
-    }
     let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") ")) {
-        return (indent, &rest[..digits + 2], &rest[digits + 2..]);
-    }
-    (indent, "", rest)
+    let bullet = if ["- ", "* ", "+ "].iter().any(|b| rest.starts_with(b)) {
+        2
+    } else if digits > 0 && [". ", ") "].iter().any(|s| rest[digits..].starts_with(s)) {
+        digits + 2
+    } else {
+        0
+    };
+    let task = bullet > 0 && ["[ ] ", "[x] ", "[X] "].iter().any(|b| rest[bullet..].starts_with(b));
+    let marker = bullet + if task { 4 } else { 0 };
+    (indent, &rest[..marker], &rest[marker..])
 }
 
 /// What a line is, as the style menu names it.
@@ -212,20 +233,24 @@ pub fn toggle_list(t: &str, sel: Range<usize>, kind: List) -> Change {
     let r = lines_range(t, &sel);
     let is_kind = |m: &str| match kind {
         List::Bullet => m == "- " || m == "* " || m == "+ ",
-        List::Numbered => m.ends_with(". ") || m.ends_with(") ") && m.starts_with(|c: char| c.is_ascii_digit()),
+        List::Numbered => m.ends_with(". ") || m.ends_with(") "),
     };
-    let all = t[r.clone()].split('\n').filter(|l| !l.trim().is_empty()).all(|l| is_kind(list_parts(l).1));
-    map_lines(t, sel, |i, l| {
-        if l.trim().is_empty() {
+    let blank = t[r.clone()].trim().is_empty();
+    let all = !blank && t[r.clone()].split('\n').filter(|l| !l.trim().is_empty()).all(|l| is_kind(list_parts(l).1));
+    let n = std::cell::Cell::new(0);
+    map_lines(t, sel, |_, l| {
+        // blank lines between items stay, but a list can start on one
+        if l.trim().is_empty() && !blank {
             return l.to_string();
         }
+        n.set(n.get() + 1);
         let (indent, _, rest) = list_parts(l);
         if all {
             return format!("{indent}{rest}");
         }
         match kind {
             List::Bullet => format!("{indent}- {rest}"),
-            List::Numbered => format!("{indent}{}. {rest}", i + 1),
+            List::Numbered => format!("{indent}{}. {rest}", n.get()),
         }
     })
 }
@@ -234,11 +259,11 @@ pub fn toggle_list(t: &str, sel: Range<usize>, kind: List) -> Change {
 pub fn toggle_checklist(t: &str, sel: Range<usize>) -> Change {
     map_lines(t, sel, |_, l| {
         let (indent, m, rest) = list_parts(l);
-        match m {
-            "- [ ] " | "* [ ] " => format!("{indent}- [x] {rest}"),
-            "- [x] " | "- [X] " | "* [x] " => format!("{indent}- [ ] {rest}"),
-            _ => format!("{indent}- [ ] {rest}"),
-        }
+        let (bullet, done) = match m.split_once('[') {
+            Some((bullet, state)) => (bullet, if state.starts_with(' ') { 'x' } else { ' ' }),
+            None => (if m.is_empty() { "- " } else { m }, ' '),
+        };
+        format!("{indent}{bullet}[{done}] {rest}")
     })
 }
 
@@ -595,5 +620,90 @@ mod tests {
         // no selection: an empty pair, caret inside
         let (e, es) = set("ab", 1..1, Font, Some("#000"), false).unwrap();
         assert_eq!((e.as_str(), es.range()), ("a<font color=\"#000\"></font>b", 20..20));
+    }
+
+    #[test]
+    fn checklists_of_every_kind_of_list() {
+        let toggle = |t: &str| apply(t, &toggle_checklist(t, 0..0));
+        for (a, b) in [("* [ ] a", "* [x] a"), ("+ [ ] a", "+ [x] a"), ("2. [ ] a", "2. [x] a"), ("\t1) [ ] a", "\t1) [x] a")] {
+            assert_eq!(toggle(a), b);
+            assert_eq!(toggle(b), a);
+        }
+        assert_eq!(toggle("- [X] a"), "- [ ] a");
+        assert_eq!((toggle("* a"), toggle("3. a"), toggle("")), ("* [ ] a".into(), "3. [ ] a".into(), "- [ ] ".into()));
+        assert_eq!(toggle("- [x](u) a"), "- [ ] [x](u) a", "a link, not a checkbox");
+        assert_eq!(LineStyle::of("+ [ ] a"), LineStyle::Checklist);
+        assert_eq!(apply("1. [x] a", &paragraph("1. [x] a", 0..0)), "a");
+    }
+
+    #[test]
+    fn a_list_starts_on_a_blank_line() {
+        let on = |t: &str, at: usize, k| {
+            let c = toggle_list(t, at..at, k);
+            (apply(t, &c), c.sel.head)
+        };
+        assert_eq!(on("", 0, List::Bullet), ("- ".into(), 2));
+        assert_eq!(on("a\n\nb", 2, List::Numbered), ("a\n1. \nb".into(), 5));
+        assert_eq!(on("\t", 1, List::Bullet), ("\t- ".into(), 3));
+        assert_eq!(on("- ", 2, List::Bullet), ("".into(), 0), "and ends there");
+        let t = "a\n\nb\n";
+        assert_eq!(apply(t, &toggle_list(t, 0..t.len(), List::Numbered)), "1. a\n\n2. b\n", "blank lines don't count");
+        assert_eq!(apply("- a", &toggle_list("- a", 0..0, List::Numbered)), "1. a");
+        assert_eq!(apply("- a\nb", &toggle_list("- a\nb", 0..5, List::Bullet)), "- a\n- b", "a mix becomes a list");
+    }
+
+    #[test]
+    fn windows_line_endings_stay() {
+        let run = |t: &str, sel: Range<usize>, f: &dyn Fn(&str, Range<usize>) -> Option<Change>| {
+            let c = on_plain_lines(t, sel, f)?;
+            let new = apply(t, &c);
+            assert_eq!(new.matches('\n').count(), new.matches("\r\n").count(), "{new:?}");
+            assert_eq!(new.matches('\r').count(), new.matches("\r\n").count(), "{new:?}");
+            Some((new.clone(), new[c.sel.range()].to_string()))
+        };
+        let t = "è\r\nb\r\nc";
+        assert_eq!(run(t, 4..5, &|t, s| swap_lines(t, s, 1)).unwrap(), ("è\r\nc\r\nb".into(), "b".into()));
+        assert_eq!(run(t, 7..8, &|t, s| swap_lines(t, s, -1)).unwrap(), ("è\r\nc\r\nb".into(), "c".into()));
+        assert_eq!(run(t, 7..7, &|t, s| swap_lines(t, s, 1)), None);
+        assert_eq!(run(t, 0..8, &|t, s| Some(toggle_list(t, s, List::Bullet))).unwrap().0, "- è\r\n- b\r\n- c");
+        assert_eq!(run(t, 0..8, &|t, s| lines_tool(t, s, "remove-whitespace-trim")).unwrap().0, t);
+        assert_eq!(run(t, 4..5, &|t, s| Some(block(t, s, "```", "```"))).unwrap().0, "è\r\n```\r\nb\r\n```\r\nc");
+        // the caret at the end of its line, before the line ending or inside it
+        for at in [5, 6] {
+            let c = on_plain_lines(t, at..at, &|t, s| Some(heading(t, s, 2))).unwrap();
+            assert_eq!((apply(t, &c), c.sel.head), ("è\r\n## b\r\nc".into(), 8));
+        }
+    }
+
+    #[test]
+    fn moving_the_first_and_last_lines() {
+        let t = "a\nb\n";
+        assert_eq!(apply(t, &swap_lines(t, 0..0, 1).unwrap()), "b\na\n");
+        assert_eq!(apply(t, &swap_lines(t, 2..2, 1).unwrap()), "a\n\nb", "past the empty last line");
+        assert_eq!(swap_lines(t, 4..4, 1), None);
+        // several lines, the selection ending at the start of the next one
+        let t = "a\nb\nc\nd";
+        let c = swap_lines(t, 2..6, -1).unwrap();
+        assert_eq!((apply(t, &c), c.sel.range()), ("b\nc\na\nd".into(), 0..4));
+    }
+
+    #[test]
+    fn headings_of_seven_and_tags_are_text() {
+        assert_eq!(apply("#tag", &heading("#tag", 0..0, 1)), "# #tag");
+        assert_eq!(apply("####### a", &heading("####### a", 0..0, 1)), "# ####### a");
+        assert_eq!(apply("### a", &heading("### a", 0..0, 1)), "# a");
+    }
+
+    #[test]
+    fn line_tools() {
+        let run = |t: &str, tool: &str| apply(t, &lines_tool(t, 0..t.len(), tool).unwrap());
+        assert_eq!(run("a\n\n \nb", "remove-blank-lines"), "a\nb");
+        assert_eq!(run("a\nb", "insert-blank-lines"), "a\n\nb");
+        assert_eq!(run(" a \n\nb", "merge-lines"), "a b");
+        assert_eq!(run("- a\n2. b", "number-lines"), "1. a\n2. b");
+        assert_eq!(run("\ta  b\t\tc", "remove-whitespace-compress"), "\ta b c");
+        assert_eq!(run("è a\u{a0}b", "remove-whitespace-all"), "èab");
+        assert_eq!(run("| a | b |\n|---|:-:|\n| 1 | 2 |", "table-to-list"), "- a, b\n- 1, 2");
+        assert_eq!(lines_tool("a", 0..1, "unknown"), None);
     }
 }

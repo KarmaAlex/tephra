@@ -518,4 +518,22 @@ mod tests {
         assert_eq!(expand_home("/abs/~x"), PathBuf::from("/abs/~x"));
         assert_eq!(expand_home("~user/x"), PathBuf::from("~user/x"));
     }
+
+    #[test]
+    fn the_list_is_saved_whole() {
+        let dir = std::env::temp_dir().join(format!("tephra-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("new/folder/vaults.json");
+        assert_eq!(Known::read(&file), Known::default());
+        let mut k = Known::default();
+        k.opened(Path::new("/x/Caffè \"1\""));
+        k.write(&file).unwrap();
+        assert_eq!(Known::read(&file), k);
+        k.opened(Path::new("/y"));
+        k.write(&file).unwrap();
+        assert_eq!(Known::read(&file), k);
+        let left: Vec<_> = std::fs::read_dir(file.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["vaults.json"], "no temporary file stays");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
