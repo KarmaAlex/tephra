@@ -92,16 +92,17 @@ pub fn on_enter(line: &str, col: usize, has_selection: bool) -> Enter {
     let lead = q + ws(&line[q..]); // indent, quote markers and the item's own indent
     let rest = &line[lead..];
     // (marker on this line, marker for the next line)
-    let markers: Option<(String, String)> = ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "]
-        .iter()
-        .find(|m| rest.starts_with(**m))
-        .map(|m| (m.to_string(), m.replace("[x]", "[ ]").replace("[X]", "[ ]")))
-        .or_else(|| {
-            let d: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            let n: u32 = d.parse().ok()?;
-            let sep = rest[d.len()..].chars().next().filter(|c| *c == '.' || *c == ')')?;
-            rest[d.len() + 1..].starts_with(' ').then(|| (format!("{n}{sep} "), format!("{}{sep} ", n + 1)))
-        });
+    let bullet: Option<(String, String)> = ["- ", "* ", "+ "].iter().find(|m| rest.starts_with(**m)).map(|m| (m.to_string(), m.to_string())).or_else(|| {
+        let d: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let n: u32 = d.parse().ok()?;
+        let sep = rest[d.len()..].chars().next().filter(|c| *c == '.' || *c == ')')?;
+        rest[d.len() + 1..].starts_with(' ').then(|| (format!("{d}{sep} "), format!("{}{sep} ", n.saturating_add(1))))
+    });
+    // a task continues with one still to do
+    let markers = bullet.map(|(cur, next)| match ["[ ] ", "[x] ", "[X] "].iter().find(|b| rest[cur.len()..].starts_with(**b)) {
+        Some(b) => (cur + b, next + "[ ] "),
+        None => (cur, next),
+    });
     let empty = !has_selection && rest.trim().is_empty();
     match markers {
         // caret inside the markers: just push the line down

@@ -13,6 +13,31 @@ pub struct Change {
     pub sel: Selection,
 }
 
+/// Runs `f` on text whose lines end with `\n` alone, whatever the note has, and gives its change
+/// back with the note's own line endings.
+pub fn on_plain_lines(t: &str, sel: Range<usize>, f: &dyn Fn(&str, Range<usize>) -> Option<Change>) -> Option<Change> {
+    if !t.contains("\r\n") {
+        return f(t, sel);
+    }
+    let plain = |p: usize| {
+        let p = if t[..p].ends_with('\r') && t[p..].starts_with('\n') { p - 1 } else { p };
+        p - t[..p].matches("\r\n").count()
+    };
+    // the offset in `t` of the offset `p` in its text with plain line ends
+    let back = |t: &str, p: usize| {
+        let (b, mut at) = (t.as_bytes(), 0);
+        for _ in 0..p {
+            at += if b[at..].starts_with(b"\r\n") { 2 } else { 1 };
+        }
+        at
+    };
+    let c = f(&t.replace("\r\n", "\n"), plain(sel.start)..plain(sel.end))?;
+    let range = back(t, c.range.start)..back(t, c.range.end);
+    let text = c.text.replace('\n', "\r\n");
+    let new = format!("{}{text}{}", &t[..range.start], &t[range.end..]);
+    Some(Change { range, sel: Selection::new(back(&new, c.sel.anchor), back(&new, c.sel.head)), text })
+}
+
 fn line_start(t: &str, at: usize) -> usize {
     t[..at].rfind('\n').map_or(0, |i| i + 1)
 }
@@ -122,21 +147,17 @@ pub fn heading(t: &str, sel: Range<usize>, level: usize) -> Change {
 fn list_parts(l: &str) -> (&str, &str, &str) {
     let indent = &l[..l.len() - l.trim_start().len()];
     let rest = &l[indent.len()..];
-    for task in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] "] {
-        if let Some(r) = rest.strip_prefix(task) {
-            return (indent, &rest[..task.len()], r);
-        }
-    }
-    for b in ["- ", "* ", "+ "] {
-        if let Some(r) = rest.strip_prefix(b) {
-            return (indent, &rest[..2], r);
-        }
-    }
     let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") ")) {
-        return (indent, &rest[..digits + 2], &rest[digits + 2..]);
-    }
-    (indent, "", rest)
+    let bullet = if ["- ", "* ", "+ "].iter().any(|b| rest.starts_with(b)) {
+        2
+    } else if digits > 0 && [". ", ") "].iter().any(|s| rest[digits..].starts_with(s)) {
+        digits + 2
+    } else {
+        0
+    };
+    let task = bullet > 0 && ["[ ] ", "[x] ", "[X] "].iter().any(|b| rest[bullet..].starts_with(b));
+    let marker = bullet + if task { 4 } else { 0 };
+    (indent, &rest[..marker], &rest[marker..])
 }
 
 /// What a line is, as the style menu names it.
@@ -212,20 +233,24 @@ pub fn toggle_list(t: &str, sel: Range<usize>, kind: List) -> Change {
     let r = lines_range(t, &sel);
     let is_kind = |m: &str| match kind {
         List::Bullet => m == "- " || m == "* " || m == "+ ",
-        List::Numbered => m.ends_with(". ") || m.ends_with(") ") && m.starts_with(|c: char| c.is_ascii_digit()),
+        List::Numbered => m.ends_with(". ") || m.ends_with(") "),
     };
-    let all = t[r.clone()].split('\n').filter(|l| !l.trim().is_empty()).all(|l| is_kind(list_parts(l).1));
-    map_lines(t, sel, |i, l| {
-        if l.trim().is_empty() {
+    let blank = t[r.clone()].trim().is_empty();
+    let all = !blank && t[r.clone()].split('\n').filter(|l| !l.trim().is_empty()).all(|l| is_kind(list_parts(l).1));
+    let n = std::cell::Cell::new(0);
+    map_lines(t, sel, |_, l| {
+        // blank lines between items stay, but a list can start on one
+        if l.trim().is_empty() && !blank {
             return l.to_string();
         }
+        n.set(n.get() + 1);
         let (indent, _, rest) = list_parts(l);
         if all {
             return format!("{indent}{rest}");
         }
         match kind {
             List::Bullet => format!("{indent}- {rest}"),
-            List::Numbered => format!("{indent}{}. {rest}", i + 1),
+            List::Numbered => format!("{indent}{}. {rest}", n.get()),
         }
     })
 }
@@ -234,11 +259,11 @@ pub fn toggle_list(t: &str, sel: Range<usize>, kind: List) -> Change {
 pub fn toggle_checklist(t: &str, sel: Range<usize>) -> Change {
     map_lines(t, sel, |_, l| {
         let (indent, m, rest) = list_parts(l);
-        match m {
-            "- [ ] " | "* [ ] " => format!("{indent}- [x] {rest}"),
-            "- [x] " | "- [X] " | "* [x] " => format!("{indent}- [ ] {rest}"),
-            _ => format!("{indent}- [ ] {rest}"),
-        }
+        let (bullet, done) = match m.split_once('[') {
+            Some((bullet, state)) => (bullet, if state.starts_with(' ') { 'x' } else { ' ' }),
+            None => (if m.is_empty() { "- " } else { m }, ' '),
+        };
+        format!("{indent}{bullet}[{done}] {rest}")
     })
 }
 
