@@ -227,6 +227,7 @@ impl Document {
         if range.is_empty() && text.is_empty() {
             return;
         }
+        let sel_before = self.sel;
         let removed = self.slice(range.clone());
         self.apply(range.start, &removed, text);
         let shift = |p: usize| {
@@ -248,7 +249,7 @@ impl Document {
             }
             None => {
                 let now = Instant::now();
-                self.undo.push(Transaction { changes: vec![change], sel_before: self.sel, sel_after: self.sel, kind: EditKind::Other, last_time: now });
+                self.undo.push(Transaction { changes: vec![change], sel_before, sel_after: self.sel, kind: EditKind::Other, last_time: now });
             }
         }
     }
