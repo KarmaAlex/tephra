@@ -49,6 +49,13 @@ pub enum SaveOutcome {
     Conflict { on_disk: Option<DiskState> },
 }
 
+/// The name of the file a save writes before it takes the place of `name`: hidden, and no longer
+/// than file systems allow.
+fn tmp_name(name: &str) -> String {
+    let end = (0..=name.len().min(200)).rev().find(|&i| name.is_char_boundary(i)).unwrap_or(0);
+    format!(".{}.tephra-tmp-{}", &name[..end], std::process::id())
+}
+
 /// Atomically writes `text` to `path` if the disk still matches `expected`.
 /// `expected = None` means "the file must not exist yet" (new note).
 pub fn save(path: &Path, text: &str, expected: Option<DiskState>) -> io::Result<SaveOutcome> {
@@ -64,9 +71,12 @@ pub fn save(path: &Path, text: &str, expected: Option<DiskState>) -> io::Result<
     if current == Some(new) {
         return Ok(SaveOutcome::Unchanged(new));
     }
+    // the file a symbolic link points to is written, not the link
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = real.as_path();
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
-    let tmp = dir.join(format!(".{}.tephra-tmp-{}", name.to_string_lossy(), std::process::id()));
+    let tmp = dir.join(tmp_name(&name.to_string_lossy()));
     let res = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
