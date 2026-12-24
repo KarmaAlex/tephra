@@ -1416,7 +1416,7 @@ impl Editor {
         let ys = block_tops(&proj.blocks, &heights, &id_heights, self.settling.is_some() || self.settled, pad);
         // the scroll offset may still be unclamped (a big wheel delta): clamp to the content,
         // which ends half a screen after the last block (scroll past end)
-        let top = top.min((ys[n] + pad + view_h * 0.5 - view_h).max(0.0));
+        let top = top.clamp(0.0, (ys[n] + pad + view_h * 0.5 - view_h).max(0.0));
         self.top_block = (n > 0 && top > pad).then(|| {
             let ix = ys.partition_point(|&y0| y0 <= top).clamp(1, n) - 1;
             (ix, ((top - ys[ix]) / (ys[ix + 1] - ys[ix]).max(1.0)).clamp(0.0, 1.0))
