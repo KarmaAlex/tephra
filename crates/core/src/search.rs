@@ -35,7 +35,13 @@ pub struct SearchOptions {
 /// `$` treat `\r\n` as one line ending.
 pub fn build_regex(pattern: &str, o: &SearchOptions) -> Result<regex::Regex, String> {
     let pat = if o.regex { pattern.to_string() } else { regex::escape(pattern) };
-    let pat = if o.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
+    let pat = if o.whole_word {
+        // a word boundary next to a symbol (`C++`, `#tag`) would ask for a letter after it
+        let edge = |c: Option<char>| if o.regex || c.is_none_or(|c| c.is_alphanumeric() || c == '_') { r"\b" } else { "" };
+        format!("{}(?:{pat}){}", edge(pattern.chars().next()), edge(pattern.chars().next_back()))
+    } else {
+        pat
+    };
     regex::RegexBuilder::new(&pat).case_insensitive(!o.match_case).multi_line(true).crlf(true).build().map_err(|e| match e {
         regex::Error::Syntax(s) => s.lines().last().unwrap_or("invalid pattern").trim_start_matches("error: ").to_string(),
         e => e.to_string(),
