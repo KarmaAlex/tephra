@@ -775,4 +775,33 @@ mod tests {
         assert!(matches!(parse_relation("(1, 2)").unwrap().terms[0], Ast::Tuple(_)));
         assert!(parse_relation("y=\\foo x").is_err());
     }
+
+    #[test]
+    fn brackets_signs_and_symbols() {
+        assert_eq!(val("y=-(x)", 2.0), -2.0);
+        assert_eq!(val("y=-x^2", 3.0), -9.0);
+        assert_eq!(val("y=2^{-1}", 0.0), 0.5);
+        assert_eq!(val("y=8/2/2", 0.0), 2.0, "quotients from the left");
+        assert_eq!(val("y={x+1}[x-1]", 3.0), 8.0);
+        assert_eq!(val("y=\\left(x+1\\right)\\left[x\\right]", 2.0), 6.0);
+        assert_eq!(val("y=x\\cdot 2\\times 3", 1.0), 6.0);
+        assert_eq!(val("y=\\operatorname{max}(x, 5)", 1.0), 5.0);
+        assert!((val("y=π", 0.0) - PI).abs() < 1e-12);
+        assert!((val("y=\\log(100)", 0.0) - 2.0).abs() < 1e-12);
+        let rels = |s: &str| parse_relation(s).unwrap().rels;
+        assert_eq!(rels("1≤x≥2"), [Rel::Le, Rel::Ge]);
+        assert_eq!(rels("x\\lt 1"), [Rel::Lt]);
+        assert_eq!(rels("x\\gt 1"), [Rel::Gt]);
+        assert_eq!(rels("x>=1"), [Rel::Ge]);
+    }
+
+    #[test]
+    fn unfinished_expressions_are_errors() {
+        for t in ["", "y=", "y=(x", "y=x)", "y=x+", "y=\\frac{1}", "y=\\sqrt", "y=\\left(x", "y=x^", "y=\\operatorname max", "y=\\sin", "y=1..2", "y=|x"] {
+            assert!(parse_relation(t).is_err(), "{t:?}: {:?}", parse_relation(t));
+        }
+        assert!(val("y=1/x", 0.0).is_infinite() || val("y=1/x", 0.0).is_nan());
+        assert!(val("y=\\sqrt{x}", -1.0).is_nan());
+        assert!(!val("y=\\ln(x)", 0.0).is_finite());
+    }
 }

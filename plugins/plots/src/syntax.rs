@@ -330,4 +330,62 @@ mod tests {
         assert!(parse("y=x|red|blue").unwrap_err().contains("Duplicate colour"));
         assert!(parse("y=x|dashed|dotted").unwrap_err().contains("Duplicate style"));
     }
+
+    #[test]
+    fn every_setting() {
+        let s = |t: &str| parse(&format!("{t}\n---\ny=x")).map(|g| g.settings);
+        let g = s("grid=false; hideAxisNumbers; xAxisLogarithmic=true; yAxisLogarithmic=\nxAxisLabel=time (s); yAxisLabel=v; degreeMode=degrees; defaultColor=Purple; width=300; height=2*100").unwrap();
+        assert_eq!((g.grid, g.hide_axis_numbers, g.x_log, g.y_log, g.degrees), (false, true, true, true, true));
+        assert_eq!((g.x_label.as_deref(), g.y_label.as_deref(), g.default_color.as_deref()), (Some("time (s)"), Some("v"), Some("#6042a6")));
+        assert_eq!((g.width, g.height), (300.0, 200.0));
+        assert!(!s("degreeMode=RADIANS").unwrap().degrees);
+        let g = s("left=-pi; right=2pi").unwrap();
+        assert!((g.left + std::f64::consts::PI).abs() < 1e-12 && (g.right - std::f64::consts::TAU).abs() < 1e-12);
+    }
+
+    #[test]
+    fn one_bound_past_the_other_side_moves_it() {
+        let s = |t: &str| parse(&format!("{t}\n---\ny=x")).map(|g| (g.settings.left, g.settings.right, g.settings.bottom, g.settings.top)).unwrap();
+        assert_eq!(s("left=20"), (20.0, 40.0, -7.0, 7.0));
+        assert_eq!(s("right=-10"), (-30.0, -10.0, -7.0, 7.0));
+        assert_eq!(s("bottom=7"), (-10.0, 10.0, 7.0, 21.0));
+        assert_eq!(s("top=-8"), (-10.0, 10.0, -22.0, -8.0));
+        assert_eq!(s("left=5"), (5.0, 10.0, -7.0, 7.0));
+    }
+
+    #[test]
+    fn mistakes_say_what_is_wrong() {
+        for (t, want) in [
+            ("grid=maybe", "'grid' must be"),
+            ("degreeMode=turns", "degreeMode"),
+            ("defaultColor=pinkish", "defaultColor"),
+            ("left=x", "'left' must be a number"),
+            ("left", "'left' must have a value"),
+            ("left=1/0", "'left' must be a number"),
+            ("size=3", "Unrecognised field: size"),
+            ("left=1;left=2", "Duplicate key 'left'"),
+            ("left=1=2", "Too many '='"),
+            ("width=0", "Graph size"),
+            ("height=100000", "Graph size"),
+            ("top=1;bottom=1", "Top boundary"),
+        ] {
+            let e = parse(&format!("{t}\n---\ny=x")).unwrap_err();
+            assert!(e.contains(want), "{t}: {e}");
+        }
+        for (line, want) in [("y=x|label:a|label", "Duplicate label"), ("y=x|label:", "must have a value")] {
+            let e = parse(line).unwrap_err();
+            assert!(e.contains(want), "{line}: {e}");
+        }
+    }
+
+    #[test]
+    fn segments_in_any_case_and_colours_by_code() {
+        let eq = |t: &str| parse_equation(t).unwrap();
+        assert_eq!(eq("y=x | #A0b1C2 | Cross | NoLine"), Equation { source: "y=x".into(), color: Some("#A0b1C2".into()), style: Some(Style::Point(PointStyle::Cross)), noline: true, order: vec!["color", "style", "line"], ..Default::default() });
+        assert_eq!(eq("y=x|LABEL: Speed: v ").label.as_deref(), Some("Speed: v"));
+        assert_eq!(eq("y=x||x>0| |x<1").restrictions, ["x>0", "x<1"]);
+        assert_eq!(eq("y=x|solid").style, Some(Style::Line(LineStyle::Solid)));
+        assert_eq!((parse_color("#"), parse_color("#12 3")), (None, None));
+        assert!(parse("\n\n").unwrap().equations.is_empty());
+    }
 }
