@@ -77,7 +77,7 @@ impl Plugin for DailyNotes {
                 Some(v) if !t1.is_empty() && !v.borrow().root.join(&rel).exists() => {
                     let tpl = if t1.ends_with(".md") { t1.clone() } else { format!("{t1}.md") };
                     let root = v.borrow().root.clone();
-                    match std::fs::read_to_string(root.join(&tpl)) {
+                    match tephra_core::file::read_text(&root.join(&tpl)) {
                         Ok(t) => {
                             let title = rel.rsplit('/').next().unwrap_or(&rel).trim_end_matches(".md").to_string();
                             // the template plugin's formats, when it has them

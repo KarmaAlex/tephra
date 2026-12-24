@@ -1629,7 +1629,7 @@ impl Workspace {
         let path = self.vault.borrow().root.join(rel);
         match self.all_editors().iter().find(|e| e.read(cx).path == path) {
             Some(e) => Some(e.read(cx).doc.text()),
-            None => std::fs::read_to_string(path).ok(),
+            None => tephra_core::file::read_text(&path).ok(),
         }
     }
 

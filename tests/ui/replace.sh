@@ -69,7 +69,7 @@ is "$V/B.md" '24/12/2026 and 02/01/2025\n' "groups, and no change in Reading vie
 V="$TMP/vault"
 mkdir -p "$V/.obsidian" "$V/Sub"
 printf 'k=v and x=y\n' > "$V/Open.md"
-printf 'a=b\r\n' > "$V/Sub/Closed.md"
+printf '\xef\xbb\xbfa=b\r\n' > "$V/Sub/Closed.md"
 printf 'c=d\n' > "$V/Other.md"
 printf 'nothing\n' > "$V/None.md"
 cat > "$TMP/vault.script" <<SCRIPT
@@ -97,16 +97,16 @@ run "$TMP/vault.script" "$V/Open.md" > "$TMP/out" &
 APP=$!
 for _ in $(seq 100); do [ -e "$TMP/single" ] && break; sleep 0.1; done
 is "$V/Other.md" 'd=c\n' "replacing in one note"
-is "$V/Sub/Closed.md" 'a=b\r\n' "the other notes stay"
+is "$V/Sub/Closed.md" '\xef\xbb\xbfa=b\r\n' "the other notes stay"
 for _ in $(seq 100); do [ -e "$TMP/all" ] && break; sleep 0.1; done
 is "$V/Open.md" 'v=k and y=x\n' "replacing in an open note"
-is "$V/Sub/Closed.md" 'b=a\r\n' "replacing in a closed note"
+is "$V/Sub/Closed.md" '\xef\xbb\xbfb=a\r\n' "replacing in a closed note, after its byte order mark"
 is "$V/Other.md" 'c=d\n' "replacing all includes the note replaced before"
 printf 'edited elsewhere\n' > "$V/Other.md"
 wait $APP
 grep REPLACE "$TMP/out"
 is "$V/Open.md" 'k=v and x=y\n' "undo in an open note"
-is "$V/Sub/Closed.md" 'a=b\r\n' "undo in a closed note"
+is "$V/Sub/Closed.md" '\xef\xbb\xbfa=b\r\n' "undo in a closed note"
 is "$V/Other.md" 'edited elsewhere\n' "undo leaves a note that changed since"
 is "$V/None.md" 'nothing\n' "a note without a match"
 grep -qF 'REPLACE Replaced 4 matches in 3 notes.' "$TMP/out" || fail "what was replaced"

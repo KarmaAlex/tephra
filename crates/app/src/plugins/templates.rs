@@ -136,7 +136,7 @@ impl Plugin for Templates {
             let (d2, t2) = (d1.clone(), t1.clone());
             let pick: picker::Pick = Rc::new(move |ix, _, window, cx| {
                 let Some(rel) = shown.borrow().get(ix).cloned() else { return };
-                let Ok(tpl) = std::fs::read_to_string(root.join(&rel)) else { return };
+                let Ok(tpl) = tephra_core::file::read_text(&root.join(&rel)) else { return };
                 let editor = WorkspaceHandle::current(cx).and_then(|w| w.active_editor(cx));
                 let Some(ed) = editor else { return };
                 let title = ed.read(cx).path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();

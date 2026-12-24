@@ -3,25 +3,43 @@
 //! The rule: a save only goes through if the bytes currently on disk are exactly the
 //! bytes we loaded (or last saved). Otherwise the file changed underneath us (Syncthing,
 //! another editor) and the caller gets [`SaveOutcome::Conflict`] instead.
+//!
+//! A byte order mark at the start of a file is not part of the note's text: reading takes it
+//! off and saving puts it back. Everything that reads a note does it through [`load`] or
+//! [`read_text`], so that byte offsets mean the same everywhere.
 
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
 use std::path::Path;
 
+const BOM: &str = "\u{feff}";
+
 /// Fingerprint of a file's content as we last saw it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct DiskState {
     pub len: u64,
     pub hash: u64,
+    /// The file starts with a byte order mark that the note's text was given without.
+    bom: bool,
 }
+
+/// Two states are equal when the bytes on disk are.
+impl PartialEq for DiskState {
+    fn eq(&self, other: &Self) -> bool {
+        (self.len, self.hash) == (other.len, other.hash)
+    }
+}
+
+impl Eq for DiskState {}
 
 impl DiskState {
     pub fn of(bytes: &[u8]) -> Self {
         let mut h = DefaultHasher::new();
         bytes.hash(&mut h);
-        Self { len: bytes.len() as u64, hash: h.finish() }
+        Self { len: bytes.len() as u64, hash: h.finish(), bom: bytes.starts_with(BOM.as_bytes()) }
     }
 }
 
@@ -36,7 +54,19 @@ pub fn load(path: &Path) -> io::Result<Loaded> {
     let bytes = fs::read(path)?;
     let disk = DiskState::of(&bytes);
     let text = String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    Ok(Loaded { text, disk })
+    Ok(Loaded { text: without_bom(text), disk })
+}
+
+/// A note's text, as [`load`] gives it.
+pub fn read_text(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path).map(without_bom)
+}
+
+fn without_bom(mut text: String) -> String {
+    if text.starts_with(BOM) {
+        text.drain(..BOM.len());
+    }
+    text
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,7 +97,9 @@ pub fn save(path: &Path, text: &str, expected: Option<DiskState>) -> io::Result<
     if current != expected {
         return Ok(SaveOutcome::Conflict { on_disk: current });
     }
-    let new = DiskState::of(text.as_bytes());
+    let bom = expected.is_some_and(|d| d.bom);
+    let bytes: Cow<[u8]> = if bom { [BOM, text].concat().into_bytes().into() } else { text.as_bytes().into() };
+    let new = DiskState { bom, ..DiskState::of(&bytes) };
     if current == Some(new) {
         return Ok(SaveOutcome::Unchanged(new));
     }
@@ -79,7 +111,7 @@ pub fn save(path: &Path, text: &str, expected: Option<DiskState>) -> io::Result<
     let tmp = dir.join(tmp_name(&name.to_string_lossy()));
     let res = (|| {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
+        f.write_all(&bytes)?;
         f.sync_all()?;
         if let Ok(meta) = fs::metadata(path) {
             fs::set_permissions(&tmp, meta.permissions())?;
@@ -197,6 +229,48 @@ mod tests {
         // the folder went too: an error, and nothing is created
         assert!(save(&d.join("no/n.md"), "x", None).is_err());
         assert!(!d.join("no").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_byte_order_mark_stays_in_the_file_and_out_of_the_text() {
+        let d = tmpdir("bom");
+        let p = d.join("n.md");
+        fs::write(&p, "\u{feff}# Title\r\n").unwrap();
+        let l = load(&p).unwrap();
+        assert_eq!(l.text, "# Title\r\n");
+        assert_eq!(save(&p, &l.text, Some(l.disk)).unwrap(), SaveOutcome::Unchanged(l.disk));
+        assert_eq!(fs::read(&p).unwrap(), "\u{feff}# Title\r\n".as_bytes());
+        // every save writes it back, once
+        let mut disk = l.disk;
+        for text in ["# One", "# Two", ""] {
+            let SaveOutcome::Saved(s) = save(&p, text, Some(disk)).unwrap() else { panic!() };
+            assert_eq!(fs::read_to_string(&p).unwrap(), format!("\u{feff}{text}"));
+            let l = load(&p).unwrap();
+            assert_eq!((l.text.as_str(), l.disk), (text, s));
+            disk = s;
+        }
+        // the mark taken off by another app is a change like any other
+        fs::write(&p, "").unwrap();
+        assert!(matches!(save(&p, "x", Some(disk)).unwrap(), SaveOutcome::Conflict { .. }));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_mark_in_the_text_itself_does_not_multiply() {
+        let d = tmpdir("bom-typed");
+        let p = d.join("n.md");
+        fs::write(&p, "a").unwrap();
+        let mut disk = load(&p).unwrap().disk;
+        for text in ["\u{feff}ab", "\u{feff}abc"] {
+            let SaveOutcome::Saved(s) = save(&p, text, Some(disk)).unwrap() else { panic!() };
+            assert_eq!(fs::read_to_string(&p).unwrap(), text);
+            disk = s;
+        }
+        // a file with two marks keeps both
+        fs::write(&p, "\u{feff}\u{feff}a").unwrap();
+        let l = load(&p).unwrap();
+        assert_eq!(save(&p, &l.text, Some(l.disk)).unwrap(), SaveOutcome::Unchanged(l.disk));
         let _ = fs::remove_dir_all(&d);
     }
 }

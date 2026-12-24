@@ -261,7 +261,7 @@ impl Cache {
                 if p.is_dir() {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "md") {
-                    if let Some(t) = std::fs::read_to_string(&p).ok().filter(|t| self.concerns(t)) {
+                    if let Some(t) = tephra_core::file::read_text(&p).ok().filter(|t| self.concerns(t)) {
                         used.extend(self.names(&t)?);
                     }
                 }

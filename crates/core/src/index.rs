@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use crate::file::read_text;
 use crate::links::{encode_address, link_path, without_alias, Resolver};
 use crate::markdown::callouts::{flatten, parse_quote};
 use crate::markdown::inline::is_web_address;
@@ -318,7 +319,7 @@ impl VaultIndex {
         }
         for f in &files {
             if is_note(f) {
-                if let Ok(text) = std::fs::read_to_string(root.join(f)) {
+                if let Ok(text) = read_text(&root.join(f)) {
                     idx.put_note(f, &text);
                 }
             }
@@ -525,7 +526,7 @@ impl VaultIndex {
             self.resolver.add(rel);
         }
         if is_note(rel) {
-            match std::fs::read_to_string(self.root.join(rel)) {
+            match read_text(&self.root.join(rel)) {
                 Ok(text) => self.put_note(rel, &text) || new_file,
                 Err(_) => new_file,
             }
@@ -565,7 +566,7 @@ impl VaultIndex {
 
     /// Reads those of `notes` again whose text on disk isn't the indexed one; true if any.
     fn read_changed(&mut self, notes: impl Iterator<Item = String>) -> bool {
-        let changed: Vec<String> = notes.filter(|n| std::fs::read_to_string(self.root.join(n)).ok().as_deref() != self.text(n)).collect();
+        let changed: Vec<String> = notes.filter(|n| read_text(&self.root.join(n)).ok().as_deref() != self.text(n)).collect();
         self.refresh_batch(&changed);
         !changed.is_empty()
     }
@@ -906,6 +907,25 @@ mod tests {
         std::fs::write(root.join("A.md"), "[[B]]").unwrap();
         let plan = idx.current_merge_plan("sub/B.md", "Dst.md");
         assert_eq!(after(&idx, &plan, "A.md"), "[[Dst]]");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_note() {
+        let (root, mut idx) = vault(&[("A.md", "\u{feff}---\ntags: [x]\n---\n[[B]]"), ("B.md", "\u{feff}# Title\ntext"), ("C.md", "\u{feff}[[B]]")]);
+        assert_eq!(idx.note("A.md").unwrap().tags, ["x"]);
+        assert_eq!(idx.note("B.md").unwrap().headings[0].text, "Title");
+        std::fs::write(root.join("B.md"), "\u{feff}# Other").unwrap();
+        idx.refresh("B.md");
+        assert_eq!(idx.note("B.md").unwrap().headings[0].text, "Other");
+        // the edits of a rename are for the text that `file::load` gives
+        let plan = idx.current_rename_plan(&[("B.md".into(), "New.md".into())]);
+        for (note, want) in [("A.md", "\u{feff}---\ntags: [x]\n---\n[[New]]"), ("C.md", "\u{feff}[[New]]")] {
+            let l = crate::file::load(&root.join(note)).unwrap();
+            let edits = &plan.iter().find(|e| e.note == note).unwrap().edits;
+            crate::file::save(&root.join(note), &apply_edits(&l.text, edits), Some(l.disk)).unwrap();
+            assert_eq!(std::fs::read_to_string(root.join(note)).unwrap(), want);
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 }

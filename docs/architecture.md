@@ -6,9 +6,10 @@ web view. This page is the map; each module's header comment has the details.
 
 ```
 crates/core    tephra-core — platform-agnostic core
-               buffer.rs    Document: rope holding the file's exact bytes, byte-offset
+               buffer.rs    Document: rope holding the note's exact text, byte-offset
                             selections, undo/redo with time-based grouping
-               file.rs      load (UTF-8; else read-only), atomic save with conflict check
+               file.rs      load (UTF-8; else read-only), atomic save with conflict check; a byte
+                            order mark stays out of the text and in the file
                markdown/    Obsidian-flavoured parser: block splitter + inline tokenizer
                             (wikilinks, embeds, ==highlight==, $math$, callouts, tables,
                             ^block-id, %%…%%); every node carries its source byte range
@@ -77,7 +78,7 @@ themes/            the bundled themes, files that come with the app (dark/light 
 
 ## From a file to the screen
 
-1. `core/file.rs` loads the note and `core/buffer.rs` holds its exact bytes in a rope.
+1. `core/file.rs` loads the note and `core/buffer.rs` holds its exact text in a rope.
 2. `core/markdown/` parses the text into nodes that carry their source byte range.
 3. `editor/projection.rs` maps the document and the selection to blocks. A construct the caret is in
    shows its source, everything else is rendered.

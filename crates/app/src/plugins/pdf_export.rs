@@ -306,7 +306,7 @@ fn note_text(rel: &str, cx: &App) -> Option<String> {
     let open = ws.0.upgrade().and_then(|w| w.read(cx).all_editors().into_iter().find(|e| vault.borrow().relative(&e.read(cx).path) == rel));
     match open {
         Some(e) => Some(e.read(cx).doc.text()),
-        None => std::fs::read_to_string(vault.borrow().root.join(rel)).ok(),
+        None => tephra_core::file::read_text(&vault.borrow().root.join(rel)).ok(),
     }
 }
 
