@@ -746,7 +746,7 @@ impl Editor {
                     e.vertical(1, false, false, cx)
                 }
             }))
-            .on_action(cx.listener(|e, _: &Find, window, cx| e.open_find(window, cx)))
+            .on_action(cx.listener(|e, _: &Find, window, cx| e.open_find(false, window, cx)))
             .on_action(cx.listener(|e, _: &Cancel, window, cx| {
                 if e.dismiss_bar(cx) {
                     return;

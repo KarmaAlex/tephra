@@ -12,6 +12,7 @@ use gpui_kit::*;
 use serde_json::Value;
 
 use crate::editor::{Editor, EditorApi};
+pub use crate::workspace::{EditedNotes, NoteUndo};
 pub use crate::editor::render::MarkdownRenderer;
 
 pub type PluginId = &'static str;
@@ -346,6 +347,15 @@ impl WorkspaceHandle {
     pub fn set_note_text(&self, rel: &str, text: &str, cx: &mut App) -> Result<(), String> {
         let (rel, text) = (rel.to_string(), text.to_string());
         self.0.update(cx, |ws, cx| ws.set_note_text(&rel, &text, cx)).map_err(|e| e.to_string())?
+    }
+    /// Edits the text of several notes; `edits` gets a note's path and current text (see
+    /// `Workspace::edit_notes`).
+    pub fn edit_notes(&self, notes: &[String], edits: &dyn Fn(&str, &str) -> Option<tephra_core::replace::Edits>, cx: &mut App) -> EditedNotes {
+        self.0.update(cx, |ws, cx| ws.edit_notes(notes, edits, cx)).unwrap_or_default()
+    }
+    /// Takes back `edit_notes`, except in notes that changed since.
+    pub fn undo_edits(&self, undo: &[NoteUndo], cx: &mut App) -> EditedNotes {
+        self.0.update(cx, |ws, cx| ws.undo_edits(undo, cx)).unwrap_or_default()
     }
     /// Creates a note with `text` without opening it; returns its vault path.
     pub fn create_file(&self, rel: &str, text: &str, cx: &mut App) -> Result<String, String> {

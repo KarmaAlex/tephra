@@ -15,6 +15,18 @@ pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<gpui_kit::component
     Button::new(id).ghost().icon(icon).w(r(28.)).h(r(24.))
 }
 
+/// `label` with the command's shortcut, as it is set now: "New note (Ctrl+N)".
+pub fn tip(label: &str, command: &str, cx: &App) -> String {
+    match shortcut(command, cx) {
+        Some(k) => format!("{label} ({k})"),
+        None => label.to_string(),
+    }
+}
+
+pub fn shortcut(command: &str, cx: &App) -> Option<String> {
+    cx.try_global::<crate::plugins::PluginHost>()?.shortcut(command)
+}
+
 /// `button` as a toggle: tinted with the accent while `on`.
 pub fn toggled(button: Button, on: bool, cx: &App) -> Button {
     use gpui_kit::component::{ActiveTheme as _, Selectable as _};
