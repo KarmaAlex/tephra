@@ -7,6 +7,10 @@
 | `make ui-smoke` | The scripted UI tests, one after another | A display |
 | `make test-all` | All of the above | Both |
 
+`make test` works in a fresh clone, without a vault or a display, and needs the network the first
+time. After it has run once, `cargo test --release -p tephra <name>` runs a single test. Without the
+JavaScript bundles it builds, the app doesn't compile, and without the plugins, their tests are skipped.
+
 `make test` has to pass before every commit. Run the UI tests that cover the part you changed, and
 `make test-all` before a pull request that touches the editor or the workspace. The UI tests open
 windows for a moment and need the keyboard focus, so don't type while they run.
@@ -15,7 +19,8 @@ windows for a moment and need the keyboard focus, so don't type while they run.
 
 Some tests run over a real vault, given by `VAULT=<vault>` or found at `~/dev/vault-fixture`.
 Without one they are skipped and pass. Any vault works, and one with a lot of math, callouts and
-embeds finds the most. It is never committed.
+embeds finds the most. It is never committed. A test must not depend on what is in it: cover the
+behaviour itself with a small vault that the test creates.
 
 ## Scripted UI tests
 
