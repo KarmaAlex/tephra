@@ -567,8 +567,10 @@ mod tests {
         assert_eq!(err("i64.const 3"), "unreadable output");
         assert_eq!(err("i64.const 0xffff000000000010"), "invalid memory address");
         assert_eq!(err("i64.const 0xffffffff"), "output too large");
-        // 2,000 more pages are 125 MiB
-        assert!(run("(drop (memory.grow (i32.const 2000))) i64.const 0", "").unwrap_err().len() > 0);
+        // a page is 64 KiB: 15 MiB more fit, 125 MiB don't
+        let grow = |pages: usize| run(&format!("(drop (memory.grow (i32.const {pages}))) i64.const {}", hello.len()), hello);
+        assert!(grow(250).is_ok());
+        assert_eq!(grow(2000).unwrap_err(), "stopped with an error");
         assert!(run_module(&wat("i64.const 0", "", r#"(import "env" "open" (func))"#)).is_err(), "nothing can be imported");
         assert!(module(b"not wasm").is_err());
     }

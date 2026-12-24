@@ -1653,7 +1653,7 @@ mod tests {
         assert_eq!(c.children.len(), 3);
         assert!(matches!(c.children[1], ProjNode::Display { .. }));
         let p = proj(t, t.find("a^2").unwrap()); // caret in the callout: source, no split
-        assert!(matches!(p.blocks[0].node, ProjNode::Block(_)) || matches!(&p.blocks[0].node, ProjNode::Callout(c) if c.children.iter().all(|n| !matches!(n, ProjNode::Display { .. }))));
+        assert!(matches!(p.blocks[0].node, ProjNode::Block(_)));
     }
 
     #[test]

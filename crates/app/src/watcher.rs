@@ -212,7 +212,8 @@ mod tests {
         assert_eq!(vault_relative(root, &root.join(".obsidian/app.json")), None);
         assert_eq!(vault_relative(root, &root.join(".tephra/plugins/x.json")), None);
         assert_eq!(vault_relative(root, &root.join("Courses/.stversions/A.md")), None);
-        assert_eq!(vault_relative(root, &root.join("Courses/.tephra-tmp-123-A.md")), None);
+        assert_eq!(vault_relative(root, &root.join("Courses/.A.md.tephra-tmp-123")), None);
+        assert_eq!(vault_relative(root, &root.join("Courses/A.md.tephra-tmp-123")), None, "hidden or not");
     }
 
     #[test]
@@ -261,7 +262,7 @@ mod tests {
         // Obsidian's and the app's config, Syncthing's folders, the app's atomic-save temp file
         std::fs::write(root.join(".obsidian/workspace.json"), "{}").unwrap();
         std::fs::create_dir_all(root.join(".stfolder")).unwrap();
-        std::fs::write(root.join("Courses/.tephra-tmp-1-A.md"), "x").unwrap();
+        std::fs::write(root.join("Courses/.A.md.tephra-tmp-1"), "x").unwrap();
         assert_eq!(settle(&w), Vec::<String>::new());
 
         // still alive afterwards

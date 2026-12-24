@@ -484,7 +484,8 @@ mod tests {
         assert!(c.is_correct("TCP") && c.is_correct("makeSet") && c.is_correct("l'TCP"), "acronyms and code names");
         assert!(!c.is_correct("Catz"), "a capitalised word is still checked");
         assert_eq!(c.misspelled("the catz and gatti"), vec![4..8, 9..12]);
-        assert!(c.suggest("catz", "").contains(&"cat".to_string()) || c.suggest("catz", "").contains(&"cats".to_string()));
+        let s = c.suggest("catz", "");
+        assert!(["cat", "cats"].iter().all(|w| s.iter().any(|x| x == w)), "{s:?}");
         c.add_word("catz");
         assert!(c.is_correct("catz"));
         assert_eq!(c.revision.get(), 1);
@@ -507,9 +508,11 @@ mod tests {
         let t = "perchè ed efficente, in questa frase";
         let bad: Vec<&str> = c.misspelled(t).into_iter().map(|r| &t[r]).collect();
         assert_eq!(bad, vec!["perchè", "efficente"]);
-        assert_eq!(c.suggest("perchè", t).first().map(String::as_str), Some("perché"));
-        assert_eq!(c.suggest("efficente", t).first().map(String::as_str), Some("efficiente"));
-        assert_eq!(c.suggest("recieve", "we recieve the packets").first().map(String::as_str), Some("receive"));
+        // where in the list depends on the version of the dictionary
+        for (word, context, right) in [("perchè", t, "perché"), ("efficente", t, "efficiente"), ("recieve", "we recieve the packets", "receive")] {
+            let s = c.suggest(word, context);
+            assert!(s.iter().any(|x| x == right), "{word}: {s:?}");
+        }
     }
 
     #[test]
