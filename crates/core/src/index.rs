@@ -1096,4 +1096,18 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn links_find_names_with_accents_written_the_other_way() {
+        let (nfc, nfd) = ("Caff\u{e8}", "Caffe\u{300}");
+        for (file, link) in [(nfd, nfc), (nfc, nfd)] {
+            let path = format!("{file}/{file}.md");
+            let (root, idx) = vault(&[("A.md", &format!("[[{link}]] [[{link}/{link}|x]] [m]({link}/{link}.md)")), (&path, "")]);
+            assert_eq!(idx.backlinks(&path).len(), 3, "{file:?}");
+            assert!(idx.files().any(|f| *f == path), "the path stays as it is on disk");
+            let plan = idx.rename_plan(&[(path.clone(), format!("{file}/T\u{e8}.md"))]);
+            assert_eq!(after(&idx, &plan, "A.md"), format!("[[T\u{e8}]] [[T\u{e8}|x]] [m]({file}/T\u{e8}.md)"));
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
 }

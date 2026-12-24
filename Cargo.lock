@@ -8422,6 +8422,7 @@ version = "0.10.0"
 dependencies = [
  "regex",
  "ropey 1.6.1",
+ "unicode-normalization",
  "unicode-segmentation",
 ]
 

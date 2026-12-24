@@ -15,6 +15,7 @@ crates/core    tephra-core — platform-agnostic core
                             ^block-id, %%…%%); every node carries its source byte range
                index.rs     vault index: links, headings, tags, block ids, callouts,
                             backlinks, rename/merge plans; unique generation counter
+               links.rs     what a link points at, whatever the case or the Unicode form of names
                search.rs    full-text search, subset of Obsidian's query syntax; match-case,
                             whole-word and regex options (also used by find in note)
                replace.rs   search and replace: the edits for every match, $1-style references

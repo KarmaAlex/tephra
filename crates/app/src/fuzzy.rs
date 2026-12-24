@@ -1,18 +1,37 @@
 //! Fuzzy matching for the quick switcher and the command palette: every word of the query must
 //! appear in the text (ignoring case), at a word start ideally; failing that, its characters in
-//! order. Returns a cost (lower is better) and the byte ranges to highlight.
+//! order. How accents are written doesn't matter. Returns a cost (lower is better) and the byte
+//! ranges to highlight.
 
 use std::ops::Range;
 
+use tephra_core::links::{composed, composed_parts};
 use tephra_core::search::fold;
 
 fn word_start(t: &str, i: usize) -> bool {
     i == 0 || t[..i].chars().next_back().is_some_and(|c| !c.is_alphanumeric())
 }
 
+/// The place in `text` of the range `r` of its composed form.
+fn in_original(text: &str, r: &Range<usize>) -> Range<usize> {
+    let (mut at, mut out) = (0, text.len()..text.len());
+    for (i, part) in composed_parts(text) {
+        if at <= r.start {
+            out.start = i;
+        }
+        if at >= r.end {
+            out.end = i;
+            break;
+        }
+        at += part.len();
+    }
+    out
+}
+
 /// Cost of `query` against `text` (None = no match) and the matched ranges, sorted.
 pub fn score(query: &str, text: &str) -> Option<(u32, Vec<Range<usize>>)> {
-    let t = fold(text);
+    let (query, name) = (&composed(query), composed(text));
+    let t = fold(&name);
     let mut cost = 0u32;
     let mut ranges = Vec::new();
     for w in fold(query).split_whitespace() {
@@ -52,6 +71,9 @@ pub fn score(query: &str, text: &str) -> Option<(u32, Vec<Range<usize>>)> {
     if words.len() > 1 && !t.contains(&words.join(" ")) {
         cost += 2;
     }
+    if name != text {
+        ranges = ranges.iter().map(|r| in_original(text, r)).collect();
+    }
     ranges.sort_by_key(|r| r.start);
     let mut merged: Vec<Range<usize>> = Vec::new();
     for r in ranges {
@@ -82,5 +104,16 @@ mod tests {
         let (_, r) = score("sam note", "The sample note").unwrap();
         assert_eq!(r, vec![4..7, 11..15]);
         assert_eq!(c("sam note", "The sample note"), Some(4), "phrase: no penalty");
+    }
+
+    #[test]
+    fn accents_match_however_they_are_written() {
+        let (nfc, nfd) = ("Un caff\u{e8} nero", "Un caffe\u{300} nero");
+        for (q, text) in [("caff\u{e8}", nfd), ("caffe\u{300}", nfc), ("caffe\u{300}", nfd), ("caff\u{e8}", nfc)] {
+            let (cost, r) = score(q, text).unwrap();
+            assert_eq!((cost, r.len()), (1, 1));
+            assert_eq!(&text[r[0].clone()], text.split(' ').nth(1).unwrap(), "the letters of the text as it is");
+        }
+        assert_eq!(score("nero", nfd).map(|(_, r)| nfd[r[0].clone()].to_string()).as_deref(), Some("nero"));
     }
 }

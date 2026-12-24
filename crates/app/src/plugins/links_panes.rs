@@ -15,7 +15,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, parse_note, LinkRef, VaultIndex};
-use tephra_core::links::link_path;
+use tephra_core::links::{link_path, spellings};
 use tephra_core::search::{fold, Expr, Term};
 use serde_json::{Map, Value};
 
@@ -122,7 +122,7 @@ pub fn unlinked(idx: &VaultIndex, rel: &str) -> Grouped {
     if name.chars().count() < 3 {
         return Vec::new();
     }
-    let q = Expr::Term(Term::Content(fold(name)));
+    let q = Expr::Or(spellings(name).iter().map(|n| Expr::Term(Term::Content(fold(n)))).collect());
     let mut out: Grouped = Vec::new();
     for hit in idx.search(&q) {
         if hit.path == rel {
@@ -526,6 +526,16 @@ mod tests {
         assert_eq!(texts, [("up: \"B\"", "B"), ("\"other name\"", "other name")]);
         assert!(unlinked(&idx, "B.md").is_empty());
         assert_eq!(outgoing(&idx, "A.md", idx.text("A.md").unwrap()), [("B.md".to_string(), true, false, 2)]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_name_is_mentioned_however_its_accents_are_written() {
+        let (nfc, nfd) = ("Caff\u{e8}", "Caffe\u{300}");
+        let text = format!("un {nfc} e un {nfd}, non {nfc}ina, [[{nfc}]]");
+        let (root, idx) = vault(&[(&format!("{nfd}.md"), ""), ("A.md", &text), ("B.md", ""), ("C.md", "")]);
+        let u = unlinked(&idx, &format!("{nfd}.md"));
+        assert_eq!(u.iter().map(|(p, m)| (p.as_str(), m.len())).collect::<Vec<_>>(), [("A.md", 2)]);
         let _ = std::fs::remove_dir_all(root);
     }
 }

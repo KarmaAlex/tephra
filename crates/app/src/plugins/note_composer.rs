@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, Window};
 use tephra_core::index::is_note;
+use tephra_core::links::composed;
 use tephra_core::markdown::{parse_blocks, BlockKind};
 use tephra_core::EditKind;
 use serde_json::{Map, Value};
@@ -97,7 +98,7 @@ fn choose_note(prompt: &'static str, exclude: String, allow_new: bool, done: Rc<
         let Some(vault) = ws1.vault(cx) else { return Vec::new() };
         let files: Vec<String> = vault.borrow().index.files().filter(|f| is_note(f) && **f != exclude).cloned().collect();
         let list = super::switcher::matches(&files, &ws1.recent(cx), q, false);
-        let exact = list.iter().any(|(f, _)| title_of(f).eq_ignore_ascii_case(q.trim()));
+        let exact = list.iter().any(|(f, _)| composed(&title_of(f)).eq_ignore_ascii_case(&composed(q.trim())));
         let mut out = Vec::new();
         let mut keys = Vec::new();
         for (f, hl) in list {

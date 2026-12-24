@@ -15,6 +15,8 @@ use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
 use std::path::Path;
 
+use crate::links::composed;
+
 const BOM: &str = "\u{feff}";
 
 /// Fingerprint of a file's content as we last saw it.
@@ -60,6 +62,25 @@ pub fn load(path: &Path) -> io::Result<Loaded> {
 /// A note's text, as [`load`] gives it.
 pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path).map(without_bom)
+}
+
+/// The vault path `rel` as the files and folders on disk are named: a part of it that isn't there
+/// becomes the one that differs only in how accents are written, if there is one.
+pub fn as_on_disk(root: &Path, rel: &str) -> String {
+    let mut dir = root.to_path_buf();
+    let mut out: Vec<String> = Vec::new();
+    for part in rel.split('/') {
+        let mut name = part.to_string();
+        if !part.is_ascii() && !dir.join(part).exists() {
+            let mut names = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+            if let Some(there) = names.find(|n| composed(n) == composed(part)) {
+                name = there;
+            }
+        }
+        dir.push(&name);
+        out.push(name);
+    }
+    out.join("/")
 }
 
 fn without_bom(mut text: String) -> String {
@@ -253,6 +274,21 @@ mod tests {
         // the mark taken off by another app is a change like any other
         fs::write(&p, "").unwrap();
         assert!(matches!(save(&p, "x", Some(disk)).unwrap(), SaveOutcome::Conflict { .. }));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_path_is_found_however_its_accents_are_written() {
+        let d = tmpdir("accents");
+        let (nfc, nfd) = ("Caff\u{e8}", "Caffe\u{300}");
+        fs::create_dir(d.join(nfd)).unwrap();
+        fs::write(d.join(nfd).join(format!("{nfd}.md")), "").unwrap();
+        // where the file system finds both spellings, the path is right as it is
+        let there = if d.join(nfc).exists() { nfc } else { nfd };
+        assert_eq!(as_on_disk(&d, &format!("{nfc}/{nfc}.md")), format!("{there}/{there}.md"));
+        assert_eq!(as_on_disk(&d, &format!("{nfc}/New \u{e8}.md")), format!("{there}/New \u{e8}.md"));
+        assert_eq!(as_on_disk(&d, &format!("{nfd}/{nfd}.md")), format!("{nfd}/{nfd}.md"));
+        assert_eq!(as_on_disk(&d, "No/such \u{e8}.md"), "No/such \u{e8}.md");
         let _ = fs::remove_dir_all(&d);
     }
 

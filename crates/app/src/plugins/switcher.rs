@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::App;
 use tephra_core::index::is_note;
+use tephra_core::links::composed;
 use serde_json::{Map, Value};
 
 use super::api::*;
@@ -135,7 +136,7 @@ fn open(attachments: bool, tab: bool, a: &mut ActionCtx) {
         let q = q.trim();
         let exact = list.iter().any(|(f, _)| {
             let n = f.rsplit('/').next().unwrap_or(f);
-            n.trim_end_matches(".md").eq_ignore_ascii_case(q)
+            composed(n.trim_end_matches(".md")).eq_ignore_ascii_case(&composed(q))
         });
         let mut out: Vec<PickItem> = Vec::new();
         let mut rows = Vec::new();

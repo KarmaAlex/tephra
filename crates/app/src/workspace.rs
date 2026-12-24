@@ -19,7 +19,8 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Siza
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tephra_core::index::{is_note, is_sync_conflict};
-use tephra_core::links::new_note_path;
+use tephra_core::file::as_on_disk;
+use tephra_core::links::{name_key, new_note_path};
 use tephra_core::replace::Edits;
 use tephra_core::sort::{sort_files, sort_folders, FileTimes, SortOrder};
 
@@ -840,6 +841,7 @@ impl Workspace {
         if rel.split('/').any(|c| c.is_empty() || c == ".." || c.starts_with('.')) {
             return Err("names can't be empty or start with a dot".into());
         }
+        let rel = as_on_disk(&self.vault.borrow().root, &rel);
         let path = self.vault.borrow().root.join(&rel);
         if !path.exists() {
             if let Some(d) = path.parent() {
@@ -1293,6 +1295,7 @@ impl Workspace {
     /// location) or where the link in the note `from` says, including any folders in the link.
     fn create_note_for_link(&mut self, target: &str, from: &Path) -> std::io::Result<PathBuf> {
         let rel = new_note_path(target, &self.rel(from)).ok_or_else(|| std::io::Error::other("the link contains an invalid name"))?;
+        let rel = as_on_disk(&self.vault.borrow().root, &rel);
         let path = self.vault.borrow().root.join(&rel);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -1350,7 +1353,7 @@ impl Workspace {
         let name = file_name_input(name)?;
         let name = if name.to_lowercase().ends_with(".md") { name } else { format!("{name}.md") };
         let dir = self.vault.borrow().root.join(folder);
-        let path = dir.join(&name);
+        let path = dir.join(as_on_disk(&dir, &name));
         if path.exists() {
             return Err(format!("\"{name}\" already exists."));
         }
@@ -1398,8 +1401,13 @@ impl Workspace {
             return Ok((0, 0));
         }
         let root = self.vault.borrow().root.clone();
+        let new = match new.rsplit_once('/') {
+            Some((folder, name)) => format!("{}/{name}", as_on_disk(&root, folder)),
+            None => new,
+        };
+        let there = as_on_disk(&root, &new);
         let (old_abs, new_abs) = (root.join(old), root.join(&new));
-        if taken(&old_abs, &new_abs) {
+        if there != old && taken(&old_abs, &root.join(&there)) {
             return Err(format!("\"{new}\" already exists"));
         }
         // 1. unsaved edits first, so the index (and the plan's byte ranges) match the disk
@@ -1664,6 +1672,7 @@ impl Workspace {
         if rel.split('/').any(|c| c.is_empty() || c == ".." || c.starts_with('.')) {
             return Err("names can't be empty or start with a dot".into());
         }
+        let rel = as_on_disk(&self.vault.borrow().root, &rel);
         let path = self.vault.borrow().root.join(&rel);
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d).map_err(|e| failed("create", &rel, e))?;
@@ -2477,15 +2486,15 @@ fn workspace_off() -> bool {
     std::env::var_os("TEPHRA_BENCH").is_some() || std::env::var_os("TEPHRA_NO_WORKSPACE").is_some()
 }
 
-/// Whether another file or folder is already at `new`. Where the file system ignores case,
-/// `old` itself is found there when only the case of its name changes.
+/// Whether another file or folder is already at `new`. Where the file system ignores case or how
+/// accents are written, `old` itself is found there when nothing else in its name changes.
 fn taken(old: &Path, new: &Path) -> bool {
     if !new.exists() {
         return false;
     }
-    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+    let key = |p: &Path| name_key(&p.to_string_lossy());
     let listed = || new.parent().and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|d| d.flatten().any(|e| Some(e.file_name().as_os_str()) == new.file_name()));
-    lower(old) != lower(new) || listed()
+    key(old) != key(new) || listed()
 }
 
 /// A file or folder name typed by the user: trimmed, non-empty, no path separators.
@@ -2502,7 +2511,7 @@ fn file_name_input(name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_name_input, taken};
+    use super::{as_on_disk, file_name_input, taken};
 
     #[test]
     fn typed_names_stay_names() {
@@ -2528,6 +2537,19 @@ mod tests {
         if std::fs::read_to_string(&a).unwrap() == "a" {
             assert!(taken(&a, &b), "two notes on this file system");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_its_accents_is_the_same_name() {
+        let dir = std::env::temp_dir().join(format!("tephra-taken-accents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (nfc, nfd) = (dir.join("Citt\u{e0}.md"), dir.join("Citta\u{300}.md"));
+        std::fs::write(&nfd, "a").unwrap();
+        assert!(!taken(&nfd, &nfc), "only the way its accent is written changes");
+        std::fs::write(dir.join("Other.md"), "").unwrap();
+        assert!(taken(&dir.join("Other.md"), &dir.join(as_on_disk(&dir, "Citt\u{e0}.md"))));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
