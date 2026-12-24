@@ -12,6 +12,7 @@
 //! a plugin that takes part in typing, which share an instance: see [`Plugin::typing_rules`].
 
 mod draw;
+pub mod environments;
 mod notes;
 mod typing;
 
@@ -44,6 +45,11 @@ pub struct Manifest {
     /// The plugin has a say in callouts, their numbers and the links to them.
     #[serde(default)]
     pub callouts: bool,
+    /// People can change the plugin's callouts and add their own, on pages of its settings. The
+    /// plugin reads what they set through [`environments`], and its rules say what can be changed
+    /// ([`Callout::environment`]).
+    #[serde(default)]
+    pub environments: bool,
     /// Adds a sidebar panel "Contents" with the note's headings and labelled callouts.
     #[serde(default)]
     pub contents_panel: bool,

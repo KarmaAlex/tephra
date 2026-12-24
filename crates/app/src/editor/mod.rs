@@ -219,7 +219,7 @@ impl Editor {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Document::new(""), None, None),
             Err(e) => {
                 log::error!("could not open {}: {e}", path.display());
-                (Document::new(""), None, Some(format!("Cannot open: {e}. Editing disabled for this file.").into()))
+                (Document::new(""), None, Some(format!("Cannot open this file: {e}. Editing is disabled.").into()))
             }
         };
         let focus = cx.focus_handle();
@@ -375,7 +375,7 @@ impl Editor {
             }
             Err(e) => {
                 log::error!("could not save {}: {e}", self.path.display());
-                self.status = Some(format!("Save failed: {e}").into());
+                self.status = Some(format!("Could not save: {e}").into());
             }
         }
         cx.notify();

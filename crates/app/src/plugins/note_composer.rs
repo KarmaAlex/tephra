@@ -32,7 +32,7 @@ impl NoteComposer {
                 id: "note-composer",
                 name: "Note composer",
                 version: "0.1.0",
-                description: "Merge notes, extract sections.",
+                description: "Merges notes, and extracts text into new notes.",
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
@@ -43,8 +43,8 @@ impl NoteComposer {
                         kind: SettingKind::Choice(vec![("link", "Link to the new note"), ("embed", "Embed the new note"), ("none", "Nothing")]),
                         default: Value::from("link"),
                     },
-                    SettingSpec { key: "template", label: "Template file", description: "Vault path of a note wrapping merged or extracted text: {{content}}, {{fromTitle}}, {{newTitle}}, {{date}}.", kind: SettingKind::Text, default: Value::from("") },
-                    SettingSpec { key: "confirmMerge", label: "Confirm file merge", description: "Ask before merging (the merged note goes to the trash).", kind: SettingKind::Toggle, default: Value::Bool(true) },
+                    SettingSpec { key: "template", label: "Template file", description: "Path in the vault of a template for merged and extracted text. It can use {{content}}, {{fromTitle}}, {{newTitle}} and {{date}}.", kind: SettingKind::Text, default: Value::from("") },
+                    SettingSpec { key: "confirmMerge", label: "Confirm before merging", description: "Ask before a note is merged into another one and moved to the trash.", kind: SettingKind::Toggle, default: Value::Bool(true) },
                 ],
                 code_languages: &[],
             },
@@ -170,12 +170,12 @@ impl Plugin for NoteComposer {
                     let tpl = tpl.clone();
                     let res = ws.merge_notes(&src2, &dst2, &move |c| wrap(&tpl, c, &from, &new), false, window, cx);
                     match res {
-                        Ok(n) => window.push_notification(format!("Merged \"{}\" into \"{}\"; {n} link(s) updated.", title_of(&src2), title_of(&dst2)), cx),
-                        Err(e) => window.push_notification(format!("Merge failed: {e}"), cx),
+                        Ok(n) => window.push_notification(format!("Merged \"{}\" into \"{}\". Updated {}.", title_of(&src2), title_of(&dst2), crate::ui::counted(n, "link")), cx),
+                        Err(e) => window.push_notification(format!("Could not merge: {e}"), cx),
                     }
                 });
                 if confirm_merge {
-                    let body = format!("\"{}\" will be added to the end of \"{}\" and moved to the trash. Links to it will point at \"{}\".", title_of(&src), title_of(&dst), title_of(&dst));
+                    let body = format!("\"{}\" will be added to the end of \"{}\" and moved to the trash. Links to it will point to \"{}\".", title_of(&src), title_of(&dst), title_of(&dst));
                     picker::confirm("Merge notes", &body, "Merge", run, window, cx);
                 } else {
                     run(window, cx);
@@ -196,7 +196,7 @@ impl Plugin for NoteComposer {
         let m2 = merge.clone();
         reg.menu_item(MenuItem {
             id: "merge-file".into(),
-            label: "Merge entire file with…".into(),
+            label: "Merge with another file…".into(),
             target: MenuTarget::File,
             run: Rc::new(move |a: &mut ActionCtx, rel: Option<&str>| {
                 if let Some(rel) = rel.filter(|r| is_note(r)) {
@@ -251,7 +251,7 @@ impl Plugin for NoteComposer {
                 });
                 match default_name {
                     Some(name) => done(name, true, window, cx),
-                    None => choose_note("Extract into… (type a name for a new note)", from2, true, done, ws, window, cx),
+                    None => choose_note("Choose a note, or type a name for a new one…", from2, true, done, ws, window, cx),
                 }
             })
         };

@@ -139,7 +139,7 @@ fn edits_that_make_no_sense_stay_in_the_note() {
 #[test]
 fn a_plugin_that_fails_is_started_again_and_given_up_in_the_end() {
     let reply = json!({"edits": [{"replace": {"start": 0, "end": 0, "text": "Z", "undo": "step"}}]});
-    for (work, error) in [("unreachable", "stopped with an error"), ("(loop $l (br $l))", "took too long")] {
+    for (work, error) in [("unreachable", "stopped with an error"), ("(loop $l (br $l))", "timed out")] {
         let t = plugin(json!({"triggers": [{}]}), reply.clone(), work);
         let mut h = Headless::new("a");
         for _ in 1..MAX_FAILURES {

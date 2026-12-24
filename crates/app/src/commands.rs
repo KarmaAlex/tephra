@@ -54,7 +54,7 @@ pub fn register_core(cx: &mut App) {
         ("widen-right-sidebar", "Widen right sidebar", None, ws_cmd(|ws, _, cx| ws.step_side_width(Side::Right, true, cx))),
         ("narrow-right-sidebar", "Narrow right sidebar", None, ws_cmd(|ws, _, cx| ws.step_side_width(Side::Right, false, cx))),
         ("reset-sidebar-widths", "Reset sidebar widths", None, ws_cmd(|ws, _, cx| ws.reset_side_widths(cx))),
-        ("reveal-file", "Reveal current file in navigation", None, ws_cmd(|ws, _, cx| ws.reveal_active(cx))),
+        ("reveal-file", "Show current file in file list", None, ws_cmd(|ws, _, cx| ws.reveal_active(cx))),
         ("rename-file", "Rename current file", Some("f2"), ws_cmd(|ws, w, cx| ws.rename_active(w, cx))),
         ("delete-file", "Delete current file", None, ws_cmd(|ws, w, cx| ws.delete_active(w, cx))),
         ("split-right", "Split right", None, ws_cmd(|ws, w, cx| ws.split(Axis::Horizontal, w, cx))),

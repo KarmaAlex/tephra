@@ -121,6 +121,16 @@ A plugin with `"callouts": true` in its manifest implements up to three more fun
 - **`callout_body`** draws the body of the groups whose rules say `draws_body`, as numbered and indented lines of
   text, maths and keywords.
 
+In the text of links, the app fills in `{title}` (the callout's title) and `{file}` (the note's name). A label
+with an empty text is only a link text: nothing is shown on the callout, and the Contents panel leaves it out.
+
+With `"environments": true` as well, people can change the callout types and add their own. The app then shows
+them under the plugin's settings, with pages to edit, import and export them. It asks `callout_rules` for the
+list: each group with an `environment` is an entry, and that field holds its key, name, short name and link text.
+What people change is stored in three settings, which the plugin declares as hidden texts and applies in
+`callout_rules` and `labels`: `customEnvironments`, `referenceOverrides` and `paletteAppearance`. The module
+[`environments`](../crates/plugin-api/src/environments.rs) of the interface crate reads them.
+
 `"contentsPanel": true` adds a sidebar panel with the note's headings and labelled callouts. A code block can
 answer `Output::Contents` for the same headings inside the note, or in a PDF.
 

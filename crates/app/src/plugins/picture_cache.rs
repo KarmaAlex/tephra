@@ -27,15 +27,15 @@ pub fn settings() -> [SettingSpec; 2] {
     [
         SettingSpec {
             key: "obsidianCache",
-            label: "Keep Obsidian's graph cache",
-            description: "Save each graph as the SVG the Desmos plugin for Obsidian looks for, so Obsidian shows it instantly and offline. The file of a graph you edit or delete is moved to the trash. Automatic: on when the Desmos plugin is set to cache graphs in the filesystem.",
+            label: "Save graphs for Obsidian",
+            description: "Save an image of each graph for the Desmos plugin in Obsidian, so it can be shown there at once and offline. Images of edited or deleted graphs are moved to the trash. With Automatic, images are saved if the Desmos plugin is set to cache graphs in the filesystem.",
             kind: SettingKind::Choice(vec![("auto", "Automatic"), ("on", "On"), ("off", "Off")]),
             default: Value::from("auto"),
         },
         SettingSpec {
             key: "cacheFolder",
             label: "Graph cache folder",
-            description: "Folder for the cached graphs, relative to the vault. Empty: the folder the Desmos plugin uses (desmos-graphs if it has none).",
+            description: "Where these images are saved, relative to the vault. Leave empty to use the folder set in the Desmos plugin, or desmos-graphs if none is set.",
             kind: SettingKind::Text,
             default: Value::from(""),
         },
@@ -56,8 +56,8 @@ pub fn register(reg: &mut Registrar, vault: &Path, spec: &ObsidianCache, wasm: &
             let msg = match cache.remove_orphans() {
                 Err(e) => format!("Nothing was removed: {e}."),
                 Ok((0, _)) => format!("No unused graphs in {folder}."),
-                Ok((o, n)) if n == o => format!("Moved {n} unused graph(s) from {folder} to the trash."),
-                Ok((o, n)) => format!("Moved {n} of {o} unused graph(s) from {folder} to the trash; the rest could not be removed."),
+                Ok((o, n)) if n == o => format!("Moved {} from {folder} to the trash.", crate::ui::counted(n, "unused graph")),
+                Ok((o, n)) => format!("Moved {n} of {} from {folder} to the trash. The rest could not be removed.", crate::ui::counted(o, "unused graph")),
             };
             a.window.push_notification(msg, a.cx);
         }),

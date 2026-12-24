@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::Button;
+use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
@@ -229,10 +230,15 @@ where
 
 /// A button that opens something else.
 pub fn opener(label: &'static str, open: impl Fn(&mut Window, &mut App) + 'static) -> Control {
+    action(label, IconName::ChevronRight, open)
+}
+
+/// A button that does something.
+pub fn action(label: &'static str, icon: IconName, open: impl Fn(&mut Window, &mut App) + 'static) -> Control {
     let open = Rc::new(open);
     Control::wide(move |row, _, cx| {
         let open = open.clone();
-        field_button(row.id.clone(), label.into(), IconName::ChevronRight, cx).on_click(move |_, window, cx| open(window, cx)).into_any_element()
+        field_button(row.id.clone(), label.into(), icon.clone(), cx).on_click(move |_, window, cx| open(window, cx)).into_any_element()
     })
 }
 
@@ -298,6 +304,95 @@ where
     })
 }
 
+/// A one-line text box that shows `placeholder` while it is empty. Unlike in [`input`], what is typed
+/// stays as it is when `set` doesn't take it, or stores it differently.
+pub fn text_or<P, G, S>(placeholder: P, get: G, set: S) -> Control
+where
+    P: Fn(&App) -> SharedString + 'static,
+    G: Fn(&App) -> SharedString + 'static,
+    S: Fn(SharedString, &mut App) + 'static,
+{
+    let set = Rc::new(set);
+    Control::wide(move |row, window, cx| {
+        let (value, placeholder) = (get(cx), placeholder(cx));
+        let on_change = set.clone();
+        let state = window.use_keyed_state(row.id.clone(), cx, {
+            let value = value.clone();
+            move |window, cx| {
+                let text = cx.new(|cx| InputState::new(window, cx).default_value(value.clone()));
+                let sub = cx.subscribe(&text, move |_: &mut LooseBox, text, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        on_change(text.read(cx).value(), cx);
+                    }
+                });
+                LooseBox { text, placeholder: SharedString::default(), stored: value, _sub: sub }
+            }
+        });
+        state.update(cx, |field, cx| {
+            if field.placeholder != placeholder {
+                field.placeholder = placeholder.clone();
+                field.text.update(cx, |text, cx| text.set_placeholder(placeholder, window, cx));
+            }
+            // a value that changed: by typing here, or elsewhere (a reset)
+            if field.stored != value {
+                field.stored = value.clone();
+                if field.text.read(cx).value().trim() != value.trim() {
+                    field.text.update(cx, |text, cx| text.set_value(value, window, cx));
+                }
+            }
+        });
+        Input::new(&state.read(cx).text).aria_label(row.title.clone()).w_full().h(crate::ui::r(CONTROL)).bg(cx.theme().background).into_any_element()
+    })
+}
+
+/// A colour, chosen in a picker that opens below it. It is stored once the picker closes, because
+/// the picker's sliders change it all the time.
+pub fn color<G, S>(get: G, set: S) -> Control
+where
+    G: Fn(&App) -> Hsla + 'static,
+    S: Fn(Hsla, &mut App) + 'static,
+{
+    let set = Rc::new(set);
+    Control::new(move |row, window, cx| {
+        let value = get(cx);
+        let set = set.clone();
+        let state = window.use_keyed_state(row.id.clone(), cx, move |window, cx| {
+            let picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(value));
+            let store = set.clone();
+            let picked = cx.subscribe(&picker, move |field: &mut ColorBox, picker, event: &ColorPickerEvent, cx| {
+                let ColorPickerEvent::Change(Some(color)) = event else { return };
+                if picker.read(cx).is_open() {
+                    field.pending = Some(*color);
+                } else {
+                    field.pending = None;
+                    store(*color, cx);
+                }
+            });
+            let closed = cx.observe(&picker, move |field: &mut ColorBox, picker, cx| {
+                if !picker.read(cx).is_open() {
+                    if let Some(color) = field.pending.take() {
+                        set(color, cx);
+                    }
+                }
+            });
+            ColorBox { picker, stored: value, pending: None, _subs: [picked, closed] }
+        });
+        state.update(cx, |field, cx| {
+            if field.stored != value {
+                field.stored = value;
+                field.picker.update(cx, |picker, cx| picker.set_value(value, window, cx));
+            }
+        });
+        let key = row.key.clone();
+        div()
+            .relative()
+            .flex_none()
+            .child(ColorPicker::new(&state.read(cx).picker).accessibility_label(row.title.clone()).anchor(Anchor::TopRight))
+            .children(crate::script::probe(move || format!("settings:{key}:control"), cx))
+            .into_any_element()
+    })
+}
+
 /// A number box, as wide as the field column.
 pub fn number<G, S>(get: G, set: S) -> Control
 where
@@ -338,6 +433,21 @@ where
 struct TextBox {
     text: Entity<InputState>,
     _sub: Subscription,
+}
+
+struct LooseBox {
+    text: Entity<InputState>,
+    placeholder: SharedString,
+    /// What was stored when it was last drawn.
+    stored: SharedString,
+    _sub: Subscription,
+}
+
+struct ColorBox {
+    picker: Entity<ColorPickerState>,
+    stored: Hsla,
+    pending: Option<Hsla>,
+    _subs: [Subscription; 2],
 }
 
 struct NumberBox {

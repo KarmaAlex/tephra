@@ -250,7 +250,7 @@ fn render_grouped(prefix: &'static str, g: &Grouped, ws: &WorkspaceHandle, cx: &
 }
 
 fn none(cx: &App) -> Div {
-    div().px(crate::ui::r(8.)).text_size(crate::ui::r(13.)).text_color(cx.theme().muted_foreground).child("No note links here yet.")
+    div().px(crate::ui::r(8.)).text_size(crate::ui::r(13.)).text_color(cx.theme().muted_foreground).child("No other notes link to this one yet.")
 }
 
 type CacheKey = (String, u64, u64);
@@ -300,7 +300,7 @@ impl Backlinks {
                 id: "backlinks",
                 name: "Backlinks",
                 version: "0.1.0",
-                description: "Notes that link here, and mentions of the name.",
+                description: "Lists notes that link to the open note or mention its name.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
@@ -388,7 +388,7 @@ impl OutgoingLinks {
                 id: "outgoing-links",
                 name: "Outgoing links",
                 version: "0.1.0",
-                description: "Where this note leads.",
+                description: "Lists the links from the open note to other notes and files.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],
@@ -459,9 +459,9 @@ impl Plugin for OutgoingLinks {
                     .child(div().px(crate::ui::r(8.)).pb_1().text_size(crate::ui::r(13.)).text_color(theme.muted_foreground).child(if links.is_empty() {
                         "No outgoing links.".to_string()
                     } else if unresolved > 0 {
-                        format!("{} links, {} not created yet", links.len(), unresolved)
+                        format!("{}, {unresolved} not created yet", crate::ui::counted(links.len(), "link"))
                     } else {
-                        format!("{} links", links.len())
+                        crate::ui::counted(links.len(), "link")
                     }))
                     .children(rows)
                     .into_any_element()

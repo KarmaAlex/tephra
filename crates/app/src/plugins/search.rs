@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 use super::api::*;
 use super::page_preview::PreviewOnHover as _;
 use crate::embeds::SharedVault;
+use crate::ui::counted;
 
 pub const VIEW: &str = "search:search";
 
@@ -90,10 +91,6 @@ fn with_replacements(shown: &str, matches: &[Range<usize>], new: &[&str]) -> (St
     }
     out.push_str(&shown[pos..]);
     (out, old_hl, new_hl)
-}
-
-fn counted(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else if what.ends_with("ch") { "es" } else { "s" })
 }
 
 /// What the last replacement did, shown until the next search.
@@ -437,7 +434,7 @@ impl Search {
                 id: "search",
                 name: "Search",
                 version: "0.1.0",
-                description: "Words, phrases and filters across all notes.",
+                description: "Searches all notes for words and phrases, with filters.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![],

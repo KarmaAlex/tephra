@@ -27,7 +27,7 @@ key ctrl-,
 wait 1500
 clickk settings-page:advanced
 wait 600
-bounds settings:detail:field
+bounds settings:log-level:field
 bounds settings:past-logs-to-keep:field
 ${SHOT:+shot $SHOT/logging.png}
 clickk settings:past-logs-to-keep:field
@@ -35,7 +35,7 @@ wait 400
 key down 2
 key enter
 wait 400
-clickk settings:detail:field
+clickk settings:log-level:field
 wait 400
 key down 4
 key enter

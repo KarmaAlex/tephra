@@ -310,10 +310,10 @@ impl SpellCheck {
                 group: PluginGroup::Writing,
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "languages", label: "Languages", description: "Comma-separated, e.g. en_US, it_IT. A word is accepted if any language knows it.", kind: SettingKind::Text, default: Value::from("en_US, it_IT") },
-                    SettingSpec { key: "ignoreUppercase", label: "Ignore words in capitals", description: "Acronyms like TCP or ENDIF are not flagged.", kind: SettingKind::Toggle, default: Value::Bool(true) },
-                    SettingSpec { key: "ignoreMixedCase", label: "Ignore mixed-case words", description: "Code names like makeSet or SonarQube are not flagged.", kind: SettingKind::Toggle, default: Value::Bool(true) },
-                    SettingSpec { key: "dictionaryFolders", label: "Extra dictionary folders", description: "Comma-separated folders with .aff/.dic files (system ones are found automatically).", kind: SettingKind::Text, default: Value::from("") },
+                    SettingSpec { key: "languages", label: "Languages", description: "Language codes separated by commas, for example en_US, it_IT. Words found in any of these dictionaries are accepted.", kind: SettingKind::Text, default: Value::from("en_US, it_IT") },
+                    SettingSpec { key: "ignoreUppercase", label: "Ignore words in capitals", description: "Acronyms such as TCP or ENDIF are not underlined.", kind: SettingKind::Toggle, default: Value::Bool(true) },
+                    SettingSpec { key: "ignoreMixedCase", label: "Ignore mixed-case words", description: "Code names such as makeSet or SonarQube are not underlined.", kind: SettingKind::Toggle, default: Value::Bool(true) },
+                    SettingSpec { key: "dictionaryFolders", label: "Extra dictionary folders", description: "More folders with .aff and .dic files, separated by commas. System dictionaries are found automatically.", kind: SettingKind::Text, default: Value::from("") },
                 ],
                 code_languages: &[],
             },
@@ -430,10 +430,10 @@ impl Plugin for SpellCheck {
             title: "Dictionaries".into(),
             render: Rc::new(move |_, _| {
                 let loaded: Vec<String> = dicts.get().map(|v| v.iter().map(|(l, _)| l.clone()).collect()).unwrap_or_default();
-                let mut lines = vec![if dicts.get().is_none() { "Loading dictionaries…".to_string() } else if loaded.is_empty() { "No dictionary loaded: spell check is off.".into() } else { format!("Checking with: {}", loaded.join(", ")) }];
+                let mut lines = vec![if dicts.get().is_none() { "Loading dictionaries…".to_string() } else if loaded.is_empty() { "No dictionary is loaded, so spelling is not checked.".into() } else { format!("In use: {}", loaded.join(", ")) }];
                 lines.push(if names.is_empty() { "No Hunspell dictionaries found on this system.".into() } else { format!("Available: {}", names.join(", ")) });
                 if !missing.is_empty() {
-                    lines.push(format!("Not found: {}. Install them with your package manager (e.g. hunspell-en_us, hunspell-it) or put <lang>.aff/.dic in .tephra/dictionaries.", missing.join(", ")));
+                    lines.push(format!("Not found: {}. Install them with your package manager (for example hunspell-en_us, hunspell-it), or put their .aff and .dic files in .tephra/dictionaries.", missing.join(", ")));
                 }
                 lines.extend(errors.lock().map(|e| e.clone()).unwrap_or_default());
                 div().flex().flex_col().gap_1().text_sm().children(lines).into_any_element()

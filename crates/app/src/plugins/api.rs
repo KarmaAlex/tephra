@@ -552,6 +552,20 @@ pub struct SettingsTab {
     pub render: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
 }
 
+/// Pages a plugin builds for its settings from the rows every page uses, for what a list of settings
+/// can't hold. `settings_ui::open_plugin_page` opens one by its path.
+#[derive(Clone)]
+pub struct SettingsPages {
+    /// The page at a path, and at the empty path what goes below the plugin's generated settings.
+    /// None: there is no such page.
+    pub page: Rc<dyn Fn(&str, &App) -> Option<SettingsPage>>,
+}
+
+pub struct SettingsPage {
+    pub title: gpui_kit::SharedString,
+    pub groups: Vec<crate::settings_ui::Group>,
+}
+
 // ---- registrar --------------------------------------------------------------------------
 
 /// Everything plugins registered, each entry tagged with its plugin. Unloading a plugin drops
@@ -567,6 +581,7 @@ pub struct Registry {
     pub sidebar_views: Vec<(PluginId, SidebarView)>,
     pub menu_items: Vec<(PluginId, MenuItem)>,
     pub settings_tabs: Vec<(PluginId, SettingsTab)>,
+    pub settings_pages: Vec<(PluginId, SettingsPages)>,
     pub decorators: Vec<(PluginId, Rc<dyn TextDecorator>)>,
     pub link_labelers: Vec<(PluginId, Rc<dyn LinkLabeler>)>,
     pub editor_menus: Vec<(PluginId, EditorMenuProvider)>,
@@ -604,6 +619,7 @@ impl Registry {
         self.sidebar_views.retain(|(p, _)| *p != id);
         self.menu_items.retain(|(p, _)| *p != id);
         self.settings_tabs.retain(|(p, _)| *p != id);
+        self.settings_pages.retain(|(p, _)| *p != id);
         self.decorators.retain(|(p, _)| *p != id);
         self.link_labelers.retain(|(p, _)| *p != id);
         self.editor_menus.retain(|(p, _)| *p != id);
@@ -625,6 +641,7 @@ impl Registry {
             + self.status.iter().filter(|(p, _)| *p == id).count()
             + self.sidebar_views.iter().filter(|(p, _)| *p == id).count()
             + self.menu_items.iter().filter(|(p, _)| *p == id).count()
+            + self.settings_pages.iter().filter(|(p, _)| *p == id).count()
             + self.settings_tabs.iter().filter(|(p, _)| *p == id).count()
             + self.decorators.iter().filter(|(p, _)| *p == id).count()
             + self.link_labelers.iter().filter(|(p, _)| *p == id).count()
@@ -695,6 +712,9 @@ impl Registrar<'_> {
     }
     pub fn settings_tab(&mut self, t: SettingsTab) {
         self.reg.settings_tabs.push((self.plugin, t));
+    }
+    pub fn settings_pages(&mut self, p: SettingsPages) {
+        self.reg.settings_pages.push((self.plugin, p));
     }
     pub fn link_labeler(&mut self, l: Rc<dyn LinkLabeler>) {
         self.reg.link_labelers.push((self.plugin, l));

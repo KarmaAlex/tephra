@@ -198,12 +198,12 @@ impl FileRecovery {
                 id: "file-recovery",
                 name: "File recovery",
                 version: "0.1.0",
-                description: "Local snapshots of your notes.",
+                description: "Saves snapshots of your notes on this computer, so earlier versions can be restored.",
                 group: PluginGroup::Export,
                 enabled_by_default: true,
                 settings: vec![
-                    SettingSpec { key: "intervalMinutes", label: "Snapshot interval", description: "Minutes between two snapshots of a note while you edit it.", kind: SettingKind::Number, default: Value::from(5) },
-                    SettingSpec { key: "keepDays", label: "History length", description: "Days snapshots are kept.", kind: SettingKind::Number, default: Value::from(7) },
+                    SettingSpec { key: "intervalMinutes", label: "Snapshot interval", description: "Minutes between snapshots of a note while it is being edited.", kind: SettingKind::Number, default: Value::from(5) },
+                    SettingSpec { key: "keepDays", label: "History length", description: "Number of days to keep snapshots.", kind: SettingKind::Number, default: Value::from(7) },
                 ],
                 code_languages: &[],
             },
@@ -278,9 +278,9 @@ impl Render for RecoveryView {
                     .when(i == self.selected, |d| d.bg(theme.accent))
                     .child(div().text_sm().child(when(s.ts)))
                     .child(div().text_xs().text_color(theme.muted_foreground).child(match delta {
-                        Some((0, 0)) => "same as now".to_string(),
-                        Some((p, m)) => format!("+{p} −{m} lines vs now"),
-                        None => "note deleted".to_string(),
+                        Some((0, 0)) => "Same as now".to_string(),
+                        Some((p, m)) => format!("+{p} −{m} lines compared with now"),
+                        None => "Note deleted".to_string(),
                     }))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.select(i);
@@ -292,7 +292,7 @@ impl Render for RecoveryView {
         let text = self.text.clone();
         v_flex()
             .gap_2()
-            .child(div().text_sm().text_color(theme.muted_foreground).child(format!("{} · {} snapshot(s), kept on this computer", self.rel, self.snaps.len())))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(format!("{} · {}, kept on this computer", self.rel, crate::ui::counted(self.snaps.len(), "snapshot"))))
             .child(
                 h_flex()
                     .h(crate::ui::r(440.))
@@ -353,7 +353,7 @@ pub fn open_history(store: &Store, rel: &str, window: &mut Window, cx: &mut App)
         v.select(0);
         v
     });
-    window.open_dialog(cx, move |dialog, _, cx| dialog.title("File recovery").w(crate::ui::p(cx, 860.)).child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, cx| dialog.title("Local history").w(crate::ui::p(cx, 860.)).child(view.clone()));
 }
 
 impl Plugin for FileRecovery {
@@ -398,7 +398,7 @@ impl Plugin for FileRecovery {
                 let s4 = s3.clone();
                 v_flex()
                     .gap_1()
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(format!("{} snapshot(s) of {} note(s), in {}", total, notes.len(), s3.dir.display())))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(format!("{} of {}, in {}", crate::ui::counted(total, "snapshot"), crate::ui::counted(notes.len(), "note"), s3.dir.display())))
                     .children(notes.into_iter().take(200).enumerate().map(|(i, (rel, n, newest))| {
                         let (s, r) = (s3.clone(), rel.clone());
                         h_flex()
@@ -408,11 +408,11 @@ impl Plugin for FileRecovery {
                             .child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n} · {}", when(newest))))
                             .child(Button::new(("view-history", i)).label("View").xsmall().ghost().on_click(move |_, window, cx| open_history(&s, &r, window, cx)))
                     }))
-                    .child(h_flex().pt_2().child(Button::new("clear-history").label("Clear all snapshots").small().danger().on_click(move |_, window, cx| {
+                    .child(h_flex().pt_2().child(Button::new("clear-history").label("Delete all snapshots").small().danger().on_click(move |_, window, cx| {
                         let s = s4.clone();
                         super::picker::confirm(
-                            "Clear snapshots",
-                            "Delete every snapshot of this vault from this computer? This cannot be undone.",
+                            "Delete all snapshots",
+                            "Delete all snapshots of this vault from this computer? This cannot be undone.",
                             "Delete",
                             Rc::new(move |window, cx| {
                                 s.clear();

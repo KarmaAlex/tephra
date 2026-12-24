@@ -15,7 +15,7 @@ impl Global for AppSettings {}
 /// (key, label, description, default) of every boolean core setting.
 pub const TOGGLES: &[(&str, &str, &str, bool)] = &[
     ("autoPairBrackets", "Auto-pair brackets", "Typing an opening bracket or quote also adds the closing one.", true),
-    ("centerDisplayMath", "Centre display math", "Off, formulas between $$ start at the left.", false),
+    ("centerDisplayMath", "Centre maths blocks", "Formulas between $$ are centred. When off, they start at the left.", false),
 ];
 
 impl AppSettings {
@@ -66,9 +66,9 @@ pub enum AttachmentMode {
 impl AttachmentMode {
     pub const ALL: [(AttachmentMode, &'static str, &'static str); 4] = [
         (AttachmentMode::VaultFolder, "vault", "Vault folder"),
-        (AttachmentMode::NoteFolder, "note", "Same folder as current file"),
-        (AttachmentMode::Folder, "folder", "In the folder specified below"),
-        (AttachmentMode::Subfolder, "subfolder", "In subfolder under current folder"),
+        (AttachmentMode::NoteFolder, "note", "Same folder as the note"),
+        (AttachmentMode::Folder, "folder", "Folder set below"),
+        (AttachmentMode::Subfolder, "subfolder", "Subfolder of the note's folder"),
     ];
 
     /// The mode and folder name of a setting value.

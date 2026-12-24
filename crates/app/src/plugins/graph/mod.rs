@@ -514,7 +514,7 @@ impl GraphView {
             .child(toggle("g-unres", "Unresolved", f.unresolved, key("hideUnresolved"), true))
             .when(!self.local, |d| d.child(toggle("g-orph", "Orphans", f.orphans, key("showOrphans"), false)))
             .when(self.local, |d| {
-                d.child(Button::new("g-depth").label(format!("Depth {depth}")).xsmall().ghost().tooltip("Links away from the note (click to change)").on_click(move |_, _, cx| {
+                d.child(Button::new("g-depth").label(format!("Depth {depth}")).xsmall().ghost().tooltip(format!("Notes up to {} away are shown. Click to change.", crate::ui::counted(depth.max(0) as usize, "link"))).on_click(move |_, _, cx| {
                     super::PluginHost::set_setting(cx, "graph", "localDepth", Value::from(if depth >= 3 { 1 } else { depth + 1 }));
                 }))
             })
@@ -727,7 +727,7 @@ impl Graph {
                 id: "graph",
                 name: "Graph view",
                 version: "0.1.0",
-                description: "Notes and their links as a graph.",
+                description: "Shows notes and the links between them as a graph.",
                 group: PluginGroup::Finding,
                 enabled_by_default: true,
                 settings: vec![
@@ -735,13 +735,13 @@ impl Graph {
                     toggle("showAttachments", "Attachments", "Show images and other files.", b("showAttachments", false)),
                     toggle("hideUnresolved", "Existing files only", "Hide links to notes that don't exist.", b("hideUnresolved", false)),
                     toggle("showOrphans", "Orphans", "Show notes without links.", b("showOrphans", true)),
-                    number("centerStrength", "Center force", "0–1: how strongly nodes are pulled to the middle.", n("centerStrength", 0.52)),
-                    number("repelStrength", "Repel force", "0–20: how strongly nodes push each other away.", n("repelStrength", 10.0)),
-                    number("linkStrength", "Link force", "0–1: how strongly links pull.", n("linkStrength", 1.0)),
-                    number("linkDistance", "Link distance", "30–500: the length links settle at.", n("linkDistance", 250.0)),
-                    number("nodeSizeMultiplier", "Node size", "Multiplier.", n("nodeSizeMultiplier", 1.0)),
-                    number("lineSizeMultiplier", "Link thickness", "Multiplier.", n("lineSizeMultiplier", 1.0)),
-                    number("localDepth", "Local graph depth", "1–3: links away from the note.", Value::from(1)),
+                    number("centerStrength", "Centre force", "How strongly nodes are pulled towards the centre, from 0 to 1.", n("centerStrength", 0.52)),
+                    number("repelStrength", "Repel force", "How strongly nodes are pushed apart, from 0 to 20.", n("repelStrength", 10.0)),
+                    number("linkStrength", "Link force", "How strongly linked nodes are pulled together, from 0 to 1.", n("linkStrength", 1.0)),
+                    number("linkDistance", "Link distance", "The preferred length of links, from 30 to 500.", n("linkDistance", 250.0)),
+                    number("nodeSizeMultiplier", "Node size", "Multiplies the default size, which is 1.", n("nodeSizeMultiplier", 1.0)),
+                    number("lineSizeMultiplier", "Link thickness", "Multiplies the default thickness, which is 1.", n("lineSizeMultiplier", 1.0)),
+                    number("localDepth", "Local graph depth", "How many links away from the open note to show, from 1 to 5.", Value::from(1)),
                     hidden("localShowTags", Value::Bool(false)),
                     hidden("localShowAttachments", Value::Bool(false)),
                     hidden("localHideUnresolved", Value::Bool(false)),

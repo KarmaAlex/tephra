@@ -397,7 +397,7 @@ pub fn render(_: &mut Window, cx: &mut App) -> AnyElement {
         .child(strip(None, entries, cx))
         .children(chosen.and_then(|p| chosen_row(p, &items, &ops, cx)))
         .children(contents)
-        .child(div().text_size(r(13.)).text_color(theme.muted_foreground).child("Drag a button to move it, or drag it out to remove it. Click it for more."))
+        .child(div().text_size(r(13.)).text_color(theme.muted_foreground).child("Drag a button to move it, or drag it out to remove it. Click it for more options."))
         .child(commands)
         .into_any_element()
 }

@@ -48,10 +48,10 @@ OUT=$(TEPHRA_SCRIPT="$ROOT/t.script" timeout 30 target/release/tephra "$TMP/A/a.
 echo "$OUT"
 fail() { echo "ui-move: $1"; exit 1; }
 grep -qE 'DRAGK|CLICKK' <<<"$OUT" && fail "an element wasn't on screen"
-WANT='STATUS Moved "a.md" to "B". Updated 1 link(s) in 1 note(s).
+WANT='STATUS Moved "a.md" to "B". Updated 1 link in 1 note.
 TABS active=0 ["B/a.md"]
-STATUS Moved "p.png" to the vault root. Updated 1 link(s) in 1 note(s).
-STATUS Moved "B" to "A". Updated 0 link(s) in 0 note(s).
+STATUS Moved "p.png" to the vault'\''s top folder. Updated 1 link in 1 note.
+STATUS Moved "B" to "A". Updated 0 links in 0 notes.
 TABS active=0 ["A/B/a.md"]
 TREE ["A/B/Sub/c.md", "A/B/a.md", "A/B/b.md", "note.md", "p.png"]
 RESOLVE a -> Some("a.md")

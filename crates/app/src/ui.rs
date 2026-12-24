@@ -10,6 +10,11 @@ pub fn r(px_at_100: f32) -> Rems {
     rems(px_at_100 / 16.0)
 }
 
+/// "1 note", "2 notes", "2 matches".
+pub fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else if what.ends_with("ch") { "es" } else { "s" })
+}
+
 /// An icon button like Obsidian's (panel headers, toolbars).
 pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<gpui_kit::component::Icon>) -> Button {
     Button::new(id).ghost().icon(icon).w(r(28.)).h(r(24.))

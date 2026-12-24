@@ -193,7 +193,7 @@ pub fn new_vault_path(location: &str, name: &str) -> Result<PathBuf, String> {
         return Err("Enter a name for the vault.".into());
     }
     if name == "." || name == ".." || name.starts_with('.') || name.contains(BAD_CHARS) {
-        return Err(format!("A vault name can't start with a dot or contain any of {}", BAD_CHARS.iter().collect::<String>()));
+        return Err(format!("A vault name can't start with a dot or contain these characters: {}", BAD_CHARS.iter().collect::<String>()));
     }
     let location = location.trim();
     if location.is_empty() {
@@ -327,7 +327,7 @@ pub fn pick_and_open(how: OpenAs, window: &mut Window, cx: &mut App) {
             }
             Ok(Err(e)) => {
                 log::error!("could not show the folder picker: {e}");
-                window.push_notification(format!("Could not show the folder picker: {e}"), cx);
+                window.push_notification(format!("Could not open the folder picker: {e}"), cx);
             }
             _ => {}
         });

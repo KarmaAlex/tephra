@@ -20,8 +20,8 @@ wait 2000
 # Editor: switches, each in the field column, the description to their left
 bounds settings:auto-pair-brackets:field
 bounds settings:auto-pair-brackets:control
-bounds settings:centre-display-math:field
-bounds settings:centre-display-math:control
+bounds settings:centre-maths-blocks:field
+bounds settings:centre-maths-blocks:control
 clickk settings:auto-pair-brackets:control
 wait 600
 # Appearance: a choice of a few and a dropdown
@@ -61,8 +61,8 @@ scroll 200
 wait 300
 clickk gear:graph
 wait 600
-bounds settings:center-force:field
-clickk settings:center-force:field 84 0
+bounds settings:centre-force:field
+clickk settings:centre-force:field 84 0
 wait 500
 # the search looks at every page
 clickk settings-search

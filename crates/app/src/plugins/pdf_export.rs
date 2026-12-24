@@ -508,7 +508,7 @@ impl Render for ExportView {
             .flex_none()
             .gap_3()
             .text_sm()
-            .child(toggle("pdf-title", "Filename as title", o.title, |o, v| o.title = v, cx))
+            .child(toggle("pdf-title", "File name as title", o.title, |o, v| o.title = v, cx))
             .child(toggle("pdf-header", "Header (note name)", o.header, |o, v| o.header = v, cx))
             .child(toggle("pdf-footer", "Footer (page / total)", o.footer, |o, v| o.footer = v, cx))
             .child(toggle("pdf-landscape", "Landscape", o.landscape, |o, v| o.landscape = v, cx))
@@ -581,13 +581,13 @@ impl PdfExport {
                 id: "pdf-export",
                 name: "PDF export",
                 version: "0.1.0",
-                description: "With page numbers and bookmarks.",
+                description: "Exports notes to PDF, with page numbers and bookmarks.",
                 group: PluginGroup::Export,
                 enabled_by_default: true,
                 settings: vec![
                     SettingSpec { key: "pageSize", label: "Page size", description: "", kind: SettingKind::Choice(papers), default: Value::from(paper) },
-                    SettingSpec { key: "marginMm", label: "Default margins (mm)", description: "The \"Default\" margins of the export dialog, all four sides.", kind: SettingKind::Number, default: Value::from(margin) },
-                    SettingSpec { key: "fontSize", label: "Font size (pt)", description: "Before downscaling.", kind: SettingKind::Number, default: Value::from(11.0) },
+                    SettingSpec { key: "marginMm", label: "Default margins (mm)", description: "Used on all four sides when Margins is set to Default in the export dialog.", kind: SettingKind::Number, default: Value::from(margin) },
+                    SettingSpec { key: "fontSize", label: "Font size (pt)", description: "The size of normal text before any downscaling.", kind: SettingKind::Number, default: Value::from(11.0) },
                     // the export dialog's choices, remembered
                     SettingSpec { key: "showTitle", label: "", description: "", kind: SettingKind::Hidden, default: b("showTitle") },
                     SettingSpec { key: "displayHeader", label: "", description: "", kind: SettingKind::Hidden, default: b("displayHeader") },
