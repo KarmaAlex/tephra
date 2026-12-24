@@ -315,7 +315,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Courses")).unwrap();
         std::fs::create_dir_all(root.join("Images")).unwrap();
-        std::fs::write(root.join("Courses/Graphs.md"), "# Graphs\n## Basics\ntext ^blk1\n").unwrap();
+        std::fs::write(root.join("Courses/Graphs.md"), "# Graphs\n## Basics\ntext ^blk1\n## C#: a|b\n").unwrap();
         std::fs::write(root.join("Courses/Trees.md"), "x").unwrap();
         std::fs::write(root.join("Note.md"), "x").unwrap();
         std::fs::write(root.join("Images/graph.png"), "x").unwrap();
@@ -326,7 +326,44 @@ mod tests {
         assert_eq!(labels("cou gra")[0], "Graphs", "fuzzy over the path");
         assert_eq!(suggestions(&idx, "Note.md", "Graphs", 1)[0].insert, "Graphs", "shortest link");
         assert_eq!(labels("Graphs#bas"), vec!["Basics"]);
+        let s = &suggestions(&idx, "Note.md", "Graphs#c", 1)[0];
+        assert_eq!((s.label.as_str(), s.insert.as_str()), ("C#: a|b", "Graphs#C a b"), "nothing in the link that ends it early");
         assert_eq!(suggestions(&idx, "Note.md", "Graphs#^", 5)[0].insert, "Graphs#^blk1");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn enter_continues_tasks_of_every_kind_of_list() {
+        use Enter::*;
+        let end = |l: &str| on_enter(l, l.len(), false);
+        assert_eq!(end("* [ ] a"), Continue("* [ ] ".into()));
+        assert_eq!(end("+ [X] a"), Continue("+ [ ] ".into()));
+        assert_eq!(end("\t3. [x] a"), Continue("\t4. [ ] ".into()));
+        assert_eq!(end("> * [ ] a"), Continue("> * [ ] ".into()));
+        assert_eq!(end("* [ ] "), ClearLine(String::new()));
+        assert_eq!(end("1. [ ] "), ClearLine(String::new()));
+        assert_eq!(end("- [link](x) a"), Continue("- ".into()), "not a checkbox");
+        assert_eq!(on_enter("* [ ] a", 3, false), Plain, "inside the marker");
+    }
+
+    #[test]
+    fn enter_on_numbers_that_are_not_a_plain_count() {
+        use Enter::*;
+        let end = |l: &str| on_enter(l, l.len(), false);
+        assert_eq!(end("007. a"), Continue("8. ".into()));
+        assert_eq!(on_enter("007. a", 4, false), Plain, "inside the marker");
+        assert_eq!(end("4294967295. a"), Continue("4294967295. ".into()));
+        assert_eq!(end("99999999999999. a"), Plain, "too long for a list number");
+        assert_eq!(end("2026.5 a"), Plain);
+        assert_eq!(end("-"), Plain);
+        assert_eq!(end("---"), Plain);
+        assert_eq!(on_enter("- à b", 4, false), Continue("- ".into()), "in the middle of an item");
+        assert_eq!(on_enter("", 0, false), Plain);
+    }
+
+    #[test]
+    fn fences_close_with_windows_line_endings() {
+        assert_eq!(fence_closer("a\r\n```\r\n\r\nb", 6, "\r\n").as_deref(), Some("\r\n```"));
+        assert_eq!(fence_closer("```\r\nnext", 3, "\r\n"), None);
     }
 }

@@ -145,4 +145,23 @@ mod tests {
         assert_eq!(found, ["Daily/2025-01-01.md", "Daily/2026-11-20.md", "Daily/2026-11-23.md"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn formats_with_folders_and_formats_that_repeat() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        assert_eq!(note_path("Daily", "YYYY/MM/DD-dddd", &day), "Daily/2026/01/01-Thursday.md");
+        assert_eq!(note_path(" / ", "YYYY", &day), "2026.md");
+        let dir = std::env::temp_dir().join(format!("tephra-daily-formats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("2025/12")).unwrap();
+        std::fs::create_dir_all(dir.join("2026/01")).unwrap();
+        for n in ["2025/12/31.md", "2026/01/01.md", "2026-W01.md", "2025-W52.md"] {
+            std::fs::write(dir.join(n), "").unwrap();
+        }
+        let index = tephra_core::index::VaultIndex::build(&dir);
+        let found = |f: &str| existing(&index, "", f, &day).into_iter().map(|(_, p)| p).collect::<Vec<_>>();
+        assert_eq!(found("YYYY/MM/DD"), ["2025/12/31.md", "2026/01/01.md"]);
+        assert_eq!(found("GGGG-[W]WW"), ["2025-W52.md", "2026-W01.md"], "a week's note is listed once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

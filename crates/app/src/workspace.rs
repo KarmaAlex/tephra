@@ -2502,7 +2502,7 @@ fn file_name_input(name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name_input;
+    use super::{file_name_input, taken};
 
     #[test]
     fn typed_names_stay_names() {
@@ -2511,5 +2511,23 @@ mod tests {
         assert!(file_name_input("..").is_err());
         assert!(file_name_input("Sub/Plan").is_err(), "moving is not renaming");
         assert!(file_name_input("a\\b").is_err());
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_case_may_belong_to_another_note() {
+        let dir = std::env::temp_dir().join(format!("tephra-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("Città.md"), dir.join("CITTÀ.md"));
+        std::fs::write(&a, "a").unwrap();
+        assert!(!taken(&a, &b), "a case-only rename");
+        assert!(!taken(&a, &dir.join("Other.md")));
+        std::fs::write(dir.join("Other.md"), "").unwrap();
+        assert!(taken(&a, &dir.join("Other.md")));
+        std::fs::write(&b, "b").unwrap();
+        if std::fs::read_to_string(&a).unwrap() == "a" {
+            assert!(taken(&a, &b), "two notes on this file system");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

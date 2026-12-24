@@ -843,4 +843,50 @@ mod tests {
         assert_eq!(math_snippet("m0.svg", svg, false), "#box(baseline: 0.250em, image(\"m0.svg\", height: 1.000em));");
         assert_eq!(math_snippet("m0.svg", svg, true), "#box(baseline: 0.275em, image(\"m0.svg\", height: 1.100em));", "1.1× the text, as the editor");
     }
+
+    #[test]
+    fn inline_formatting() {
+        ctx_test(|e| {
+            let one = |t: &str, want: &str| {
+                let out = e.inline(t, 0..t.len());
+                assert_eq!(out, want, "{t}");
+            };
+            one("*a* ~~b~~ `c \"d\"`", "#emph[#\"a\";];#\" \";#strike[#\"b\";];#\" \";#raw(\"c \\\"d\\\"\");");
+            one("a %%hidden%%\\*b", "#\"a \";#\"*\";#\"b\";");
+            one("#tag", "#ilink_[#\"#tag\";];");
+            one("[[Dir/Note]]", "#ilink_[#\"Note\";];");
+            one("[[Dir/Note#Part]]", "#ilink_[#\"Note > Part\";];");
+            one("[[#Part]]", "#ilink_[#\"Part\";];");
+            one("[[Note#^id]]", "#ilink_[#\"Note > id\";];");
+            one("[[Note|as \"written\"]]", "#ilink_[#\"as \\\"written\\\"\";];");
+            one("[*a*](https://x.org/a%20b)", "#link(\"https://x.org/a%20b\")[#emph[#\"a\";];];");
+            one("[a](Other%20note.md)", "#ilink_[#\"a\";];");
+            one("[a](mailto:a@example.org)", "#link(\"mailto:a@example.org\")[#\"a\";];");
+            one("![[gone.png]]", "#ilink_[#\"gone.png\";];");
+            one("![alt](gone.png)", "#\"alt\";");
+        });
+    }
+
+    #[test]
+    fn html_formatting() {
+        ctx_test(|e| {
+            for (t, want) in [
+                ("<u>a</u>", "#underline[#\"a\";];"),
+                ("<sup>a</sup>", "#super[#\"a\";];"),
+                ("<sub>a</sub>", "#sub[#\"a\";];"),
+                ("<b>a</b>", "#strong[#\"a\";];"),
+                ("<em>a</em>", "#emph[#\"a\";];"),
+                ("<del>a</del>", "#strike[#\"a\";];"),
+                ("<mark>a</mark>", "#highlight[#\"a\";];"),
+                ("<font color=\"#ff0000\">a</font>", "#text(fill: rgb(255, 0, 0))[#\"a\";];"),
+                ("<span style=\"color: #00ff00; background: #0000ff\">a</span>", "#highlight(fill: rgb(0, 0, 255))[#text(fill: rgb(0, 255, 0))[#\"a\";];];"),
+                ("<center>a</center>", "#align(center)[#\"a\";];"),
+                ("<p align=\"right\">a</p>", "#align(right)[#\"a\";];"),
+                ("<p style=\"text-align: justify\">a</p>", "#par(justify: true)[#\"a\";];"),
+                ("a<br/>b", "#\"a\";#linebreak();#\"b\";"),
+            ] {
+                assert_eq!(e.inline(t, 0..t.len()), want, "{t}");
+            }
+        });
+    }
 }

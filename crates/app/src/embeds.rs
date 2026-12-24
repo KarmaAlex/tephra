@@ -208,4 +208,34 @@ mod tests {
         assert_eq!(v.attachment_dir("../out", &note), root, "never outside the vault");
         assert_eq!(v.attachment_dir("./", Path::new("/elsewhere/n.md")), root, "a note outside the vault");
     }
+
+    #[test]
+    fn dropped_files_keep_their_name_and_embed_themselves() {
+        let root = std::env::temp_dir().join(format!("tephra-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["v/Img", "v/Notes", "out"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("v/plan.png"), "the one in the vault folder").unwrap();
+        for f in ["plan.png", "LICENSE", "a.tar.gz"] {
+            std::fs::write(root.join("out").join(f), f).unwrap();
+        }
+        let mut v = Vault::open(root.join("v"));
+        let note = root.join("v/Notes/n.md");
+        let mut import = |f: &str| {
+            let link = v.import_file(&root.join("out").join(f), &note, Some("Img")).unwrap();
+            let to = v.resolve(&link, &note).unwrap_or_else(|| panic!("{link}"));
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), f, "{link} is the file that was dropped");
+            link
+        };
+        assert_eq!(import("plan.png"), "Img/plan.png", "the name alone is another picture");
+        assert_eq!(import("plan.png"), "plan 1.png");
+        assert_eq!((import("a.tar.gz"), import("a.tar.gz")), ("a.tar.gz".into(), "a.tar 1.gz".into()));
+        for name in ["LICENSE", "LICENSE 1"] {
+            v.import_file(&root.join("out/LICENSE"), &note, Some("Img")).unwrap();
+            assert!(root.join("v/Img").join(name).is_file(), "{name}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join("v/plan.png")).unwrap(), "the one in the vault folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -131,4 +131,37 @@ mod tests {
         assert_eq!(format("Do", &at(2026, 1, 12, 0, 0)), "12th");
         assert_eq!(format("Do", &at(2026, 1, 22, 0, 0)), "22nd");
     }
+
+    #[test]
+    fn weeks_at_the_turn_of_the_year() {
+        // what moment.js gives, with its default locale
+        for ((y, m, d), iso, locale) in [
+            ((2025, 12, 31), "2026-W01", "2026-w01"),
+            ((2023, 1, 1), "2022-W52", "2023-w01"),
+            ((2022, 12, 31), "2022-W52", "2022-w53"),
+            ((2021, 1, 1), "2020-W53", "2021-w01"),
+            ((2021, 1, 3), "2020-W53", "2021-w02"),
+            ((2024, 12, 29), "2024-W52", "2025-w01"),
+            ((2026, 7, 5), "2026-W27", "2026-w28"),
+        ] {
+            let d = at(y, m, d, 0, 0);
+            assert_eq!((format("GGGG-[W]WW", &d).as_str(), format("gggg-[w]ww", &d).as_str()), (iso, locale), "{d}");
+        }
+    }
+
+    #[test]
+    fn hours_ordinals_and_literals() {
+        assert_eq!(format("h A, hh a, H, k", &at(2026, 1, 1, 0, 0)), "12 AM, 12 am, 0, 24");
+        assert_eq!(format("h A, HH:mm:ss", &at(2026, 1, 1, 12, 9)), "12 PM, 12:09:05");
+        for (d, want) in [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (11, "11th"), (13, "13th"), (21, "21st"), (23, "23rd"), (31, "31st")] {
+            assert_eq!(format("Do", &at(2026, 1, d, 0, 0)), want);
+        }
+        let d = at(2024, 12, 31, 0, 0);
+        assert_eq!(format("DDDD DDD Q E d dd", &d), "366 366 4 2 2 Tu");
+        let e = at(2026, 1, 5, 9, 7);
+        assert_eq!(format("MMM M D h:m:s a, hh kk k", &e), "Jan 1 5 9:7:5 am, 09 09 9");
+        assert_eq!((format("X", &e), format("x", &e), format("SSS", &e)), ("1767604025".into(), "1767604025000".into(), "000".into()));
+        assert_eq!(format("YYYY/MM/[Day] DD è", &d), "2024/12/Day 31 è");
+        assert_eq!(format("[]YY[]", &d), "24");
+    }
 }

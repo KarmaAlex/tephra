@@ -315,4 +315,21 @@ mod tests {
         assert_eq!(wrap("", "x", "A", "B"), "x");
         assert_eq!(wrap("From [[{{fromTitle}}]] to {{newTitle}}:\n{{content}}", "body {{title}}", "A", "B"), "From [[A]] to B:\nbody {{title}}");
     }
+
+    #[test]
+    fn sections_at_the_edges_of_a_note() {
+        let section = |t: &str, at: usize| heading_section(t, at).map(|(h, b, n)| (t[h].to_string(), t[b].to_string(), n));
+        assert_eq!(section("intro\n# A\nb", 2), None, "above the first heading");
+        assert_eq!(section("# A", 1), Some(("# A".into(), "".into(), "A".into())), "a heading and nothing else");
+        assert_eq!(section("# A\n# B\n", 0), Some(("# A\n".into(), "".into(), "A".into())));
+        assert_eq!(section("# A\r\nb\r\n# C", 6), Some(("# A\r\n".into(), "b\r\n".into(), "A".into())));
+        assert_eq!(section("# A\n```\n# no\n```\nb", 10).unwrap().1, "```\n# no\n```\nb", "a comment in code is no heading");
+    }
+
+    #[test]
+    fn extracted_text_goes_in_as_it_is() {
+        assert_eq!(wrap("{{newTitle}}: {{content}}", "{{fromTitle}} {{content}}", "A", "B"), "B: {{fromTitle}} {{content}}");
+        assert_eq!(safe_name("???"), "");
+        assert_eq!(safe_name("Caffè [[x|y]] #1 ^z"), "Caffè xy 1 z");
+    }
 }

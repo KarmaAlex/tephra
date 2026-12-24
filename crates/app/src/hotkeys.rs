@@ -284,4 +284,16 @@ mod tests {
         assert!(is("ctrl-e") && is("alt-left") && is("f11") && is("ctrl-shift-z"));
         assert!(!is("f") && !is("shift-a") && !is("ctrl-v") && !is("escape") && !is("ctrl-backspace"));
     }
+
+    #[test]
+    fn the_minus_key() {
+        for h in ["-", "ctrl--", "ctrl-shift--"] {
+            let k = Keystroke::parse(h).unwrap();
+            assert_eq!(k.key, "-", "{h}");
+            assert!(matches(h, &k), "{h}");
+            assert_eq!(of_keystroke(&k).as_deref(), Some(h));
+        }
+        let k = Keystroke::parse("ctrl--").unwrap();
+        assert!(!matches("-", &k) && !matches("ctrl-shift--", &k) && !matches("ctrl", &k) && !matches("", &k));
+    }
 }

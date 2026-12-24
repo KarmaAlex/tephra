@@ -263,8 +263,9 @@ mod tests {
         ]}]});
         assert_eq!(from_json(&v), Some(Node::Tabs { active: 0, leaves: vec![Leaf::File { path: "A.md".into(), mode: ViewMode::LivePreview }] }));
         // an `active` past the last tab falls back to the last one
-        let v = json!({"type": "tabs", "active": 9, "children": [{"type": "leaf", "state": {"type": "markdown", "file": "A.md"}}]});
-        assert_eq!(from_json(&v).and_then(|n| match n { Node::Tabs { active, .. } => Some(active), _ => None }), Some(0));
+        let leaf = |f: &str| json!({"type": "leaf", "state": {"type": "markdown", "file": f}});
+        let v = json!({"type": "tabs", "active": 9, "children": [leaf("A.md"), leaf("B.md")]});
+        assert_eq!(active_file(&from_json(&v).unwrap()), "B.md");
     }
 
     #[test]
@@ -311,5 +312,33 @@ mod tests {
         assert!(!in_vault(&root, "sub//A.md")); // not a path we write
         assert!(!in_vault(&root, ""));
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn active_file(n: &Node) -> &str {
+        match n {
+            Node::Tabs { active, leaves } => match &leaves[*active] {
+                Leaf::File { path, .. } => path,
+                l => panic!("{l:?}"),
+            },
+            n => panic!("{n:?}"),
+        }
+    }
+
+    #[test]
+    fn the_active_tab_stays_active_when_others_go() {
+        let leaf = |f: &str| json!({"type": "leaf", "state": {"type": "markdown", "file": f}});
+        let explorer = json!({"type": "leaf", "state": {"type": "file-explorer"}});
+        let v = json!({"type": "tabs", "active": 1, "children": [explorer, leaf("A.md"), leaf("B.md")]});
+        assert_eq!(active_file(&from_json(&v).unwrap()), "A.md");
+        let dir = std::env::temp_dir().join(format!("tephra-ws-active-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("A.md"), "a").unwrap();
+        std::fs::write(dir.join("B.md"), "b").unwrap();
+        for (active, files, want) in [(1, ["gone.md", "A.md", "B.md"], "A.md"), (1, ["A.md", "gone.md", "B.md"], "B.md"), (2, ["A.md", "B.md", "gone.md"], "B.md")] {
+            let mut node = from_json(&json!({"type": "tabs", "active": active, "children": files.map(leaf)})).unwrap();
+            retain_existing(&mut node, &dir);
+            assert_eq!(active_file(&node), want, "{files:?}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

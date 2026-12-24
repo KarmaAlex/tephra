@@ -108,4 +108,17 @@ mod tests {
         assert!(snippet(t, "").unwrap().0.starts_with("# T"));
         assert!(snippet(t, "^nope").is_none());
     }
+
+    #[test]
+    fn headings_and_blocks_that_are_easy_to_mistake() {
+        let t = "# One: a\nx\n## Proof\n1\n# Two\n## Proof\n2\n- a\n- b ^b\n\n```\n# Code\n^c\n```\n";
+        assert_eq!(snippet(t, "One a").unwrap().1, 0);
+        assert_eq!(snippet(t, "Two#Proof").unwrap(), ("## Proof\n2\n- a\n- b ^b\n\n```\n# Code\n^c\n```".into(), 5));
+        assert_eq!(snippet(t, "Proof").unwrap(), ("## Proof\n1".into(), 2));
+        assert!(snippet(t, "Code").is_none(), "code has no headings");
+        assert_eq!(snippet(t, "^b").unwrap(), ("- b ^b".into(), 8));
+        let long: String = (0..100).map(|i| format!("line {i}\n")).collect();
+        assert_eq!(snippet(&long, "").unwrap().0.lines().count(), super::MAX_LINES);
+        assert_eq!(snippet("", ""), Some((String::new(), 0)));
+    }
 }
