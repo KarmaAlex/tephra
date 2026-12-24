@@ -223,12 +223,13 @@ impl Plugin for NoteComposer {
                     let text = ed.read(cx).doc.slice(content.clone());
                     let tpl = template(&ws, cx);
                     let dst = if is_new { new_path(&target, &from) } else { target.clone() };
-                    let body = wrap(&tpl, &text, &title_of(&from), &title_of(&dst));
+                    let body = |t: &str| wrap(&tpl, t, &title_of(&from), &title_of(&dst));
                     let res = if is_new {
-                        ws.create_file(&dst, &body, cx)
+                        ws.create_file(&dst, &body(&text), cx)
                     } else {
                         let old = ws.note_text(&dst, cx).unwrap_or_default();
-                        let joined = if old.trim().is_empty() { body.clone() } else { format!("{}\n\n{}", old.trim_end_matches(['\n', '\r']), body) };
+                        // only what starts the note can be its properties
+                        let joined = if content.start == 0 { tephra_core::merge::merge(&old, &text, &body, false) } else { tephra_core::merge::join(&old, &body(&text), false) };
                         ws.set_note_text(&dst, &joined, cx).map(|_| dst.clone())
                     };
                     let dst = match res {

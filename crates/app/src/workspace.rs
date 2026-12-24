@@ -1693,7 +1693,9 @@ impl Workspace {
 
     /// Merges note `src` into `dst` (note composer): the source text (its own links updated,
     /// then passed through `wrap`, e.g. a template) is added at the end of `dst` (or the
-    /// start), every link to `src` is pointed at `dst`, and `src` goes to the trash. Returns the number of links updated.
+    /// start), its properties are combined with those of `dst` (see `tephra_core::merge`), every
+    /// link to `src` is pointed at `dst`, and `src` goes to the trash. Returns the number of links
+    /// updated.
     pub fn merge_notes(&mut self, src: &str, dst: &str, wrap: &dyn Fn(&str) -> String, prepend: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<usize, String> {
         if src == dst {
             return Err("a note cannot be merged into itself".into());
@@ -1708,18 +1710,16 @@ impl Workspace {
         // links inside the source move with its text: rewrite them in the text being merged
         let (src_plan, rest): (Vec<_>, Vec<_>) = plan.into_iter().partition(|e| e.note == src);
         let text = self.note_text(src, cx).ok_or_else(|| format!("cannot read \"{src}\""))?;
-        let content = wrap(&match src_plan.first() {
+        let text = match src_plan.first() {
             Some(e) => tephra_core::index::apply_edits(&text, &e.edits),
             None => text,
-        });
+        };
         let (links, failures) = self.apply_note_edits(&rest, cx);
         if !failures.is_empty() {
             return Err(format!("links in {} could not be updated; nothing was merged", failures.join(", ")));
         }
         let old = self.note_text(dst, cx).ok_or_else(|| format!("cannot read \"{dst}\""))?;
-        let joined = |a: &str, b: &str| if a.is_empty() { b.to_string() } else if b.is_empty() { a.to_string() } else { format!("{}\n\n{}", a.trim_end_matches(['\n', '\r']), b) };
-        let new = if prepend { joined(&content, &old) } else { joined(&old, &content) };
-        self.set_note_text(dst, &new, cx)?;
+        self.set_note_text(dst, &tephra_core::merge::merge(&old, &text, wrap, prepend), cx)?;
         log::info!("merged {src} into {dst}");
         self.delete_path(src, window, cx)?;
         let root = self.vault.borrow().root.clone();

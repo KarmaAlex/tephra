@@ -205,7 +205,7 @@ fn after_key(s: &str) -> &str {
 }
 
 /// The length of the quoted YAML text that `s` starts with, quotes included.
-fn quoted_len(s: &str) -> Option<usize> {
+pub(crate) fn quoted_len(s: &str) -> Option<usize> {
     let quote = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
     let mut chars = s.char_indices().skip(1).peekable();
     while let Some((i, c)) = chars.next() {
@@ -257,7 +257,7 @@ fn without_quoting(s: &str, quote: char) -> String {
 }
 
 /// `s` as it is written inside quoted YAML text.
-fn in_quotes(s: &str, quote: char) -> String {
+pub(crate) fn in_quotes(s: &str, quote: char) -> String {
     if quote == '"' { s.replace('\\', "\\\\").replace('"', "\\\"") } else { s.replace('\'', "''") }
 }
 
@@ -339,7 +339,7 @@ pub fn properties(fm: &str) -> Option<Vec<(String, Vec<String>)>> {
 }
 
 /// A YAML value without its quotes; None if it isn't plain text.
-fn scalar(v: &str) -> Option<String> {
+pub(crate) fn scalar(v: &str) -> Option<String> {
     for q in ['"', '\''] {
         if let Some(rest) = v.strip_prefix(q) {
             return rest.strip_suffix(q).filter(|t| !t.contains(q)).map(str::to_string);
@@ -349,7 +349,7 @@ fn scalar(v: &str) -> Option<String> {
 }
 
 /// Splits at the commas outside quotes.
-fn split_list(list: &str) -> Vec<&str> {
+pub(crate) fn split_list(list: &str) -> Vec<&str> {
     let mut quote = None;
     list.split(move |c| match quote {
         Some(q) => {

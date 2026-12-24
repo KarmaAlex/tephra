@@ -24,7 +24,7 @@ Settings → Plugins; unless noted, it is on by default.
 | `command-palette` | Command palette | Runs any command by name (Ctrl+P). |
 | `daily-notes` | Daily notes | Opens today's note, created from a template the first time, and steps to the previous or next one. |
 | `templates` | Templates | Inserts a template note at the caret, with the title, date and time filled in. |
-| `note-composer` | Note composer | Merges notes, and extracts the selection or a heading's section into a new note. Links follow. |
+| `note-composer` | Note composer | Merges notes, and extracts the selection or a heading's section into a new note. Links follow, and the properties of merged notes are combined: lists are joined, other values stay the target's. |
 | `file-recovery` | File recovery | Keeps local snapshots of your notes (on this computer, not synced) so lost text can be recovered. |
 | `page-preview` | Page preview | Previews a linked note when you hover the link. |
 | `graph` | Graph view | Shows the whole vault as a graph in a tab, or the active note's neighbourhood in the sidebar. |
