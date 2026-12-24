@@ -92,8 +92,8 @@ as much as a small window does.
 - **A plugin never adds a page to the list.** Its settings open from the gear beside its switch,
   as "Plugins / Daily notes".
 - **An entry with settings of its own** opens as a page in the same window ("Academic Notes /
-  Theorem"), never as a dialog over it. What it deletes or resets can be undone from the page it
-  returns to.
+  Theorem"), never as a dialog over it. Deleting or resetting it can be undone on the page that
+  opens next.
 - **Rows:** title and short description on the left, control in one fixed-width column on the
   right. Build them with `settings_row::item`. Group related rows under a small heading.
 - **Changes apply at once.** There is no Save button.

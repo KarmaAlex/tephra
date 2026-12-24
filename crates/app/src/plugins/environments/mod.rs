@@ -198,12 +198,12 @@ fn list(rules: &Rc<Rules>) -> Vec<Group> {
     let id = rules.id();
     let intro = Item::custom(["environments", "import", "export", "add"].map(SharedString::from), move |_, _, cx| {
         let done = read(cx, |k| k.undo.as_ref().map(|(done, _)| done.clone())).flatten();
-        let add = button("env-add", "Add environment", cx).icon(Icon::new(IconName::Plus).small()).on_click(move |_, window, cx| {
+        let add = button("env-add", "Add environment…", cx).icon(Icon::new(IconName::Plus).small()).on_click(move |_, window, cx| {
             let k = kept(cx);
             (k.name, k.kind) = Default::default();
             open_plugin_page(id, ADD, window, cx);
         });
-        let share = button("env-share", "Import and export", cx).on_click(move |_, window, cx| {
+        let share = button("env-share", "Import and export…", cx).on_click(move |_, window, cx| {
             let k = kept(cx);
             (k.file, k.message) = Default::default();
             open_plugin_page(id, SHARE, window, cx);
@@ -217,7 +217,7 @@ fn list(rules: &Rc<Rules>) -> Vec<Group> {
             .pt(r(4.))
             .pb(r(12.))
             .gap(r(12.))
-            .child(muted("Callouts that a note numbers and links to. Choose one to change its name, link text and colours, or add your own.", cx))
+            .child(muted("Environments are callouts for theorems, definitions, figures and similar parts of a note. Most are numbered automatically, and links to them show the number. Choose one to change its name, link text and colours.", cx))
             .child(h_flex().flex_wrap().gap(r(8.)).child(probed("env:add", add, cx)).child(probed("env:share", share, cx)))
             .children(undo)
             .into_any_element()
@@ -320,7 +320,7 @@ fn preview(rules: &Rc<Rules>, c: &Callout) -> Item {
             .border_color(theme.border)
             .bg(theme.background)
             .child(shown)
-            .child(h_flex().gap(r(6.)).child(muted("A link to it shows", cx)).child(div().text_size(r(14.)).text_color(theme.link).underline().child(link)))
+            .child(h_flex().gap(r(6.)).child(muted("Links to it look like this:", cx)).child(div().text_size(r(14.)).text_color(theme.link).underline().child(link)))
             .children(crate::script::probe(|| "env:preview".into(), cx))
             .into_any_element()
     })
@@ -354,7 +354,7 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
     let original = built_in.as_ref().map(|c| about(c).clone()).unwrap_or_else(|| Environment { name: now.name.clone(), abbr: key.to_string(), ..Default::default() });
     let name = field(
         "Name",
-        "",
+        if c.kinds.is_empty() { "Used in links whose text contains {name}." } else { "Shown on its callouts, as in \"Theorem 1.1\"." },
         original.name,
         |s, k| s.changes.get(k).and_then(|c| c.name.clone()).or_else(|| Some(s.customs.get(k)?.name.clone())),
         |s, k, v| match (s.customs.get_mut(k), v) {
@@ -369,7 +369,7 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
     );
     let abbr = field(
         "Short name",
-        "For links.",
+        "Used in links instead of the full name, as in \"thm 1.1\" for \"Theorem 1.1\".",
         original.abbr,
         |s, k| s.changes.get(k).and_then(|c| c.abbr.clone()).or_else(|| Some(s.customs.get(k)?.abbr.clone()).filter(|a| a != k)),
         |s, k, v| match s.customs.get_mut(k) {
@@ -385,8 +385,8 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
         built_in.as_ref().map(|c| about(c).format.clone()).unwrap_or_else(theorem)
     };
     let format = field(
-        "Text of links",
-        "{number}, {name}, {abbr} (the short name), {title} and {file} are filled in.",
+        "Link text",
+        "The text shown for links to it. {number}, {name}, {abbr} (the short name), {title} and {file} (the note's name) are replaced by their values.",
         inherited,
         |s, k| s.changes.get(k)?.format.clone(),
         |s, k, v| s.changes.entry(k.into()).or_default().format = v,
@@ -402,7 +402,7 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
         let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
         let looks = settings_row::item(
             "Looks like",
-            "The frame and colours it starts from.",
+            "The environment whose frame and colours it uses.",
             vec![],
             settings_row::dropdown(
                 looks,
@@ -411,8 +411,8 @@ fn one(rules: &Rc<Rules>, c: &Callout, cx: &App) -> Vec<Group> {
             ),
         );
         let numbered = settings_row::item(
-            "Number it",
-            "",
+            "Numbering",
+            "Its callouts are numbered, and links show the number. When off, links show the title instead.",
             vec![],
             settings_row::switch(
                 move |cx: &App| store(id, cx).customs.get(&*k3).is_some_and(|c| c.numbered),
@@ -460,11 +460,11 @@ fn color_item(id: PluginId, key: &Rc<str>, title: &'static str, setting: &'stati
     );
     let picker = picker.after(move |row, _, cx| {
         let (key, palette) = (k2.clone(), name2.clone());
-        let label = SharedString::from(format!("{}: use the palette's", row.title));
-        let button = crate::ui::icon_button(SharedString::from(format!("{}-reset", row.id)), IconName::RotateCcw).w(r(30.)).h(r(30.)).accessibility_label(label).tooltip("Use the palette's colour");
+        let label = "Reset to the palette's colour";
+        let button = crate::ui::icon_button(SharedString::from(format!("{}-reset", row.id)), IconName::RotateCcw).w(r(30.)).h(r(30.)).accessibility_label(label).tooltip(label);
         own.then(|| probed(format!("env:{mode}-reset"), button.on_click(move |_, _, cx| set(None, &key, &palette, cx)), cx).into_any_element())
     });
-    settings_row::item(title, format!("With the {label} palette."), vec![], picker)
+    settings_row::item(title, format!("Used with the {label} palette. Each palette has its own colour."), vec![], picker)
 }
 
 fn written(c: &Callout) -> Item {
@@ -472,7 +472,7 @@ fn written(c: &Callout) -> Item {
     Item::custom([kinds.join(" ").into()], move |_, _, cx| {
         let theme = cx.theme();
         let code = |k: &String| div().px(r(6.)).py(r(2.)).rounded(p(cx, 6.)).bg(theme.foreground.opacity(0.06)).font_family(theme.mono_font_family.clone()).text_size(r(13.)).child(k.clone());
-        h_flex().w_full().flex_wrap().pt(r(8.)).gap(r(6.)).child(muted("Write it as", cx)).children(kinds.iter().map(code)).into_any_element()
+        h_flex().w_full().flex_wrap().pt(r(8.)).gap(r(6.)).child(muted(if kinds.len() == 1 { "Start a callout with" } else { "Start a callout with any of these:" }, cx)).children(kinds.iter().map(code)).into_any_element()
     })
 }
 
@@ -508,7 +508,7 @@ fn used(key: &Rc<str>, c: &Callout) -> Item {
     Item::custom(["used".into()], move |_, _, cx| {
         let used = uses(&key, &kinds, cx);
         let total: usize = used.iter().map(|u| u.times).sum();
-        let summary = if used.is_empty() { "No note uses it yet.".to_string() } else { format!("Used {} in {}.", count(total, "time"), count(used.len(), "note")) };
+        let summary = if used.is_empty() { "Not used in any note yet.".to_string() } else { format!("Used {} in {}.", count(total, "time"), count(used.len(), "note")) };
         let rows = used.iter().take(MAX_NOTES).enumerate().map(|(i, u)| {
             let (note, line) = (u.note.clone(), u.line);
             let name = u.note.strip_suffix(".md").unwrap_or(&u.note).to_string();
@@ -546,13 +546,13 @@ fn last(id: PluginId, key: Rc<str>, name: String, added: bool) -> Item {
             s.changes.remove(key);
             s.appearance.values_mut().for_each(|p| drop(p.remove(key)));
         };
-        let (label, hint) = if added { ("Delete environment", "Notes keep their text. Its callouts lose their number and look.") } else { ("Reset to default", "Its name, link text and colours.") };
+        let (label, hint) = if added { ("Delete environment", "The text of your notes stays the same, but its callouts are no longer numbered or coloured.") } else { ("Reset to default", "Restores its original name, link text and colours.") };
         let button = button("env-last", label, cx).on_click(move |_, window, cx| {
             let done = if added { format!("Deleted {name}.") } else { format!("Reset {name}.") };
             edit(id, Some(done.into()), cx, |s| forget(s, &key));
             open_plugin_page(id, "", window, cx);
         });
-        h_flex().w_full().pt(r(16.)).flex_wrap().gap(r(12.)).child(probed("env:last", button, cx)).child(muted(hint, cx)).into_any_element()
+        h_flex().w_full().pt(r(16.)).flex_wrap().gap(r(12.)).child(probed("env:last", button, cx)).child(muted(hint, cx).flex_1().min_w(r(240.))).into_any_element()
     })
 }
 
@@ -563,16 +563,16 @@ fn draft(rules: &Rules, cx: &App) -> Result<(String, String), Option<&'static st
     let (name, kind) = read(cx, |k| (k.name.trim().to_string(), k.kind.trim().to_string())).unwrap_or_default();
     let key = if kind.is_empty() { suggested(&name) } else { kind.clone() };
     if rules.callouts().iter().any(|c| about(c).key == key || c.kinds.contains(&key)) {
-        return Err(Some("There is an environment of this type already. Choose another type."));
+        return Err(Some("An environment with this type already exists. Choose another type."));
     }
     if store(rules.id(), cx).customs.len() >= MAX_CUSTOM {
-        return Err(Some("There can be 64 added environments. Delete one first."));
+        return Err(Some("You can add up to 64 environments. Delete one first."));
     }
     if key.is_empty() && !name.is_empty() {
-        return Err(Some("Fill in the type as well. It needs letters a to z, and this name has none to suggest."));
+        return Err(Some("Enter a type as well. None can be suggested, because the name has no letters from a to z."));
     }
     if !env::valid_key(&key) && (!kind.is_empty() || !name.is_empty()) {
-        return Err(Some("A type has up to 40 lowercase letters a to z, digits and hyphens, and starts with a letter."));
+        return Err(Some("Use only lowercase letters from a to z, digits and hyphens in the type. Start with a letter, and use 40 characters at most."));
     }
     if name.is_empty() {
         return Err(None);
@@ -589,7 +589,7 @@ fn adding(rules: &Rc<Rules>, _: &App) -> Vec<Group> {
     let id = rules.id();
     let name = settings_row::item(
         "Name",
-        "Shown on its callouts, in any language.",
+        "Shown on its callouts, as in \"Theorem 1.1\". Any language works.",
         vec![],
         settings_row::text_or(|_: &App| "Observation".into(), |cx: &App| read(cx, |k| k.name.clone()).unwrap_or_default().into(), |v: SharedString, cx: &mut App| {
             kept(cx).name = v.to_string();
@@ -601,7 +601,7 @@ fn adding(rules: &Rc<Rules>, _: &App) -> Vec<Group> {
         |cx: &App| {
             let (name, kind) = read(cx, |k| (k.name.trim().to_string(), k.kind.trim().to_string())).unwrap_or_default();
             let key = [kind, suggested(&name), "observation".into()].into_iter().find(|k| !k.is_empty()).unwrap_or_default();
-            format!("Notes start its callouts with > [!{key}]. It can't be changed later.").into()
+            format!("The word that starts its callouts in a note, as in > [!{key}]. It can't be changed later.").into()
         },
         [],
         settings_row::text_or(
@@ -617,7 +617,7 @@ fn adding(rules: &Rc<Rules>, _: &App) -> Vec<Group> {
     let create = Item::custom([], move |_, _, cx| {
         let draft = draft(&rules, cx);
         let problem = draft.as_ref().err().copied().flatten();
-        let button = button("env-create", "Add environment", cx).primary().disabled(draft.is_err()).when(draft.is_err(), |b| b.tooltip(problem.unwrap_or("Type a name first."))).on_click(move |_, window, cx| {
+        let button = button("env-create", "Add environment", cx).primary().disabled(draft.is_err()).when(draft.is_err(), |b| b.tooltip(problem.unwrap_or("Enter a name first."))).on_click(move |_, window, cx| {
             let Ok((name, key)) = &draft else { return };
             let custom = Custom { name: name.clone(), abbr: key.clone(), style: STYLES[0].into(), numbered: true, retired: false, light: None, dark: None };
             edit(id, None, cx, |s| drop(s.customs.insert(key.clone(), custom)));
@@ -628,7 +628,7 @@ fn adding(rules: &Rc<Rules>, _: &App) -> Vec<Group> {
             .pt(r(16.))
             .gap(r(12.))
             .children(problem.map(|p| div().text_size(r(13.)).text_color(cx.theme().danger).child(p)))
-            .child(h_flex().gap(r(12.)).child(probed("env:create", button, cx)).child(muted("Its look and link text can be set next.", cx).flex_1().min_w_0()))
+            .child(h_flex().gap(r(12.)).child(probed("env:create", button, cx)).child(muted("You can set its colours and link text afterwards.", cx).flex_1().min_w_0()))
             .into_any_element()
     });
     vec![Group::new("", vec![name, kind, create])]
@@ -678,10 +678,10 @@ fn save(rules: &Rules, window: &mut Window, cx: &mut App) {
                     Ok(()) => say(format!("Saved {}.", path.display()), false, cx),
                     Err(e) => {
                         log::error!("could not save environments to {}: {e}", path.display());
-                        say(format!("Could not save the file: {e}"), true, cx);
+                        say(format!("Could not save the file: {e}. Choose another place for it."), true, cx);
                     }
                 },
-                Ok(Err(e)) => say(format!("Could not show the file picker: {e}"), true, cx),
+                Ok(Err(e)) => say(format!("Could not open the file picker: {e}. Use the clipboard instead."), true, cx),
                 _ => {}
             });
         })
@@ -698,10 +698,10 @@ fn choose(rules: Rc<Rules>, window: &mut Window, cx: &mut App) {
                     let Some(path) = paths.into_iter().next() else { return };
                     match std::fs::read_to_string(&path) {
                         Ok(text) => receive(&rules, &path.file_name().unwrap_or_default().to_string_lossy(), &text, cx),
-                        Err(e) => say(format!("Could not read the file: {e}"), true, cx),
+                        Err(e) => say(format!("Could not read the file: {e}. Choose another file."), true, cx),
                     }
                 }
-                Ok(Err(e)) => say(format!("Could not show the file picker: {e}"), true, cx),
+                Ok(Err(e)) => say(format!("Could not open the file picker: {e}. Use the clipboard instead."), true, cx),
                 _ => {}
             });
         })
@@ -727,18 +727,18 @@ fn sharing(rules: &Rc<Rules>, cx: &App) -> Vec<Group> {
         "Import",
         vec![
             settings_row::item(
-                "From a file",
-                "Exported here or by Academic Notes in Obsidian. You see what is in it before anything changes.",
+                "Import from a file",
+                "Add environments exported from Tephra or from Academic Notes in Obsidian. You can review them before anything changes.",
                 vec![],
                 settings_row::action("Choose file…", IconName::FolderOpen, move |window, cx| choose(r1.clone(), window, cx)),
             ),
             settings_row::item(
-                "From the clipboard",
-                "The text of such a file.",
+                "Import from the clipboard",
+                "Paste the text of an exported file.",
                 vec![],
                 settings_row::action("Paste", IconName::ClipboardPaste, move |_, cx| match cx.read_from_clipboard().and_then(|c| c.text()) {
                     Some(text) => receive(&r2, "the clipboard", &text, cx),
-                    None => say("There is no text on the clipboard.", true, cx),
+                    None => say("There is no text on the clipboard. Copy the text of an exported file first.", true, cx),
                 }),
             ),
         ],
@@ -747,14 +747,14 @@ fn sharing(rules: &Rc<Rules>, cx: &App) -> Vec<Group> {
         "Export",
         vec![
             settings_row::item(
-                "To a file",
-                "Environments with their names, link texts and colours, and the palettes in use, in the format of Academic Notes in Obsidian.",
+                "Export to a file",
+                "Save your environments, with their names, link text and colours, and your choice of palettes. The format is the one of Academic Notes in Obsidian.",
                 vec![],
                 settings_row::action("Save as…", IconName::FileDown, move |window, cx| save(&r3, window, cx)),
             ),
             settings_row::item(
-                "To the clipboard",
-                "",
+                "Export to the clipboard",
+                "Copy the same content as text.",
                 vec![],
                 settings_row::action("Copy", IconName::Copy, move |_, cx| {
                     let text = mine(&r4, cx).to_file();
@@ -810,16 +810,16 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
                 .child(h_flex().flex_none().w(r(120.)).justify_end().child(muted(what, cx)))
                 .children(crate::script::probe(move || format!("env:incoming:{key}"), cx))
         };
-        v_flex().w_full().py(r(4.)).when(nothing, |d| d.child(muted("It has no changed or added environments, only palettes and options.", cx))).children(rows.iter().map(row)).into_any_element()
+        v_flex().w_full().py(r(4.)).when(nothing, |d| d.child(muted("This file contains palettes and options, but no environments.", cx))).children(rows.iter().map(row)).into_any_element()
     });
     let mut choices = Vec::new();
     if differ > 0 {
         choices.push(settings_row::item(
-            "Where yours is different",
-            "",
+            "Environments you already have",
+            "Choose which version is used when the file has a different one.",
             vec![],
             settings_row::segmented(
-                &[("keep", "Keep mine"), ("replace", "Replace")],
+                &[("keep", "Keep mine"), ("replace", "Use the file's")],
                 |cx: &App| if read(cx, |k| k.file.as_ref().is_some_and(|f| f.replace)) == Some(true) { "replace".into() } else { "keep".into() },
                 |v: &'static str, cx: &mut App| {
                     if let Some(f) = &mut kept(cx).file {
@@ -831,8 +831,8 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
         ));
     }
     choices.push(settings_row::item(
-        "Use its palettes and options too",
-        "The light and dark palette, short names, and the usual text of links.",
+        "Import palettes and options",
+        "The palettes, short names in links and link text from the file replace yours. When off, only environments are imported.",
         vec![],
         settings_row::switch(
             |cx: &App| read(cx, |k| k.file.as_ref().is_some_and(|f| f.activate)) == Some(true),
@@ -845,10 +845,10 @@ fn reviewing(rules: &Rc<Rules>, file: Incoming, cx: &App) -> Vec<Group> {
         ),
     ));
     let changes = file.activate || compared.iter().any(|(_, s)| *s == State::New || (*s == State::Differs && file.replace));
-    let (title, rules) = (SharedString::from(format!("In {}", file.from)), rules.clone());
+    let (title, rules) = (SharedString::from(format!("Environments in {}", file.from)), rules.clone());
     let buttons = Item::custom([], move |_, _, cx| {
         let (file, rules) = (file.clone(), rules.clone());
-        let import = button("env-import", "Import", cx).primary().disabled(!changes).when(!changes, |b| b.tooltip("Nothing would change.")).on_click(move |_, window, cx| {
+        let import = button("env-import", "Import", cx).primary().disabled(!changes).when(!changes, |b| b.tooltip("Nothing would change with these options.")).on_click(move |_, window, cx| {
             let mut merged = mine(&rules, cx);
             match with_known(&rules, cx, |known| merged.merge(&file.shared, file.replace, file.activate, known)) {
                 Ok(()) => {

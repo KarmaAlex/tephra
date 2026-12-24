@@ -83,16 +83,16 @@ impl Shared {
 
     /// Reads a file. The error is a sentence for people.
     pub fn from_file(text: &str, known: &Known) -> Result<Self, &'static str> {
-        const OTHER: &str = "This isn't a file with environments. Export one here or in Obsidian's Academic Notes.";
+        const OTHER: &str = "This isn't a file with environments. Use one exported from Tephra or from Academic Notes in Obsidian.";
         if text.len() > MAX_FILE {
-            return Err("This file is too large to be one with environments.");
+            return Err("This file is too large. Use one exported from Tephra or from Academic Notes in Obsidian.");
         }
         let file: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| OTHER)?;
         if file["kind"] != KIND {
             return Err(OTHER);
         }
         if file["version"] != 1 {
-            return Err("This file comes from a newer version of Academic Notes, which can't be read yet.");
+            return Err("This file was made by a newer version of Academic Notes and can't be imported. Check for an update of Tephra.");
         }
         let shared = Self::of(file["settings"].as_object().ok_or(OTHER)?, known);
         Ok(shared)
@@ -143,7 +143,7 @@ impl Shared {
         let mut customs = self.customs.clone();
         add(&mut customs, &other.customs, replace);
         if customs.len() > MAX_CUSTOM {
-            return Err(format!("There can be {MAX_CUSTOM} added environments, and this would make {}. Delete some first.", customs.len()));
+            return Err(format!("You can add up to {MAX_CUSTOM} environments, and this import would make {}. Delete some first.", customs.len()));
         }
         self.customs = customs;
         add(&mut self.changes, &other.changes, replace);
