@@ -124,14 +124,20 @@ pub fn from_json(v: &Value) -> Option<Node> {
         // a leaf on its own: a pane with one tab
         Some("leaf") => leaf_from_json(v).map(|leaf| Node::Tabs { active: 0, leaves: vec![leaf] }),
         _ => {
-            let leaves: Vec<Leaf> = v.get("children").and_then(Value::as_array).map(|a| a.iter().filter_map(leaf_from_json).collect()).unwrap_or_default();
-            if leaves.is_empty() {
-                return None;
-            }
+            let all: Vec<Option<Leaf>> = v.get("children").and_then(Value::as_array).map(|a| a.iter().map(leaf_from_json).collect()).unwrap_or_default();
             let active = v.get("active").and_then(Value::as_u64).unwrap_or(0) as usize;
-            Some(Node::Tabs { active: active.min(leaves.len() - 1), leaves })
+            let (active, leaves) = keep_active(active, all);
+            (!leaves.is_empty()).then_some(Node::Tabs { active, leaves })
         }
     }
+}
+
+/// The leaves that are left, and which of them is active: the same one as before, or the one
+/// that took its place.
+fn keep_active(active: usize, all: Vec<Option<Leaf>>) -> (usize, Vec<Leaf>) {
+    let before = all.iter().take(active).flatten().count();
+    let leaves: Vec<Leaf> = all.into_iter().flatten().collect();
+    (before.min(leaves.len().saturating_sub(1)), leaves)
 }
 
 fn leaf_from_json(v: &Value) -> Option<Leaf> {
@@ -161,12 +167,13 @@ pub fn in_vault(root: &Path, path: &str) -> bool {
 pub fn retain_existing(node: &mut Node, root: &Path) {
     match node {
         Node::Tabs { active, leaves } => {
-            leaves.retain(|leaf| match leaf {
+            let there = |leaf: &Leaf| match leaf {
                 Leaf::File { path, .. } => in_vault(root, path),
                 Leaf::View { arg: Some(arg), .. } => in_vault(root, arg),
                 Leaf::View { arg: None, .. } => true,
-            });
-            *active = (*active).min(leaves.len().saturating_sub(1));
+            };
+            let all = std::mem::take(leaves).into_iter().map(|l| there(&l).then_some(l)).collect();
+            (*active, *leaves) = keep_active(*active, all);
         }
         Node::Split { children, .. } => {
             for c in children.iter_mut() {
