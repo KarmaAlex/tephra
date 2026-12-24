@@ -48,7 +48,7 @@ pub fn target(text: &str, caret: usize, fresh_id: &str) -> Option<Target> {
     let ix = blocks.iter().position(|b| b.range.start <= caret && caret <= b.range.end && b.kind != BlockKind::Blank)?;
     let b = &blocks[ix];
     match b.kind {
-        BlockKind::Heading { .. } => return Some(Target::Heading(text[b.content.clone()].trim().to_string())),
+        BlockKind::Heading { .. } => return Some(Target::Heading(tephra_core::links::heading_for_link(&text[b.content.clone()]))),
         BlockKind::Frontmatter | BlockKind::Blank | BlockKind::Rule => return None,
         _ => {}
     }

@@ -39,12 +39,12 @@ pub fn snippet(text: &str, sub: &str) -> Option<(String, usize)> {
         let start = blocks.iter().find(|b| b.kind != BlockKind::Frontmatter && b.kind != BlockKind::Blank).map_or(0, |b| b.range.start);
         return Some((cap(&text[start..]), line_of(start)));
     }
-    // `#A#B` targets heading B
-    let want = sub.rsplit('#').next().unwrap_or(sub).trim().to_lowercase();
-    let (i, level) = blocks.iter().enumerate().find_map(|(i, b)| match b.kind {
-        BlockKind::Heading { level } if text[b.content.clone()].trim().to_lowercase() == want => Some((i, level)),
+    let (at, headings): (Vec<usize>, Vec<(u8, &str)>) = blocks.iter().enumerate().filter_map(|(i, b)| match b.kind {
+        BlockKind::Heading { level } => Some((i, (level, &text[b.content.clone()]))),
         _ => None,
-    })?;
+    }).unzip();
+    let h = tephra_core::links::find_heading(&headings, sub)?;
+    let (i, level) = (at[h], headings[h].0);
     let end = blocks[i + 1..].iter().find(|b| matches!(b.kind, BlockKind::Heading { level: l } if l <= level)).map_or(text.len(), |b| b.range.start);
     let start = blocks[i].range.start;
     Some((cap(&text[start..end]), line_of(start)))

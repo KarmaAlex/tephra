@@ -226,7 +226,7 @@ pub fn suggestions(index: &VaultIndex, from: &str, query: &str, limit: usize) ->
             .iter()
             .enumerate()
             .filter_map(|(i, h)| {
-                score(sub, &h.text, &h.text).map(|s| (s, i, Suggestion { label: h.text.clone(), detail: format!("H{}", h.level), insert: format!("{note}#{}", h.text) }))
+                score(sub, &h.text, &h.text).map(|s| (s, i, Suggestion { label: h.text.clone(), detail: format!("H{}", h.level), insert: format!("{note}#{}", tephra_core::links::heading_for_link(&h.text)) }))
             })
             .collect();
         if !sub.is_empty() {

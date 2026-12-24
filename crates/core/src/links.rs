@@ -9,6 +9,48 @@ pub fn without_alias(t: &str) -> &str {
     t.split_once('|').map_or(t, |(t, _)| t.strip_suffix('\\').unwrap_or(t))
 }
 
+/// A heading as the `#…` part of a link: without the characters that mean something there.
+pub fn heading_for_link(heading: &str) -> String {
+    let mut s = heading.to_string();
+    for mark in ["%%", "[[", "]]", "#", "|", "^", ":", "\\"] {
+        s = s.replace(mark, " ");
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What two spellings of a heading have in common: Obsidian ignores case and punctuation.
+fn heading_key(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_ascii_punctuation() && !matches!(c, '-' | '_' | '\'') { ' ' } else { c }).collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Which of a note's `headings` (level and text, in order) the `#…` part of a link means.
+/// `A#B` is the heading B under A, or any B when there is none.
+pub fn find_heading(headings: &[(u8, &str)], sub: &str) -> Option<usize> {
+    let keys: Vec<String> = headings.iter().map(|h| heading_key(h.1)).collect();
+    let is = |i: usize, want: &str| if want.is_empty() { false } else { keys[i] == want };
+    let whole = heading_key(sub);
+    if let Some(i) = (0..keys.len()).find(|&i| is(i, &whole)) {
+        return Some(i);
+    }
+    let parts: Vec<String> = sub.split('#').map(heading_key).filter(|p| !p.is_empty()).collect();
+    let (last, above) = parts.split_last()?;
+    let under = |i: usize| {
+        let (mut level, mut wanted) = (headings[i].0, above.iter().rev().peekable());
+        for j in (0..i).rev() {
+            if headings[j].0 < level {
+                level = headings[j].0;
+                if wanted.peek().is_some_and(|w| is(j, w)) {
+                    wanted.next();
+                }
+            }
+        }
+        wanted.peek().is_none()
+    };
+    let same = || (0..keys.len()).filter(|&i| is(i, last));
+    same().find(|&i| under(i)).or_else(|| same().next())
+}
+
 /// Decodes `%20` and the like in the address of a Markdown link to a file. An address that
 /// isn't valid once decoded stays as written.
 pub fn decode_address(url: &str) -> Cow<'_, str> {
