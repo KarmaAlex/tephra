@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1](https://github.com/KarmaAlex/tephra/compare/v0.10.0...v0.10.1) - 2026-12-24
+
+### Fixed
+
+- combine the properties of merged notes
+- find notes whose names write accents differently
+- treat links in properties as links
+- recognise properties and a heading at the start of notes with a byte order mark
+- reopen the vault on the tab that was active
+- number weeks around New Year as Obsidian does
+- treat every kind of list alike in the editor and the toolbar
+- keep other notes intact when renaming and merging
+- embed the file that was dropped when another has the same name
+- follow links to headings with punctuation
+- find the notes that more kinds of links point at
+- restore the selection when undoing a change made by a plugin
+- find whole words that start or end with a symbol
+- don't read colours in HTML as tags
+- save notes behind symbolic links and with very long names
+- multiply by square brackets in graphs
+
+### Other
+
+- cover lists, formatting, export and dates in the app
+- make loose checks exact, and accept any fixture vault
+- cover links, renames, saving and line endings in the core
+- cover the settings and expressions of graphs
+
 ## [0.10.0](https://github.com/KarmaAlex/tephra/compare/v0.9.0...v0.10.0) - 2026-12-24
 
 ### Added
